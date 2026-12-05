@@ -340,6 +340,11 @@ public static class Motion
         private void ClipOuterGlow()
         {
             if (outerGlow == null) return;
+            if (button.ActualWidth <= 0 || button.ActualHeight <= 0)
+            {
+                outerGlow.Clip = Geometry.Empty;
+                return;
+            }
             // Clip after the child effects: only the light outside the original outline survives.
             // The filled silhouettes produce a smooth falloff without painting the button interior.
             outerGlow.Clip = new CombinedGeometry(GeometryCombineMode.Exclude,
@@ -435,6 +440,8 @@ public static class Motion
             heldByParent = false;
             Update();
         }
+        private bool? drawnEnabled;
+        private int pressVersion;
         internal void Update()
         {
             bool hover = Highlighted;
@@ -447,7 +454,25 @@ public static class Motion
             glow.Show(GetAccent(button), GetOuterGlow(button) ? 0 : strength, hover ? 12 : 10);
             edge.Show(GetAccent(button), GetOuterGlow(button) ? strength * 1.7 : 0, null);
             halo.Show(GetAccent(button), GetOuterGlow(button) ? strength : 0, MouseHighlighted && GetOuterGlow(button) ? 26 : 12);
-            button.BeginAnimation(UIElement.OpacityProperty, Tween(button.Opacity, button.IsEnabled ? 1 : 0.45));
+            // Only animate Opacity when IsEnabled actually changes (avoids creating an active opacity layer on every hover/click).
+            if (drawnEnabled != button.IsEnabled)
+            {
+                drawnEnabled = button.IsEnabled;
+                double targetOpacity = button.IsEnabled ? 1 : 0.45;
+                if (Math.Abs(button.Opacity - targetOpacity) > 0.001)
+                {
+                    var fade = Tween(button.Opacity, targetOpacity);
+                    if (button.IsEnabled) fade.Completed += (_, _) => { if (button.IsEnabled) { button.Opacity = 1; button.BeginAnimation(UIElement.OpacityProperty, null); } };
+                    button.BeginAnimation(UIElement.OpacityProperty, fade);
+                }
+                else
+                {
+                    // Already there, e.g. disabled and enabled again within one frame (a fast refresh): the fade started by the disable has not drawn a
+                    // frame yet but would still run to 0.45, leaving an enabled button dim. Stop it and hold the target.
+                    button.BeginAnimation(UIElement.OpacityProperty, null);
+                    button.Opacity = targetOpacity;
+                }
+            }
             UpdatePress();
         }
         // The press: one ScaleTransform made on the first press (a button that already moves itself by a transform keeps it and is not pressed).
@@ -463,9 +488,20 @@ public static class Motion
                 button.RenderTransform = pressScale;
             }
             drawnPressed = down;
+            int version = ++pressVersion;
             double to = down ? PressScale : 1;
-            pressScale.BeginAnimation(ScaleTransform.ScaleXProperty, Tween(pressScale.ScaleX, to, PressMilliseconds));
-            pressScale.BeginAnimation(ScaleTransform.ScaleYProperty, Tween(pressScale.ScaleY, to, PressMilliseconds));
+            var sx = Tween(pressScale.ScaleX, to, PressMilliseconds);
+            var sy = Tween(pressScale.ScaleY, to, PressMilliseconds);
+            if (!down)
+                sx.Completed += (_, _) =>
+                {
+                    if (pressVersion != version || pressScale == null) return;
+                    pressScale.ScaleX = pressScale.ScaleY = 1;
+                    pressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                    pressScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                };
+            pressScale.BeginAnimation(ScaleTransform.ScaleXProperty, sx);
+            pressScale.BeginAnimation(ScaleTransform.ScaleYProperty, sy);
         }
         internal void Detach()
         {

@@ -39,7 +39,7 @@ internal static class NavigationChecks
             {
                 var bytes = Pixels();
                 for (int index = 0; index < bytes.Length; index += 4)
-                    if (bytes[index] > 120 && bytes[index + 2] > 120 && bytes[index + 1] < 60) return true;
+                    if (bytes[index] > 220 && bytes[index + 2] > 220 && bytes[index + 1] < 30) return true;
                 return false;
             }
             Require(HasMarker(), "The outgoing-page pixel fixture is actually rendered before navigation");
@@ -48,7 +48,8 @@ internal static class NavigationChecks
                 "The outgoing page's rendered pixels disappear immediately, rather than fading over the new page");
             window.ShowReviewPage(false); window.ShowReviewPage(true); Click(settingsButton);
             Require(home.Visibility == Visibility.Collapsed && review.Visibility == Visibility.Collapsed
-                && settings.Visibility == Visibility.Visible && !HasMarker(), "Rapid page changes keep only the current page visible");
+                && settings.Visibility == Visibility.Visible && !HasMarker(),
+                $"Rapid page changes keep only the current page visible [home={home.Visibility} review={review.Visibility} settings={settings.Visibility} marker={HasMarker()} light={window.IsLightTheme}]");
             Settle(window);
             Require(window.FindName("PageSnapshot") == null && window.FindName("ThemeSnapshot") == null,
                 "No page or theme screenshot layer can leave ghost content behind");

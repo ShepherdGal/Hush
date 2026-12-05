@@ -73,8 +73,10 @@ public partial class SetupWindow : Window
         busy = true;
         PrimaryButton.IsEnabled = SecondaryButton.IsEnabled = OptionBox.IsEnabled = false;
         Status.Foreground = (System.Windows.Media.Brush)FindResource("TextBrush");
-        Status.Text = mode == SetupMode.Install ? "Installing…" : "Removing…";
-        Status.Visibility = Visibility.Visible;
+        Status.Visibility = Visibility.Collapsed;
+        SetupWait.Begin(mode == SetupMode.Install ? "Installing Hush" : "Removing Hush", 4, mode == SetupMode.Install ? "Copying Hush and checking the copy" : "Removing Hush's files and shortcuts",
+            mode == SetupMode.Install ? "Shortcuts and the Apps entry" : "Its entry in Settings > Apps");
+        SetupWait.MustFinish(mode == SetupMode.Install ? "Installing must finish once it has started." : "Removing must finish once it has started.");
         bool option = OptionBox.IsChecked == true;
         SetupResult result;
         if (mode == SetupMode.Install)
@@ -89,6 +91,8 @@ public partial class SetupWindow : Window
             }
         }
         busy = false;
+        if (result.Success) await SetupWait.FinishAsync(); else SetupWait.Cancel();
+        Status.Visibility = Visibility.Visible;
         PrimaryButton.IsEnabled = SecondaryButton.IsEnabled = OptionBox.IsEnabled = true;
         if (!result.Success)
         {
@@ -109,7 +113,7 @@ public partial class SetupWindow : Window
         else
         {
             Heading.Text = "Hush was removed";
-            Details.Text = result.Message.Contains("leftover") ? result.Message : "Thank you for trying Hush.";
+            Details.Text = result.Message.Contains("leftover", StringComparison.Ordinal) ? result.Message : "Thank you for trying Hush.";
             // The red-orange Remove button is retired; the only action left is a quiet Close.
             PrimaryButton.Visibility = Visibility.Collapsed;
             SecondaryButton.Content = "Close";

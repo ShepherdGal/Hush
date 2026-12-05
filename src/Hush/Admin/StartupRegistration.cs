@@ -59,7 +59,7 @@ internal static class StartupHint
 
     internal static void Leave(string directory)
     {
-        try { Directory.CreateDirectory(directory); File.WriteAllText(PathIn(directory), DateTime.UtcNow.Ticks.ToString()); } catch { }
+        try { Directory.CreateDirectory(directory); File.WriteAllText(PathIn(directory), DateTime.UtcNow.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)); } catch { }
     }
 
     // A start the person made by hand removes any note first: a note a sign-in start left behind (its elevated copy never took it) must never make

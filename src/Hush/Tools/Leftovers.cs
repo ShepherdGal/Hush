@@ -163,8 +163,8 @@ internal sealed class LeftoverFinder(LeftoverPlaces places)
         if (depth == LeftoverDepth.Moderate) return Sorted(found.Values);
 
         // 5. Deep: names that start with or contain its name (at least five letters, and not the name of something still installed).
-        var tokens = names.Select(name => name.Replace(" ", "")).Where(token => token.Length >= 5).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        bool Matches(string candidate) { string flat = candidate.Replace(" ", ""); return tokens.Any(token => flat.Contains(token, StringComparison.OrdinalIgnoreCase)) && !otherNames.Contains(candidate); }
+        var tokens = names.Select(name => name.Replace(" ", "", StringComparison.Ordinal)).Where(token => token.Length >= 5).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        bool Matches(string candidate) { string flat = candidate.Replace(" ", "", StringComparison.Ordinal); return tokens.Any(token => flat.Contains(token, StringComparison.OrdinalIgnoreCase)) && !otherNames.Contains(candidate); }
         foreach (string root in places.Folders.Where(Directory.Exists))
             foreach (string folder in SafeDirectories(root).Where(folder => Matches(Path.GetFileName(folder))))
                 Add(new(LeftoverKind.Folder, folder, FolderBytes(folder), false, "A folder whose name matches it"));
@@ -305,7 +305,7 @@ internal sealed class LeftoverRemover(string backupRoot, string logFile, Leftove
         var problems = new List<string>();
         int removed = 0, atRestart = 0, failed = 0; long bytes = 0;
         if (chosen.Count == 0) return new(0, 0, 0, 0, null, problems);
-        string folder = Path.Combine(backupRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss") + " " + SafeName(programName));
+        string folder = Path.Combine(backupRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + " " + SafeName(programName));
         Directory.CreateDirectory(folder);
         var entries = new List<Entry>();
         // 1. Back everything up first; an item whose backup fails is not removed.
@@ -370,13 +370,13 @@ internal sealed class LeftoverRemover(string backupRoot, string logFile, Leftove
             try { zip.CreateEntryFromFile(file.FullName, $"{index}/{Path.GetRelativePath(folder, file.FullName).Replace('\\', '/')}", CompressionLevel.Fastest); }
             catch (IOException) { /* a file in use cannot be read: it is skipped in the backup and usually deleted at restart */ }
         }
-        return new(LeftoverKind.Folder, folder, index.ToString(), null, null, null, false);
+        return new(LeftoverKind.Folder, folder, index.ToString(System.Globalization.CultureInfo.InvariantCulture), null, null, null, false);
     }
 
     private static Entry BackupFile(ZipArchive zip, int index, string file)
     {
         zip.CreateEntryFromFile(file, $"{index}/{Path.GetFileName(file)}", CompressionLevel.Fastest);
-        return new(LeftoverKind.File, file, index.ToString(), null, null, null, false);
+        return new(LeftoverKind.File, file, index.ToString(System.Globalization.CultureInfo.InvariantCulture), null, null, null, false);
     }
 
     private static Entry BackupKey(string folder, int index, string key)
@@ -524,15 +524,7 @@ internal sealed class LeftoverRemover(string backupRoot, string logFile, Leftove
     }
 
     // reg.exe exports and imports exactly what Registry Editor does; it runs hidden and is never used for cleaning.
-    private static int RegTool(string verb, string arguments)
-    {
-        var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "reg.exe"), verb + " " + arguments)
-        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        using var process = Process.Start(start);
-        if (process == null) return -1;
-        process.StandardOutput.ReadToEnd(); process.StandardError.ReadToEnd();
-        return process.WaitForExit(30_000) ? process.ExitCode : -1;
-    }
+    private static int RegTool(string verb, string arguments) => ToolRunner.Reg(verb, arguments, TimeSpan.FromSeconds(30));
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern bool MoveFileEx(string existing, string? replacement, int flags);

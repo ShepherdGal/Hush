@@ -245,7 +245,7 @@ internal sealed class RealDeviceSystem : IDeviceSystem
             "Problem = [int]($p | Where-Object KeyName -eq 'DEVPKEY_Device_ProblemCode').Data; Version = \"$(($p | Where-Object KeyName -eq 'DEVPKEY_Device_DriverVersion').Data)\";" +
             "Date = \"$(($p | Where-Object KeyName -eq 'DEVPKEY_Device_DriverDate').Data)\"; Provider = \"$(($p | Where-Object KeyName -eq 'DEVPKEY_Device_DriverProvider').Data)\" } } | ConvertTo-Json -Compress";
         var (code, output) = await WindowsDiskCheck.Hidden(Path.Combine(System32, "WindowsPowerShell", "v1.0", "powershell.exe"),
-            "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + script.Replace("\"", "\\\"") + "\"", token, TimeSpan.FromSeconds(90));
+            "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + script.Replace("\"", "\\\"", StringComparison.Ordinal) + "\"", token, TimeSpan.FromSeconds(90));
         if (code != 0 || output.Trim().Length == 0) return [];
         return Parse(output);
     }
@@ -264,7 +264,7 @@ internal sealed class RealDeviceSystem : IDeviceSystem
                 int problem = item.TryGetProperty("Problem", out var p) && p.ValueKind == JsonValueKind.Number ? p.GetInt32() : 0;
                 bool present = item.TryGetProperty("Present", out var pr) && pr.ValueKind == JsonValueKind.True;
                 string id = S("Id"); if (id.Length == 0) continue;
-                string date = DateTime.TryParse(S("Date"), out var when) ? when.ToString("d MMM yyyy") : "";
+                string date = DateTime.TryParse(S("Date"), out var when) ? when.ToString("d MMM yyyy", System.Globalization.CultureInfo.CurrentCulture) : "";
                 list.Add(new BtDevice(id, S("Name").Length > 0 ? S("Name") : "Unnamed Bluetooth device", S("Status"), problem, present, S("Version"), date, S("Provider")));
             }
         }
@@ -315,13 +315,9 @@ internal sealed class RealDeviceSystem : IDeviceSystem
 
     public RepairResult ExportPairing(string address, string file)
     {
-        var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(System32, "reg.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        start.ArgumentList.Add("export"); start.ArgumentList.Add(@"HKLM\" + Pairings + @"\Devices\" + address); start.ArgumentList.Add(file); start.ArgumentList.Add("/y");
-        using var process = System.Diagnostics.Process.Start(start);
-        if (process == null) return new RepairResult(false, "reg.exe did not start");
-        string error = process.StandardError.ReadToEnd();
-        if (!process.WaitForExit(30_000)) { try { process.Kill(); } catch (InvalidOperationException) { } return new RepairResult(false, "the backup took too long"); }
-        return new RepairResult(process.ExitCode == 0 && File.Exists(file), process.ExitCode == 0 ? "backed up" : error.Trim());
+        var result = ToolRunner.Run(new ToolStart { File = Path.Combine(System32, "reg.exe"), Arguments = ["export", @"HKLM\" + Pairings + @"\Devices\" + address, file, "/y"], Limit = TimeSpan.FromSeconds(30) });
+        if (!result.Exited) return new RepairResult(false, "the backup took too long");
+        return new RepairResult(result.ExitCode == 0 && File.Exists(file), result.ExitCode == 0 ? "backed up" : result.Error.Trim());
     }
 
     public RepairResult DeletePairing(string address)

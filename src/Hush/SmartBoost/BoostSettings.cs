@@ -15,6 +15,11 @@ public sealed class BoostSettings
     public int CheckEveryMinutes { get; set; } = 60;
     // Hush runs at below-normal priority with Windows efficiency mode and reports progress less often.
     public bool LowResource { get; set; }
+    // Optional extras for manual Boost (all off by default; Automatic Boost remains Safe temporary files only).
+    public bool BoostTrimStandby { get; set; }
+    public bool BoostBrowserCaches { get; set; }
+    public bool BoostEndLeftovers { get; set; }
+    public bool BoostFlushDns { get; set; }
 
     public static readonly int[] ThresholdChoices = [500, 1000, 2000, 5000];
     public static readonly int[] IntervalChoices = [15, 60, 360, 1440];
@@ -25,7 +30,8 @@ public sealed class BoostSettings
     {
         static int Nearest(int value, int[] choices) => choices.OrderBy(choice => Math.Abs(choice - value)).First();
         return new BoostSettings { MonitorJunk = MonitorJunk || (AutoBoost && AutoBoostConsent), AutoBoost = AutoBoost && AutoBoostConsent, AutoBoostConsent = AutoBoostConsent,
-            ThresholdMb = Nearest(ThresholdMb, ThresholdChoices), CheckEveryMinutes = Nearest(CheckEveryMinutes, IntervalChoices), LowResource = LowResource };
+            ThresholdMb = Nearest(ThresholdMb, ThresholdChoices), CheckEveryMinutes = Nearest(CheckEveryMinutes, IntervalChoices), LowResource = LowResource,
+            BoostTrimStandby = BoostTrimStandby, BoostBrowserCaches = BoostBrowserCaches, BoostEndLeftovers = BoostEndLeftovers, BoostFlushDns = BoostFlushDns };
     }
 }
 

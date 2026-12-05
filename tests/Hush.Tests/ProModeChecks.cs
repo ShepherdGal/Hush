@@ -100,8 +100,10 @@ internal static class ProModeChecks
             // Phase D (owner, November 20, 2026): the Windows cards and the footer moved to the Tweaks page; Settings keeps the rest.
             check(hidden.Take(5).All(name => Shown(name)), "Expert mode shows every Settings card again");
             Click("TweaksTabButton"); UiLayoutChecks.PumpUntil(() => !window.IsPageTransitioning); UiLayoutChecks.Wait(300);
+            check(window.OpenTweaksTab == "Overview", "The Tweaks tab opens the Tweaks page on its Overview");
+            window.ShowTweaksTab("Privacy"); UiLayoutChecks.Wait(200);
             check(Shown("SettingsPrivacySection") && Shown("SettingsImpactSection") && Shown("SettingsUpdateSection") && Shown("SettingsFooter") && window.OpenTweaksTab == "Privacy",
-                "The Tweaks tab opens the Tweaks page on Privacy (with More impact and Windows Update) and its bar");
+                "Switching to Privacy on the Tweaks page shows Privacy (with More impact and Windows Update) and its bar");
             Click("HomeTabButton"); UiLayoutChecks.PumpUntil(() => !window.IsPageTransitioning);
             Click("ScanCircleButton");
             UiLayoutChecks.PumpUntil(() => window.CurrentScanState == MainWindow.ScanState.Completed);

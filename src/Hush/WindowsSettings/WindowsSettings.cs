@@ -430,7 +430,7 @@ internal sealed class RegistryPolicyStore : IWindowsPolicyStore
     {
         int result = NetGetJoinInformation(null, out IntPtr name, out int status);
         try { if (result == 0 && status == 3) return true; }
-        finally { if (name != IntPtr.Zero) NetApiBufferFree(name); }
+        finally { if (name != IntPtr.Zero) _ = NetApiBufferFree(name); }   // freeing a buffer Windows gave: nothing to do if it says no
         int joined = NetGetAadJoinInformation(null, out IntPtr info);
         try { if (joined == 0 && info != IntPtr.Zero) return true; }
         finally { if (info != IntPtr.Zero) NetFreeAadJoinInformation(info); }
@@ -502,6 +502,8 @@ internal sealed class AdjustmentChoice(AdjustmentState state) : INotifyPropertyC
     public string Topic => Baseline.Definition.Topic;
     private bool selected = state.Enabled;
     public bool Selected { get => selected; set { if (selected == value) return; selected = value; PropertyChanged?.Invoke(this, new(nameof(Selected))); PropertyChanged?.Invoke(this, new(nameof(Staged))); } }
+    private bool highlighted;
+    public bool Highlighted { get => highlighted; set { if (highlighted == value) return; highlighted = value; PropertyChanged?.Invoke(this, new(nameof(Highlighted))); } }
     // A change waiting for review: the switch differs from what Windows has now.
     public bool Staged => selected != Baseline.Enabled;
     public event PropertyChangedEventHandler? PropertyChanged;

@@ -55,17 +55,17 @@ internal sealed class WindowsStoreAppSystem : IStoreAppSystem
     {
         // Windows' own Reset-AppxPackage (the same as Settings > Apps > Advanced options > Reset), run hidden. The package name is checked to be a plain name first.
         if (!System.Text.RegularExpressions.Regex.IsMatch(app.FullName, @"^[A-Za-z0-9._~-]+$")) return "Its package name is unusual, so Hush does not pass it on.";
-        var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe"),
-            $"-NoProfile -NonInteractive -Command \"Get-AppxPackage | Where-Object PackageFullName -eq '{app.FullName}' | Reset-AppxPackage -ErrorAction Stop\"")
-        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
         try
         {
-            using var process = Process.Start(start);
-            if (process == null) return "Windows could not reset it.";
-            string error = await process.StandardError.ReadToEndAsync();
-            await process.StandardOutput.ReadToEndAsync();
-            await process.WaitForExitAsync();
-            return process.ExitCode == 0 && error.Trim().Length == 0 ? null : "Windows could not reset it." + (error.Trim().Length > 0 ? " " + error.Trim().Split('\n')[0].Trim() : "");
+            var result = await ToolRunner.RunAsync(new ToolStart
+            {
+                File = WindowsTool.PowerShell,
+                Arguments = ["-NoProfile", "-NonInteractive", "-Command", $"Get-AppxPackage | Where-Object PackageFullName -eq '{app.FullName}' | Reset-AppxPackage -ErrorAction Stop"],
+                Limit = TimeSpan.FromMinutes(5),
+            });
+            if (!result.Exited) return "Windows took too long to reset it.";
+            string error = result.Error.Trim();
+            return result.ExitCode == 0 && error.Length == 0 ? null : "Windows could not reset it." + (error.Length > 0 ? " " + error.Split('\n')[0].Trim() : "");
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException) { return "Windows could not reset it: " + ex.Message; }
     }

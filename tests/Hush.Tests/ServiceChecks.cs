@@ -288,8 +288,6 @@ internal static class ServiceChecks
             UiLayoutChecks.Layout(root, new Size(920, 820));
             var browser = (FrameworkElement)window.FindName("SettingsBrowserSection"); var services = (FrameworkElement)window.FindName("SettingsServicesSection");
             var update = (FrameworkElement)window.FindName("SettingsUpdateSection"); var left = (FrameworkElement)window.FindName("SettingsLeftColumn"); var right = (FrameworkElement)window.FindName("SettingsRightColumn");
-            double Top(FrameworkElement e) => e.TransformToAncestor(root).TransformBounds(new Rect(e.RenderSize)).Top;
-            double Bottom(FrameworkElement e) => e.TransformToAncestor(root).TransformBounds(new Rect(e.RenderSize)).Bottom;
             check(Text("ServicesSummary").StartsWith("5 of ") && Text("ServicesSummary").Contains(" enabled") && window.ServiceChoices.Select(choice => choice.Title).Contains("Fax"),
                 "The Services card reads the PC and says how many services start with Windows and are rarely needed (no speed claim)");
             // Phase D (owner, November 20, 2026): Services is a sub-tab of the Tweaks page; opening its card opens Tweaks at that tab, alone in the card.

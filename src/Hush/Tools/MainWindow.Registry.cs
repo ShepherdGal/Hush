@@ -7,7 +7,7 @@ namespace Hush;
 internal sealed class RegistryBackupRow(RegistryBackup backup)
 {
     internal RegistryBackup Backup { get; } = backup;
-    public string Name => Backup.When.ToString("d MMM yyyy, HH:mm") + (Backup.Label.Length > 0 ? " · " + Backup.Label : "");
+    public string Name => Backup.When.ToString("d MMM yyyy, HH:mm", System.Globalization.CultureInfo.CurrentCulture) + (Backup.Label.Length > 0 ? " · " + Backup.Label : "");
     public string Detail => InstalledProgram.FormatBytes(Backup.Bytes) + " · " + string.Join(", ", Backup.Parts).ToLowerInvariant();
     public string RestoreName => "Restore the registry backup of " + Name;
     public string DeleteName => "Delete the registry backup of " + Name;
@@ -74,14 +74,17 @@ public partial class MainWindow
     {
         if (registryBackupBusy) return;
         registryBackupBusy = true; RegistryBackupNowButton.IsEnabled = false;
-        ShowRegistryBackupStatus("Backing up the registry… This can take a minute.");
+        RegistryBackupStatus.Visibility = Visibility.Collapsed;
+        RegistryBackupWait.Begin("Backing up the registry", 45, "Your account's settings", ToolsElevated ? "Settings for all users" : "Packing the copy");
+        RegistryBackupWait.MustFinish("Windows' export runs in one go, so a backup can't be stopped halfway. It changes nothing on your PC.");
         try
         {
             var service = RegistryBackups();
             var made = await Task.Run(() => service.Create("made by you"));
+            await RegistryBackupWait.FinishAsync();
             ShowRegistryBackupStatus($"Backed up ({InstalledProgram.FormatBytes(made.Bytes)}).");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { ShowRegistryBackupStatus("The backup could not be made: " + ex.Message); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { RegistryBackupWait.Cancel(); ShowRegistryBackupStatus("The backup could not be made: " + ex.Message); }
         finally { registryBackupBusy = false; RegistryBackupNowButton.IsEnabled = true; RefreshRegistryBackups(); }
     }
 
@@ -90,9 +93,12 @@ public partial class MainWindow
         if ((sender as FrameworkElement)?.Tag is not RegistryBackupRow row || registryBackupBusy) return;
         if (!await AskConsent($"Restore the registry from {row.Name}?", "Hush imports the saved copy back with Windows' own import. Values it holds are put back as they were then; keys made since then stay (an import never deletes). Restart the PC afterwards. Parts for all users need administrator mode.", "Restore", "Cancel")) return;
         registryBackupBusy = true;
-        ShowRegistryBackupStatus("Restoring… This can take a minute.");
+        RegistryBackupStatus.Visibility = Visibility.Collapsed;
+        RegistryBackupWait.Begin("Restoring the registry", 45, "Putting the saved settings back");
+        RegistryBackupWait.MustFinish("A registry restore must finish once it has started, or settings could be left half-restored.");
         var service = RegistryBackups();
         string? problem = await Task.Run(() => service.Restore(row.Backup.File));
+        if (problem == null) await RegistryBackupWait.FinishAsync(); else RegistryBackupWait.Cancel();
         registryBackupBusy = false;
         ShowRegistryBackupStatus(problem ?? "Restored. Restart the PC so every program reads the restored settings.");
     }
@@ -111,8 +117,6 @@ public partial class MainWindow
 
     private void RegistrySearchBox_KeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) { e.Handled = true; _ = SearchRegistryAsync(); } }
     private void RegistrySearch_Click(object sender, RoutedEventArgs e) => _ = SearchRegistryAsync();
-    private void RegistrySearchStop_Click(object sender, RoutedEventArgs e) => registrySearchCancellation?.Cancel();
-
     internal async Task SearchRegistryAsync()
     {
         string text = RegistrySearchBox.Text.Trim();
@@ -122,12 +126,15 @@ public partial class MainWindow
         if (!keys && !values && !data) { ShowRegistrySearchStatus("Choose at least one of key names, value names or text values."); return; }
         registrySearchCancellation = new CancellationTokenSource();
         var token = registrySearchCancellation.Token;
-        RegistrySearchButton.IsEnabled = false; RegistrySearchStopButton.Visibility = Visibility.Visible;
-        ShowRegistrySearchStatus("Searching…");
+        RegistrySearchButton.IsEnabled = false;
+        RegistrySearchStatus.Visibility = Visibility.Collapsed;
+        RegistrySearchWait.Begin($"Searching the registry for \"{text}\"", 20, ToolsElevated ? "Your account and all users" : "Your account's settings");
+        RegistrySearchWait.AllowCancel(() => registrySearchCancellation?.Cancel());
         var roots = RegistrySearchRoots;
         List<RegistryFind> finds;
         try { finds = await Task.Run(() => RegistrySearch.Search(text, roots, keys, values, data, token)); }
-        finally { registrySearchCancellation = null; RegistrySearchButton.IsEnabled = true; RegistrySearchStopButton.Visibility = Visibility.Collapsed; }
+        finally { registrySearchCancellation = null; RegistrySearchButton.IsEnabled = true; }
+        if (token.IsCancellationRequested) RegistrySearchWait.Cancel(); else await RegistrySearchWait.FinishAsync();
         bool elevated = ToolsElevated;
         foreach (var old in registryFinds) old.PropertyChanged -= RegistryFindChanged;
         registryFinds = finds.Select(find => new RegistryFindRow(find, elevated)).ToList();
@@ -160,13 +167,21 @@ public partial class MainWindow
         string backups = Path.Combine(toolsDataFolder, "Registry backups");
         bool elevated = ToolsElevated;
         var finds = chosen.Select(row => row.Find).ToList();
-        var (deleted, problems) = await Task.Run(() => RegistrySearch.Delete(finds, backups, elevated));
+        // Safe to stop between entries (Phase 4A): each entry is exported and deleted, or left exactly as it was; only the handled ones leave the list.
+        using var stop = new CancellationTokenSource();
+        var token = stop.Token;
+        var handled = new List<RegistryFind>();
+        RegistrySearchWait.Begin($"Deleting {chosen.Count} entr{(chosen.Count == 1 ? "y" : "ies")}", Math.Clamp(chosen.Count * 0.2, 2, 60), "Exporting each one, then deleting it");
+        RegistrySearchWait.AllowCancel(stop.Cancel);
+        var (deleted, problems) = await Task.Run(() => RegistrySearch.Delete(finds, backups, elevated, null, token, handled));
+        if (token.IsCancellationRequested) RegistrySearchWait.Cancel(); else await RegistrySearchWait.FinishAsync();
+        chosen = chosen.Where(row => handled.Contains(row.Find)).ToList();
         foreach (var row in chosen) row.PropertyChanged -= RegistryFindChanged;
         registryFinds = registryFinds.Except(chosen).ToList();
         var view = new System.Windows.Data.ListCollectionView(registryFinds);
         if (registryFinds.Any(row => row.Topic.Length > 0)) view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(ToolRow.Topic)));
         RegistryFindsList.ItemsSource = view;
-        ShowRegistrySearchStatus($"Deleted {deleted} entr{(deleted == 1 ? "y" : "ies")}; each was exported first." + (problems.Count > 0 ? " Left alone: " + string.Join("; ", problems.Take(3)) + (problems.Count > 3 ? "…" : "") : ""));
+        ShowRegistrySearchStatus((token.IsCancellationRequested ? "Stopped. " : "") + $"Deleted {deleted} entr{(deleted == 1 ? "y" : "ies")}; each was exported first." + (token.IsCancellationRequested ? " The rest was left as it was." : "") + (problems.Count > 0 ? " Left alone: " + string.Join("; ", problems.Take(3)) + (problems.Count > 3 ? "…" : "") : ""));
         UpdateRegistryDelete();
     }
 

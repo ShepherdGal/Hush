@@ -27,6 +27,31 @@ internal static class UiPerf
         return path;
     }
 
+    // `--ui-perf --weak` (Phase 3, December 4, 2026): the same run as a stand-in for the target PC (an Intel i3 with 8 GB and integrated graphics), and the number
+    // that counts: 2 logical processors by affinity, software rendering and no profile-guided tiering (the product's setting; it can only be set before the
+    // runtime starts, so this starts a second copy of the tests with it). Real i3 cores are slower still, so read the numbers as a lower bound.
+    internal static int RunWeak()
+    {
+        var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, RedirectStandardOutput = true };
+        start.ArgumentList.Add("--ui-perf");
+        start.Environment["HUSH_PERF_CORES"] = "2";
+        start.Environment["HUSH_PERF_SW"] = "1";
+        start.Environment["DOTNET_TieredPGO"] = "0";
+        Console.WriteLine("WEAK PC: 2 logical processors, software rendering, no profile-guided tiering");
+        using var child = Process.Start(start)!;
+        for (string? line; (line = child.StandardOutput.ReadLine()) != null;) Console.WriteLine(line);
+        child.WaitForExit();
+        return child.ExitCode;
+    }
+
+    // How many logical processors this process may use (HUSH_PERF_CORES limits it by affinity; Environment.ProcessorCount is read once at start).
+    private static int UsableProcessors()
+    {
+        using var me = Process.GetCurrentProcess();
+        return Math.Max(1, System.Numerics.BitOperations.PopCount((ulong)(long)me.ProcessorAffinity));
+    }
+    private static int processors = Environment.ProcessorCount;
+
     internal static int Run()
     {
         int code = 0;
@@ -134,7 +159,7 @@ internal static class UiPerf
         intervals.Sort();
         string frameText = !frames ? "" : intervals.Count == 0 ? "no frames drawn"
             : $"{intervals.Count} frames, median {intervals[intervals.Count / 2]:0.0} ms, worst {intervals[^1]:0.0} ms, {intervals.Count(f => f > 33.4)} slower than 33 ms";
-        Console.WriteLine($"{name,-44} CPU {cpu,5:0.0}% of one core ({cpu / Environment.ProcessorCount,4:0.00}% of the PC)   {frameText}");
+        Console.WriteLine($"{name,-44} CPU {cpu,5:0.0}% of one core ({cpu / processors,4:0.00}% of the PC)   {frameText}");
     }
 
     private static int RunOnWindowThread()
@@ -150,21 +175,52 @@ internal static class UiPerf
             File.WriteAllText(old, "synthetic");
             File.SetCreationTimeUtc(old, DateTime.UtcNow.AddDays(-10)); File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-10));
             var engine = new CleanupEngine([new(fixture, "User temp", CleanupKind.Temp, TimeSpan.Zero)], dataDirectory: Path.Combine(fixture, "audit"));
+            Console.WriteLine($"Before Hush loads anything:  {Memory()}");
             var app = new App(); app.InitializeComponent();
+            Console.WriteLine($"After the shared styles:     {Memory()}");
             // HUSH_PERF_CORES=n: run on n logical processors only (an Intel i3 has 4 threads; the cores are also slower, so read times as a lower bound).
             if (int.TryParse(Environment.GetEnvironmentVariable("HUSH_PERF_CORES"), out int cores) && cores is > 0 and < 32) { using var self = Process.GetCurrentProcess(); self.ProcessorAffinity = (IntPtr)((1L << cores) - 1); Console.WriteLine($"EXPERIMENT: limited to {cores} logical processors"); }
             if (Environment.GetEnvironmentVariable("HUSH_PERF_SW") == "1") RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
             // HUSH_PERF_GLASS=1: measure the Glass window (a test process is Layered otherwise) (a test process is Layered unless it asks).
             WindowGlass.Forced = Environment.GetEnvironmentVariable("HUSH_PERF_GLASS") == "1" ? WindowLook.Glass : null;
+            var buildClock = Stopwatch.StartNew();
             var window = new MainWindow(engine, preferencesPath: AcceptedPreferences(fixture), updateFactory: () => new QuietClient())
             { ShowActivated = false, ShowInTaskbar = false };
+            Console.WriteLine($"Building the window (not shown): {buildClock.ElapsedMilliseconds} ms");
+            if (Environment.GetEnvironmentVariable("HUSH_PERF_TREE") == "1")
+            {
+                // How much each page is (elements the XAML builds before anything is shown), for deciding what to build lazily.
+                static int Count(object node) { int n = 1; if (node is DependencyObject d) foreach (var child in LogicalTreeHelper.GetChildren(d)) n += Count(child); return n; }
+                int all = Count(window);
+                foreach (var page in new[] { "ScanPage", "ReviewPage", "SettingsPage", "TweaksPage", "ToolsPage", "ModalOverlay", "WindowsSettingsOverlay", "AboutOverlay", "UninstallOverlay", "ConsentOverlay", "ResultOverlay", "HeaderBar" })
+                    Console.WriteLine($"   {page,-24} {Count(window.FindName(page)),6} elements");
+                Console.WriteLine($"   {"whole window",-24} {all,6} elements");
+                // A second window built in the same process: the cost of the XAML itself once the code is compiled (time, allocations, what stays).
+                using var ticks = new AllocationTicks();
+                long held0 = GC.GetTotalMemory(true), alloc0 = GC.GetAllocatedBytesForCurrentThread();
+                var again = Stopwatch.StartNew();
+                var second = new MainWindow(engine, preferencesPath: AcceptedPreferences(fixture), updateFactory: () => new QuietClient()) { ShowActivated = false, ShowInTaskbar = false };
+                again.Stop();
+                long alloc = GC.GetAllocatedBytesForCurrentThread() - alloc0, held = GC.GetTotalMemory(true) - held0;
+                Console.WriteLine($"   a second window, warm: {again.ElapsedMilliseconds} ms, {alloc / 1048576.0:N1} MB allocated, {held / 1048576.0:N1} MB kept   {Memory()}");
+                ticks.Print();
+                var applyTheme = typeof(MainWindow).GetMethod("ApplyTheme", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+                long themeAlloc0 = GC.GetAllocatedBytesForCurrentThread(); var themeClock = Stopwatch.StartNew();
+                applyTheme.Invoke(second, [false]);
+                Console.WriteLine($"   applying the theme once more on a built window (two windows open): {themeClock.ElapsedMilliseconds} ms, {(GC.GetAllocatedBytesForCurrentThread() - themeAlloc0) / 1048576.0:N1} MB allocated");
+                GC.KeepAlive(second);
+                second.Close();
+            }
             WindowGlass.Forced = null;
             Console.WriteLine($"Window look: {WindowGlass.Active}");
             // HUSH_PERF_OPAQUE=1: the same window without per-pixel transparency (an experiment: how much of the cost is the layered window?).
             if (Environment.GetEnvironmentVariable("HUSH_PERF_OPAQUE") == "1") { window.AllowsTransparency = false; window.Background = Brushes.Black; Console.WriteLine("EXPERIMENT: window is NOT transparent"); }
-            Console.WriteLine($"Machine: {Environment.ProcessorCount} logical processors. Rendering tier {RenderCapability.Tier >> 16} (2 = full hardware).");
+            processors = UsableProcessors();
+            Console.WriteLine($"Machine: {processors} of {Environment.ProcessorCount} logical processors usable. Rendering: {(RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly ? "software only" : $"tier {RenderCapability.Tier >> 16} (2 = full hardware)")}.");
             Console.WriteLine($"Before the window opens: {Memory()}");
+            var showClock = Stopwatch.StartNew();
             window.Show();
+            Console.WriteLine($"Show() itself: {showClock.ElapsedMilliseconds} ms");
             Pump(1500);
             Console.WriteLine($"Window open, Home:       {Memory()}");
             // HUSH_PERF_CAPTURE=<script.ps1>|<png>: photograph the window's screen area (what Windows really composes, corners and shadow included).
@@ -189,6 +245,20 @@ internal static class UiPerf
             if (Environment.GetEnvironmentVariable("HUSH_PERF_CAPTURE") != null) { Pump(1300); Capture("settings"); Click(window, "AboutButton"); Pump(700); Capture("about"); Click(window, "CloseAboutButton"); Pump(500); }
             Click(window, "SettingsBackButton"); Pump(600);
 
+            if (Environment.GetEnvironmentVariable("HUSH_PERF_HOME_TIMELINE") == "1")
+            {
+                // CPU per half second on Home after the window opened (diagnosis of the first-seconds cost), with the busiest thread of each slice.
+                using var me = Process.GetCurrentProcess();
+                var shownAt = Stopwatch.StartNew();
+                for (int i = 0; i < 16; i++)
+                {
+                    var before = ThreadTimes(me); var cpu0 = me.TotalProcessorTime;
+                    Pump(500); me.Refresh();
+                    var after = ThreadTimes(me);
+                    var top = after.Select(pair => (Id: pair.Key, Ms: (pair.Value - (before.TryGetValue(pair.Key, out var b) ? b : TimeSpan.Zero)).TotalMilliseconds)).OrderByDescending(x => x.Ms).First();
+                    Console.WriteLine($"   +{shownAt.ElapsedMilliseconds,5} ms  CPU {(me.TotalProcessorTime - cpu0).TotalMilliseconds,4:0} ms   busiest {(top.Id == uiThreadId ? "UI" : top.Id.ToString())} {top.Ms:0} ms");
+                }
+            }
             Measure("Home, idle for 5 s", () => { }, 5000, frames: false);
             if (Environment.GetEnvironmentVariable("HUSH_PERF_TIMELINE") == "1")
             {
@@ -276,13 +346,63 @@ internal static class UiPerf
             Measure("Expand, collapse x3 quickly", () => { for (int i = 0; i < 3; i++) { boost.IsExpanded = true; Pump(200); boost.IsExpanded = false; Pump(200); } }, 400);
             // Phase D: the Windows choices are the Tweaks page now. Opening it (with its quiet background read) and smooth scrolling on its longest list (every
             // Privacy topic open): ten wheel notches 90 ms apart, down and back up. The glide is the thing the person feels.
+            if (Environment.GetEnvironmentVariable("HUSH_PERF_TWEAKS_SPLIT") == "1")
+            {
+                // The window thread's longest pieces of work while Tweaks opens (each dispatcher operation timed), to find a frame over 33 ms.
+                var pieces = new List<(double Ms, string What)>(); var opClock = new Stopwatch();
+                DispatcherHookEventHandler started = (_, _) => opClock.Restart();
+                DispatcherHookEventHandler done = (_, e) => { double ms = opClock.Elapsed.TotalMilliseconds; if (ms > 8) pieces.Add((ms, e.Operation.Priority + " " + (e.Operation.GetType().GetProperty("Name", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(e.Operation) ?? ""))); };
+                Dispatcher.CurrentDispatcher.Hooks.OperationStarted += started; Dispatcher.CurrentDispatcher.Hooks.OperationCompleted += done;
+                var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                var service = (WindowsSettingsService)typeof(MainWindow).GetField("windowsSettings", flags)!.GetValue(window)!;
+                var tweaks = (WindowsTweaks)typeof(MainWindow).GetProperty("Tweaks", flags)!.GetValue(window)!;
+                service.Read(); tweaks.Scan();   // compile first
+                var read = Stopwatch.StartNew(); service.Read(); long readMs = read.ElapsedMilliseconds;
+                read.Restart(); tweaks.Scan(); long scanMs = read.ElapsedMilliseconds;
+                Console.WriteLine($"   reading alone (already compiled): Windows choices {readMs} ms, Windows tweaks {scanMs} ms");
+                var click = Stopwatch.StartNew(); Click(window, "TweaksTabButton"); long clickMs = click.ElapsedMilliseconds;
+                Pump(1500);
+                Dispatcher.CurrentDispatcher.Hooks.OperationStarted -= started; Dispatcher.CurrentDispatcher.Hooks.OperationCompleted -= done;
+                Console.WriteLine($"   Tweaks click itself: {clickMs} ms; window-thread pieces over 8 ms: " + string.Join("; ", pieces.Select(p => $"{p.Ms:0} ms {p.What}")));
+                Click(window, "SettingsButton"); Pump(900);
+            }
             Measure("Open Tweaks page", () => Click(window, "TweaksTabButton"), 900);
-            window.SetAllTopicsExpanded(true); Pump(1200);
+            Pump(1500);   // its quiet background read
+            if (Environment.GetEnvironmentVariable("HUSH_PERF_TWEAKS_SPLIT") == "1")
+            {
+                // Where the Privacy entry's first opening goes: the click's own code, then WPF building and laying out what became visible.
+                var split = Stopwatch.StartNew(); long a0 = GC.GetAllocatedBytesForCurrentThread();
+                window.ShowTweaksTab("Privacy"); long code = split.ElapsedMilliseconds;
+                window.UpdateLayout(); long layout = split.ElapsedMilliseconds - code;
+                static int Visuals(DependencyObject node) { int n = 1; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++) n += Visuals(VisualTreeHelper.GetChild(node, i)); return n; }
+                Console.WriteLine($"   Privacy entry, first time: code {code} ms, layout {layout} ms, {(GC.GetAllocatedBytesForCurrentThread() - a0) / 1048576.0:N1} MB allocated; Tweaks page now {Visuals((DependencyObject)window.FindName("TweaksPage"))} visuals, whole window {Visuals(window)}");
+                var byType = new Dictionary<string, int>(); int shown = 0, hidden = 0;
+                void Walk(DependencyObject node) { string k = node.GetType().Name; byType[k] = byType.GetValueOrDefault(k) + 1; if (node is UIElement { IsVisible: true }) shown++; else hidden++; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++) Walk(VisualTreeHelper.GetChild(node, i)); }
+                Walk((DependencyObject)window.FindName("TweaksPage"));
+                Console.WriteLine($"   visible {shown}, not visible {hidden}: " + string.Join(", ", byType.OrderByDescending(p => p.Value).Take(14).Select(p => $"{p.Key} {p.Value}")));
+                foreach (var list in new[] { "PrivacyAdjustments", "AdvancedAdjustments", "TweaksList", "ServicesList", "TasksList", "StartupList" })
+                    if (window.FindName(list) is ItemsControl items) Console.WriteLine($"   {list}: {items.Items.Count} rows, {UiLayoutChecks.Descendants<ContentPresenter>(items).Count()} presenters, panel {(items.ItemsPanel?.LoadContent()?.GetType().Name ?? "?")}");
+                window.ShowTweaksTab("Overview"); Pump(600);
+            }
+            Measure("Tweaks: open the Privacy entry", () => window.ShowTweaksTab("Privacy"), 900);
+            Measure("Tweaks: open the Services entry", () => window.ShowTweaksTab("Services"), 900);
+            window.ShowTweaksTab("Privacy"); Pump(600);
+            Measure("Tweaks: open every Privacy topic", () => window.SetAllTopicsExpanded(true), 1200);
             var settingsScroll = (ScrollViewer)window.FindName("TweaksScroll");
             void Wheel(int delta) => settingsScroll.RaiseEvent(new System.Windows.Input.MouseWheelEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, delta) { RoutedEvent = UIElement.PreviewMouseWheelEvent, Source = settingsScroll });
             Console.WriteLine($"   (the Tweaks Privacy list is {settingsScroll.ExtentHeight:0} DIP tall in a {settingsScroll.ViewportHeight:0} DIP card)");
             Measure("Wheel-scroll Tweaks down, 10 notches", () => { for (int i = 0; i < 10; i++) { Wheel(-120); Pump(90); } Pump(600); }, 10);
             Measure("Wheel-scroll Tweaks up, 10 notches", () => { for (int i = 0; i < 10; i++) { Wheel(120); Pump(90); } Pump(600); }, 10);
+            if (Environment.GetEnvironmentVariable("HUSH_PERF_SCROLL_PARTS") is string part && part.Length > 0)
+            {
+                // HUSH_PERF_SCROLL_PARTS=switch|help|rows|text: which part of a row costs the scrolled frames (hide one kind, scroll again; nothing else changes).
+                // Phase 3 finding (weak PC): only the rows' text matters (median 33 ms with it, 17 ms without); text hinting Fixed or Animated changed nothing.
+                var hidden = UiLayoutChecks.Descendants<FrameworkElement>(settingsScroll).Where(e => part switch { "switch" => e is CheckBox, "help" => e is HelpMark, "rows" => e is ContentPresenter { Content: OffSwitchChoice or AdjustmentChoice }, "text" => e is TextBlock { DataContext: OffSwitchChoice or AdjustmentChoice }, _ => false }).ToList();
+                foreach (var e in hidden) e.Visibility = Visibility.Hidden;
+                Pump(300);
+                Measure($"  EXPERIMENT scroll with {hidden.Count} {part} hidden", () => { for (int i = 0; i < 10; i++) { Wheel(-120); Pump(90); } Pump(600); for (int i = 0; i < 10; i++) { Wheel(120); Pump(90); } Pump(600); }, 10);
+                foreach (var e in hidden) e.Visibility = Visibility.Visible;
+            }
             window.SetAllTopicsExpanded(false); Pump(600);
             Click(window, "SettingsBackButton"); Pump(700);
 
@@ -309,6 +429,17 @@ internal static class UiPerf
 
             Pump(3000); // let tiered JIT settle, then read Home again
             Measure("Home, idle for 8 s (warmed up)", () => { }, 8000, frames: false);
+            // The Morning / Evening switch on a shown window (every brush of the theme is replaced): the click itself blocks the window thread, then 320 ms of easing.
+            foreach (string toTheme in new[] { "Morning", "Evening" })
+            {
+                var themeClock = new Stopwatch();
+                long themeAlloc = 0;
+                Measure($"Switch to {toTheme}", () => { long a0 = GC.GetAllocatedBytesForCurrentThread(); themeClock.Start(); window.ToggleTheme(); themeClock.Stop(); themeAlloc = GC.GetAllocatedBytesForCurrentThread() - a0; }, 900);
+                Console.WriteLine($"   (the switch itself held the window thread {themeClock.ElapsedMilliseconds} ms and allocated {themeAlloc / 1048576.0:N1} MB)");
+            }
+            // What the first seconds on Home pay for: the one quiet read of what starts with Windows (the Startup items tile), timed on its own.
+            Measure("Startup items tile: one read, alone", () => _ = window.ReadStartupTileAsync(), 3000, frames: false);
+            Measure("Safe junk reading: one read, alone", () => _ = window.RefreshBoostChipAsync(), 3000, frames: false);
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
             Console.WriteLine($"After a full collection: {Memory()}");
             MainWindow.TrimMemoryNow(releasePages: true); Pump(300);
@@ -465,6 +596,30 @@ internal static class UiPerf
         });
         thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
         return code;
+    }
+
+    // The runtime's allocation samples (one about every 100 KB, with the type that crossed the line), summed by type: where a build's allocations go.
+    private sealed class AllocationTicks : System.Diagnostics.Tracing.EventListener
+    {
+        private readonly Dictionary<string, long> byType = [];
+        private bool on = true;
+        protected override void OnEventSourceCreated(System.Diagnostics.Tracing.EventSource source)
+        {
+            if (source.Name == "Microsoft-Windows-DotNETRuntime") EnableEvents(source, System.Diagnostics.Tracing.EventLevel.Verbose, (System.Diagnostics.Tracing.EventKeywords)0x1);
+        }
+        protected override void OnEventWritten(System.Diagnostics.Tracing.EventWrittenEventArgs e)
+        {
+            if (!on || e.EventName == null || !e.EventName.StartsWith("GCAllocationTick", StringComparison.Ordinal) || e.PayloadNames == null) return;
+            int t = e.PayloadNames.IndexOf("TypeName"), a = e.PayloadNames.IndexOf("AllocationAmount64");
+            if (t < 0 || a < 0) return;
+            string type = e.Payload![t] as string ?? "?";
+            lock (byType) byType[type] = byType.GetValueOrDefault(type) + Convert.ToInt64(e.Payload[a]);
+        }
+        internal void Print()
+        {
+            on = false;
+            lock (byType) foreach (var (type, bytes) in byType.OrderByDescending(pair => pair.Value).Take(15)) Console.WriteLine($"      {bytes / 1048576.0,6:N1} MB  {type}");
+        }
     }
 
     private static void Click(MainWindow window, string name) =>

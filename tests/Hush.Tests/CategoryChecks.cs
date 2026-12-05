@@ -51,6 +51,32 @@ internal static class CategoryChecks
             check(stopped.Stopped && stopClock.ElapsedMilliseconds < 6000, "Stop returns promptly even while a location is stuck");
         }
 
+        // Phase 2: several locations are scanned at once. The result must be the very list a one-at-a-time scan gives (same items, same order), and
+        // locations that share a root (one duplicate guard) stay one job: when the first stalls, another worker still scans the second.
+        string poolRoot = Path.Combine(fixture, "pool");
+        for (int folder = 0; folder < 6; folder++)
+            for (int file = 0; file < 5; file++) Make(Path.Combine(poolRoot, "f" + folder, "sub"), $"item{file}.{(file % 2 == 0 ? "tmp" : "log")}");
+        var poolTargets = Enumerable.Range(0, 6).Select(folder => new CleanupTarget(Path.Combine(poolRoot, "f" + folder), "Pool " + folder, CleanupKind.Temp, TimeSpan.FromDays(2))).ToList();
+        poolTargets.Add(new(Path.Combine(poolRoot, "f2"), "Pool 2 logs", CleanupKind.Temp, TimeSpan.FromDays(2), "*.log")); // same root as Pool 2: shares its guard
+        poolTargets.Add(new(poolRoot, "Pool all", CleanupKind.Temp, TimeSpan.FromDays(2))); // contains the others: never enters their roots
+        var poolEngine = new CleanupEngine(poolTargets, dataDirectory: Path.Combine(fixture, "audit-pool"));
+        string Listing(ScanResult result) => string.Join("|", result.Items.Select(item => item.Group + ":" + item.Path));
+        try
+        {
+            CleanupEngine.ScanWorkersForTests = 1;
+            var single = poolEngine.Scan(null, CancellationToken.None);
+            CleanupEngine.ScanWorkersForTests = 4;
+            var several = poolEngine.Scan(null, CancellationToken.None);
+            check(single.Items.Count == 30 && Listing(single) == Listing(several) && several.Items.Count(item => item.Group == "Pool 2 logs") == 0,
+                "Scanning several locations at once gives the same items in the same order as one at a time, and a shared root still counts each file once");
+            using var release = new ManualResetEventSlim(false);
+            var stalledFirst = poolEngine.Scan(null, CancellationToken.None, new ScanOptions(StallMilliseconds: 1000, OnTargetStart: target => { if (target.Group == "Pool 2") release.Wait(20000); }));
+            release.Set();
+            check(stalledFirst.Stalled == 1 && stalledFirst.Items.Count(item => item.Group == "Pool 2 logs") == 2 && stalledFirst.Items.All(item => item.Group != "Pool 2"),
+                "When a location stalls, the location that shares its root is still scanned by another worker");
+        }
+        finally { CleanupEngine.ScanWorkersForTests = null; }
+
         // Several wildcards per target; unrelated files are never matched.
         string dumps = Path.Combine(fixture, "multi");
         string dmp = Make(dumps, "a.dmp"), hdmp = Make(dumps, "b.hdmp"), notes = Make(dumps, "notes.txt");
@@ -75,7 +101,9 @@ internal static class CategoryChecks
         // certificate download cache.
         // Phase B (owner, November 19, 2026): more registry issues, this account and all users.
         string[] proAdvanced = ["ExplorerHistory", "AppRecentLists", "RegMuiCache", "RegSounds", "RegComClasses", "RegFileTypes", "CertCache",
-            "RegUninstall", "RegSharedDlls", "RegInstallerFolders", "RegContextMenu", "RegStartupMissing", "RegEmptyKeys", "FontCache", "ExplorerCaches"];
+            "RegUninstall", "RegSharedDlls", "RegInstallerFolders", "RegContextMenu", "RegStartupMissing", "RegEmptyKeys", "FontCache", "ExplorerCaches",
+            // Owner, November 28, 2026: old driver versions, orphaned installer files, website icons.
+            "OldDrivers", "InstallerOrphans", "WebsiteIcons"];
         check(new[] { "WindowsOld", "RecycleBin", "Registry", "BrowserCookies" }.Concat(ReviewCategory.AppDownloadIds).Concat(proAdvanced).All(id => ReviewCategory.SafetyOf(id) == SafetyLevel.Advanced)
             && ReviewCategory.Definitions.Where(d => d.Safety == SafetyLevel.Advanced).Count() == 4 + ReviewCategory.AppDownloadIds.Length + proAdvanced.Length,
             "Irreversible or recovery-related categories are Advanced (red) and nothing else is");
@@ -254,8 +282,12 @@ internal static class CategoryChecks
         // Rules added after a real PC showed what was missing: narrow, user-AppData-only (Prefetch is the one deletable-only system folder), Review level.
         string windowsPrefetch = Path.Combine(windowsRoot, "Prefetch");
         check(defaults.Where(t => t.Category == "Prefetch").All(t => Path.GetFullPath(t.Root).Equals(windowsPrefetch, StringComparison.OrdinalIgnoreCase)
-                && t.Pattern == "*.pf" && !t.Recursive && t.DeletableOnly && ReviewCategory.SafetyOf("Prefetch") == SafetyLevel.Review),
-            "Prefetch cleaning lists only .pf files, is deletable-only and stays a Review (opt-in) category");
+                && t.Pattern == "*.pf" && !t.Recursive && t.DeletableOnly && t.MinimumAge == TimeSpan.FromDays(30) && ReviewCategory.SafetyOf("Prefetch") == SafetyLevel.Review),
+            "Prefetch cleaning lists only stale .pf files (older than 30 days), is deletable-only and stays a Review (opt-in) category");
+        check(defaults.Where(t => t.Group is "New Teams cache" or "New Outlook cache" or "Windows Widgets cache" or "Spotify cache" or "Telegram media cache"
+                or "Battle.net cache" or "EA App cache" or "Ubisoft Connect cache" or "GOG Galaxy cache" or "Riot Client cache")
+            .All(t => InUserData(t) && t.Kind == CleanupKind.Cache && t.Processes is { Length: > 0 } && !t.DeletableOnly && ReviewCategory.SafetyOf(t.Category!) == SafetyLevel.Review),
+            "Microsoft WebView2, Spotify, Telegram and game launcher caches stay user-AppData, process-gated and Review (opt-in)");
         check(defaults.Where(t => t.Group.StartsWith("Update downloads (", StringComparison.Ordinal)).All(t => InUserData(t) && t.Kind == CleanupKind.Cache && !t.DeletableOnly
                 && (t.Pattern == "installer.exe;current.blockmap" && !t.Recursive || t.Pattern == null && Path.GetFileName(t.Root) == "pending")),
             "Updater download cleaning removes only installer.exe, current.blockmap and the pending folder inside an app's own updater folder");

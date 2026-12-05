@@ -42,19 +42,23 @@ internal sealed class WindowsMemoryBooster(Func<Process, bool>? only = null) : I
         int trimmed = 0;
         int session;
         using (var self = Process.GetCurrentProcess()) session = self.SessionId;
-        foreach (var process in Process.GetProcesses())
+        var processes = Process.GetProcesses();
+        try
         {
-            try
+            foreach (var process in processes)
             {
                 if (token.IsCancellationRequested) break;
-                if (process.Id <= 4 || process.SessionId != session || Protected.Contains(process.ProcessName)) continue;
-                if (only != null && !only(process)) continue;
-                using var handle = OpenProcess(SetQuota | QueryLimitedInformation, false, process.Id);
-                if (!handle.IsInvalid && EmptyWorkingSet(handle)) trimmed++;
+                try
+                {
+                    if (process.Id <= 4 || process.SessionId != session || Protected.Contains(process.ProcessName)) continue;
+                    if (only != null && !only(process)) continue;
+                    using var handle = OpenProcess(SetQuota | QueryLimitedInformation, false, process.Id);
+                    if (!handle.IsInvalid && EmptyWorkingSet(handle)) trimmed++;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
             }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
-            finally { process.Dispose(); }
         }
+        finally { foreach (var process in processes) process.Dispose(); }
         // Give Windows a moment to settle before reading the figure again.
         Thread.Sleep(250);
         return new(trimmed, before, monitor.Sample().MemoryUsed);

@@ -131,12 +131,9 @@ internal sealed class SchtasksScheduler : IAdminTaskScheduler
 {
     private static (int Code, string Output) Run(params string[] arguments)
     {
-        var start = new ProcessStartInfo("schtasks.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (string argument in arguments) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new IOException("Windows did not start the task scheduler.");
-        var output = process.StandardOutput.ReadToEndAsync(); var errors = process.StandardError.ReadToEndAsync(); // both read at once: a full pipe can never block the wait below
-        if (!process.WaitForExit(30000)) { try { process.Kill(); } catch { } throw new IOException("The task scheduler did not answer."); }
-        return (process.ExitCode, output.GetAwaiter().GetResult() + errors.GetAwaiter().GetResult());
+        var result = ToolRunner.Run(new ToolStart { File = WindowsTool.In("schtasks.exe"), Arguments = arguments, Limit = TimeSpan.FromSeconds(30) });
+        if (!result.Exited) throw new IOException("The task scheduler did not answer.");
+        return (result.ExitCode, result.Output + result.Error);
     }
 
     public bool Exists() { try { return Run("/Query", "/TN", AdminMode.TaskName).Code == 0; } catch { return false; } }

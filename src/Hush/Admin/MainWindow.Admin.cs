@@ -132,7 +132,14 @@ public partial class MainWindow
         prefs.RunAsAdmin = wanted;
         SavePreferences();
         RefreshAdminSwitch();
-        await ApplyAdministratorChoice(wanted);
+        // Phase 4A: the shared steps while Windows' permission prompt and the set-up run (only the real app window changes anything; it must finish).
+        if (Application.Current?.MainWindow == this)
+        {
+            AdminWait.Begin(wanted ? "Setting up administrator mode" : "Turning off administrator mode", 8, "Waiting for Windows' permission", wanted ? "Setting it up" : "Removing the set-up");
+            AdminWait.MustFinish("This must finish once Windows has given permission.");
+        }
+        try { await ApplyAdministratorChoice(wanted); }
+        finally { AdminWait.Cancel(); }
     }
 
     // Turns the saved choice into the real thing. Installed copy: Program Files + one task (a single permission prompt now, none later).
@@ -187,7 +194,7 @@ public partial class MainWindow
                     try { HushSetup.StartDeferredRemoval(locations, self, "admin"); } catch { }
                     if (File.Exists(locations.InstalledExe))
                     {
-                        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{locations.InstalledExe}\"") { UseShellExecute = false })?.Dispose(); } catch { }
+                        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(WindowsTool.Explorer, $"\"{locations.InstalledExe}\"") { UseShellExecute = false })?.Dispose(); } catch { }
                         ExitForRestart(); return;
                     }
                 }

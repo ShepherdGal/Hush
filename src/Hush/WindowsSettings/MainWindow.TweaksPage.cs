@@ -29,7 +29,7 @@ internal sealed class TweaksTab(string key, string label) : INotifyPropertyChang
     public bool Open { get => open; set { if (open == value) return; open = value; Changed(nameof(Open)); Changed(nameof(Ink)); Changed(nameof(HasUpdates)); } }
     public Visibility StagedDot => staged ? Visibility.Visible : Visibility.Collapsed;
     public Brush Ink => (Brush)Application.Current.FindResource(open ? "HeadingBrush" : "MutedBrush");
-    public string SpokenName => Label + (count.Length > 0 ? ", " + count.Replace("/", " of ") : "") + (staged ? ", has staged changes" : "");
+    public string SpokenName => Label + (count.Length > 0 ? ", " + count.Replace("/", " of ", StringComparison.Ordinal) : "") + (staged ? ", has staged changes" : "");
     internal void ThemeChanged() => Changed(nameof(Ink));
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Changed(string property) => PropertyChanged?.Invoke(this, new(property));
@@ -47,7 +47,7 @@ public partial class MainWindow
     [
         new("Overview", "Overview") { RailIcon = OverviewIcon, Hint = "A few things worth a look right now", CountIsWaiting = false },
         new("Privacy", "Privacy") { IconGeometry = UpdateIcons.Of("Privacy"), RailIcon = RailGlyph(UpdateIcons.Of("Privacy")), Hint = "Stop Windows sending data about how you use it", CountIsWaiting = false },
-        new("Tweaks", "Windows tweaks") { IconGeometry = UpdateIcons.Of("Tweaks"), RailIcon = RailGlyph(UpdateIcons.Of("Tweaks")), Hint = "Quieter menus and taskbar, fewer ads and tips", CountIsWaiting = false },
+        new("Tweaks", "Windows Tweaks") { IconGeometry = UpdateIcons.Of("Tweaks"), RailIcon = RailGlyph(UpdateIcons.Of("Tweaks")), Hint = "Quieter menus and taskbar, fewer ads and tips", CountIsWaiting = false },
         new("Services", "Services") { IconGeometry = UpdateIcons.Of("Services"), RailIcon = RailGlyph(UpdateIcons.Of("Services")), Hint = "Background parts of Windows you may not need", CountIsWaiting = false },
         new("Tasks", "Tasks") { IconGeometry = UpdateIcons.Of("Tasks"), RailIcon = RailGlyph(UpdateIcons.Of("Tasks")), Hint = "Scheduled jobs: telemetry and app updaters", CountIsWaiting = false },
         new("Startup", "Startup") { IconGeometry = UpdateIcons.Of("Startup"), RailIcon = RailGlyph(UpdateIcons.Of("Startup")), Hint = "Everything that starts with Windows", CountIsWaiting = false },
@@ -104,10 +104,11 @@ public partial class MainWindow
     }
 
     // Shows one sub-tab: its sections are visible and opened (opening is what reads a list that is not read yet), the bar shows its Actions.
-    internal void ShowTweaksTab(string key, bool remember = true)
+    internal void ShowTweaksTab(string key, bool remember = true, bool keepGuide = false)
     {
         if (!tweaksTabs.Any(tab => tab.Key == key)) key = "Privacy";
         if (settingsFilter.Length > 0) SettingsSearch.Text = "";   // choosing a tab ends a search
+        if (!keepGuide) ClearTweaksHighlight();
         OpenTweaksTab = key;
         showingTweaksTab = true;
         try
@@ -132,6 +133,93 @@ public partial class MainWindow
         RefreshTweaksTabs();
     }
 
+    private void ClearTweaksGuide_Click(object sender, RoutedEventArgs e) => ClearTweaksHighlight();
+
+    private void ClearTweaksHighlight()
+    {
+        foreach (var c in adjustmentChoices) c.Highlighted = false;
+        foreach (var c in tweakChoices) c.Highlighted = false;
+        foreach (var c in serviceChoices) c.Highlighted = false;
+        foreach (var c in taskChoices) c.Highlighted = false;
+        foreach (var c in startupChoices) c.Highlighted = false;
+        TweaksGuideBanner.Visibility = Visibility.Collapsed;
+    }
+
+    // Guided navigation from Overview suggestions: opens the tab, expands ONLY the topic(s) containing the suggested items,
+    // highlights those rows, and shows a clear banner explaining what to do.
+    internal void OpenGuidedSuggestion(string key)
+    {
+        ClearTweaksHighlight();
+        ShowTweaksTab(key, keepGuide: true);
+        Motion.Reveal(TweaksCard);
+
+        var targetTopics = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string guideMessage = "";
+
+        if (key == "Privacy")
+        {
+            var targets = adjustmentChoices.Where(c => !c.Advanced && c.CanEdit && !c.Baseline.Enabled && !c.Selected).ToList();
+            foreach (var c in targets) { c.Highlighted = true; targetTopics.Add(c.Topic); }
+            guideMessage = targets.Count > 0
+                ? $"Highlighting {targets.Count} recommended privacy setting{(targets.Count == 1 ? "" : "s")} not yet applied — flip {(targets.Count == 1 ? "it" : "them")} ON, or click Apply Recommended."
+                : "All recommended privacy settings are already applied.";
+        }
+        else if (key == "Services")
+        {
+            var targets = serviceChoices.Where(c => c.Candidate.Level == ServiceLevel.Recommended && c.Candidate.Running && !c.WasOff && !c.Selected).ToList();
+            foreach (var c in targets) { c.Highlighted = true; targetTopics.Add(c.Topic); }
+            guideMessage = targets.Count > 0
+                ? $"Highlighting {targets.Count} rarely needed running service{(targets.Count == 1 ? "" : "s")} — flip ON to disable, then click Review Changes."
+                : "No rarely needed services are currently running.";
+        }
+        else if (key == "Tasks")
+        {
+            var targets = taskChoices.Where(c => c.Candidate.Level == TaskLevel.Recommended && !c.WasOff && !c.Selected).ToList();
+            foreach (var c in targets) { c.Highlighted = true; targetTopics.Add(c.Topic); }
+            guideMessage = targets.Count > 0
+                ? $"Highlighting {targets.Count} rarely needed scheduled task{(targets.Count == 1 ? "" : "s")} — flip ON to disable, then click Review Changes."
+                : "No rarely needed scheduled tasks are active.";
+        }
+        else if (key == "Startup")
+        {
+            var targets = startupChoices.Where(c => c.Suggested && !c.Selected).ToList();
+            foreach (var c in targets) { c.Highlighted = true; targetTopics.Add(c.Candidate.Topic); }
+            guideMessage = targets.Count > 0
+                ? $"Highlighting {targets.Count} startup app{(targets.Count == 1 ? "" : "s")} you may not need at sign-in — flip ON to stop auto-start."
+                : "Your startup list looks tidy.";
+        }
+        else if (key == "Tweaks")
+        {
+            var targets = tweakChoices.Where(c => !c.State.On && c.State.Available && !c.Selected).Take(5).ToList();
+            foreach (var c in targets) { c.Highlighted = true; targetTopics.Add(c.Topic); }
+            guideMessage = "Open any topic below and flip tweaks ON, then click Review Changes.";
+        }
+
+        if (targetTopics.Count > 0)
+        {
+            foreach (var t in targetTopics) openTopics.Add(t);
+            topicsProgrammatic = true;
+            try
+            {
+                foreach (var section in SectionsOf(key))
+                {
+                    foreach (var toggle in TopicToggles(section))
+                    {
+                        if (toggle.DataContext is System.Windows.Data.CollectionViewGroup group && targetTopics.Contains(group.Name?.ToString() ?? ""))
+                            toggle.IsChecked = true;
+                    }
+                }
+            }
+            finally { topicsProgrammatic = false; }
+        }
+
+        if (guideMessage.Length > 0)
+        {
+            TweaksGuideText.Text = guideMessage;
+            TweaksGuideBanner.Visibility = Visibility.Visible;
+        }
+    }
+
     // The one click handler of the shared icon tabs (IconTabTemplate): the bar the tab sits in decides what opens.
     private void IconTab_Select(object sender, RoutedEventArgs e)
     {
@@ -140,6 +228,7 @@ public partial class MainWindow
             if (ReferenceEquals(parent, UpdateTabsList)) { UpdateTab_Select(sender, e); return; }
             if (ReferenceEquals(parent, StartupSourceTabs)) { StartupTab_Select(sender, e); return; }
             if (ReferenceEquals(parent, ExtensionBrowserTabs)) { ExtensionTab_Select(sender, e); return; }
+            if (ReferenceEquals(parent, ToolSubTabs)) { ToolSubTab_Select(sender, e); return; }
         }
     }
 
@@ -193,26 +282,41 @@ public partial class MainWindow
 
     private static readonly Geometry ReviewIcon = Frozen("M4.5,10.5 L8.3,14.2 L15.5,6");
 
-    // Owner's pick B: at most three things worth a look, from the lists already read (Tweaks reads them quietly when it opens); nothing is read to fill it, and
-    // a list with nothing to say gives way to a plain way to start. Only counts are named: never a speed claim.
+    // Owner's pick B + Option B status strip (November 25, 2026): updates the 3-column Overview status strip (Privacy protected | Startup apps | Waiting to review)
+    // and at most three suggested starting points from the lists already read; nothing is read to fill it, and only counts are named.
     private void RefreshTweakSuggestions()
     {
         var found = new List<Suggestion>();
-        void Add(string key, string title, string line) => found.Add(new(key, RailGlyph(UpdateIcons.Of(key)), title, line, "Open", () => { ShowTweaksTab(key); Motion.Reveal(TweaksCard); }));
+        void Add(string key, string title, string line, string action = "Show") => found.Add(new(key, RailGlyph(UpdateIcons.Of(key)), title, line, action, () => OpenGuidedSuggestion(key)));
         static string Plural(int count, string one, string many) => count == 1 ? one : many;
         int pending = PendingChanges;
-        if (pending > 0) found.Add(new("Review", ReviewIcon, $"{pending} {Plural(pending, "change is", "changes are")} waiting for review", "Nothing changes until you confirm, and Undo puts it back", "Review", () => ReviewChanges_Click(this, new RoutedEventArgs())));
-        int privacy = adjustmentChoices.Count(choice => !choice.Advanced && choice.CanEdit && !choice.Baseline.Enabled && !choice.Selected);
-        if (privacy > 0) Add("Privacy", $"{privacy} recommended privacy {Plural(privacy, "setting is", "settings are")} not applied", "Windows can still send data about how you use it");
-        int startup = startupChoices.Count(choice => choice.Suggested && !choice.Selected);
-        if (startup > 0) Add("Startup", $"{startup} {Plural(startup, "app starts", "apps start")} with Windows that you may not need", "They open by themselves every time you sign in");
+
+        // Overview 3-column status strip (separated by floating-fading Divided vertical hairlines).
+        int privacyDone = adjustmentChoices.Count(choice => choice.Baseline.Enabled);
+        int privacyTotal = adjustmentChoices.Count;
+        int privacyOpen = adjustmentChoices.Count(choice => !choice.Advanced && choice.CanEdit && !choice.Baseline.Enabled && !choice.Selected);
+        OverviewPrivacyValue.Text = privacyTotal > 0 ? $"{privacyDone:N0} / {privacyTotal:N0}" : "—";
+        OverviewPrivacyNote.Text = privacyTotal == 0 ? "Reading settings…" : privacyOpen == 0 ? "All recommended applied" : $"{privacyOpen:N0} recommended left";
+
+        int startupOn = startupChoices.Count(choice => choice.Candidate.StartsNow);
+        int startupSuggested = startupChoices.Count(choice => choice.Suggested && !choice.Selected);
+        OverviewStartupValue.Text = startupChoices.Count > 0 ? $"{startupOn:N0}" : "—";
+        OverviewStartupNote.Text = startupChoices.Count == 0 ? "Reading startup…" : startupSuggested == 0 ? "Looks tidy" : $"{startupSuggested:N0} worth a look";
+
+        OverviewStagedValue.Text = $"{pending:N0}";
+        OverviewStagedValue.SetResourceReference(TextBlock.ForegroundProperty, pending > 0 ? "TealTextBrush" : "HeadingBrush");
+        OverviewStagedNote.Text = pending == 0 ? "Nothing staged yet" : $"{pending:N0} ready to review";
+
+        if (pending > 0) found.Add(new("Review", ReviewIcon, $"{pending} {Plural(pending, "change is", "changes are")} waiting for review", "Confirm to apply now — Undo puts anything back", "Review Changes", () => ReviewChanges_Click(this, new RoutedEventArgs())));
+        if (privacyOpen > 0) Add("Privacy", $"{privacyOpen} recommended privacy {Plural(privacyOpen, "setting is", "settings are")} not applied", "Opens & highlights the exact settings to switch ON", $"Show {privacyOpen}");
+        if (startupSuggested > 0) Add("Startup", $"{startupSuggested} {Plural(startupSuggested, "app starts", "apps start")} with Windows that you may not need", "Opens & highlights apps you can turn off at sign-in", $"Show {startupSuggested}");
         int services = serviceChoices.Count(choice => choice.Candidate.Level == ServiceLevel.Recommended && choice.Candidate.Running && !choice.WasOff && !choice.Selected);
-        if (services > 0) Add("Services", $"{services} rarely needed {Plural(services, "service is", "services are")} running", "Each one is saved first, so Undo puts it back");
+        if (services > 0) Add("Services", $"{services} rarely needed {Plural(services, "service is", "services are")} running", "Opens & highlights services safe to turn off", $"Show {services}");
         int tasks = taskChoices.Count(choice => choice.Candidate.Level == TaskLevel.Recommended && !choice.WasOff && !choice.Selected);
-        if (tasks > 0) Add("Tasks", $"{tasks} rarely needed scheduled {Plural(tasks, "task is", "tasks are")} on", "Telemetry jobs and app updaters that run on their own");
-        Add("Tweaks", "Make Windows quieter", "Fewer ads, tips and suggestions, and a tidier right-click menu");
-        Add("Privacy", "Choose what Windows may send", "Telemetry and activity history, one switch each");
-        TweaksSuggestions.ItemsSource = found.DistinctBy(suggestion => suggestion.Key).Take(3).ToList();
+        if (tasks > 0) Add("Tasks", $"{tasks} rarely needed scheduled {Plural(tasks, "task is", "tasks are")} on", "Opens & highlights telemetry & updater tasks", $"Show {tasks}");
+        Add("Tweaks", "Make Windows quieter", "Fewer ads, tips and suggestions, and a tidier right-click menu", "Open Tweaks");
+        Add("Privacy", "Choose what Windows may send", "Telemetry and activity history, one switch each", "Open Privacy");
+        ShowSuggestions(TweaksSuggestions, found.DistinctBy(suggestion => suggestion.Key).Take(3).ToList());
     }
 
     // ----- One search for every tab (owner's pick: while typing, matches from all five tabs, each under its own heading) -----

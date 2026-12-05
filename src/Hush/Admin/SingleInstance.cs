@@ -42,7 +42,11 @@ internal sealed class SingleInstance : IDisposable
             var attributes = new SecurityAttributes { Length = Marshal.SizeOf<SecurityAttributes>(), Descriptor = descriptor, InheritHandle = false };
             var created = CreateMutexW(ref attributes, false, name);
             int error = Marshal.GetLastWin32Error();
-            if (created.IsInvalid) return error == 5 ? null : new(created); // access denied: it exists and is not ours to open
+            if (created.IsInvalid)
+            {
+                if (error != 5) return new(created);   // cannot decide: do not block starting
+                created.Dispose(); return null;        // access denied: it exists and is not ours to open
+            }
             if (error == 183) { created.Dispose(); return null; } // ERROR_ALREADY_EXISTS
             return new(created);
         }

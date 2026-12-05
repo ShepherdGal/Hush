@@ -8,9 +8,26 @@ internal static class SilentToolChecks
     internal static void Run(string fixture, Action<bool, string> check)
     {
         string source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Hush"));
-        var code = Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories).Where(path => !path.Contains(@"\obj\") && !path.Contains(@"\bin\")).Select(File.ReadAllText).ToList();
-        check(!code.Any(text => text.Contains("cleanmgr") || text.Contains("dism.exe") || text.Contains("/sagerun") || text.Contains("StartComponentCleanup")),
-            "No Windows cleanup tool (Disk Cleanup, DISM) is used anywhere in Hush");
+        var files = Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories).Where(path => !path.Contains(@"\obj\") && !path.Contains(@"\bin\")).ToList();
+        check(!files.Any(path => { string text = File.ReadAllText(path); bool isHealthRepair = path.EndsWith(@"\Tools\SystemHealth.cs", StringComparison.OrdinalIgnoreCase); return text.Contains("cleanmgr") || text.Contains("/sagerun") || text.Contains("StartComponentCleanup") || (!isHealthRepair && text.Contains("dism.exe")); }),
+            "No Windows cleanup tool (Disk Cleanup, DISM cleanup) is used anywhere in Hush (DISM health repair lives only in Tools\\SystemHealth.cs)");
+        // The one place DISM may appear repairs, never cleans: every start uses exactly /CheckHealth or /RestoreHealth, and no cleanup switch appears at all.
+        string health = File.ReadAllText(Path.Combine(source, "Tools", "SystemHealth.cs"));
+        var starts = System.Text.RegularExpressions.Regex.Matches(health, "\"dism\\.exe\",\\s*\"([^\"]*)\"");
+        check(starts.Count == 2 && starts.All(m => System.Text.RegularExpressions.Regex.IsMatch(m.Groups[1].Value, "^/Online /English /Cleanup-Image /(CheckHealth|RestoreHealth)$"))
+            && !new[] { "StartComponentCleanup", "ResetBase", "SPSuperseded", "AnalyzeComponentStore", "Remove-Package", "Disable-Feature" }.Any(health.Contains),
+            "DISM is only ever started to check or repair Windows (/CheckHealth, /RestoreHealth), never to clean");
+        // Phase 1 hardening: a tool started by a bare name ("sc.exe") is looked for in Hush's own folder and the current folder before System32, so a planted
+        // file there would run with Hush's rights. Every start names a full path (WindowsTool.In, a known folder or a path read from Windows), and the shared
+        // runner refuses anything else; native imports are limited to System32 by one assembly attribute.
+        var bareStart = new System.Text.RegularExpressions.Regex(@"new\s+(?:System\.Diagnostics\.)?ProcessStartInfo\(\s*""|Process\.Start\(\s*""|ToolStart\s*\{\s*File\s*=\s*""");
+        var bare = files.Where(path => bareStart.IsMatch(File.ReadAllText(path))).Select(Path.GetFileName).ToList();
+        bool refused = false;
+        try { ToolRunner.Run(new ToolStart { File = "cmd.exe", Arguments = ["/c", "exit"] }); } catch (ArgumentException) { refused = true; }
+        var searchPaths = typeof(ToolRunner).Assembly.GetCustomAttributes(typeof(System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute), false)
+            .Cast<System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute>().SingleOrDefault();
+        check(bare.Count == 0 && refused && searchPaths?.Paths == System.Runtime.InteropServices.DllImportSearchPath.System32,
+            "No Windows tool is started by a bare name (" + (bare.Count == 0 ? "none" : string.Join(", ", bare)) + "), the tool runner refuses one, and native imports load only from System32");
         check(!ReviewCategory.Definitions.Any(d => d.Id is "ComponentStore" or "ComponentReset") && !ReviewCategory.Definitions.Any(d => d.Description.Contains("Disk Cleanup") || d.Description.Contains("DISM /") || d.Description.Contains("DISM component")),
             "No Review category is run by a Windows cleanup tool, so nothing says \"By Windows\" any more");
         check(WindowsOldRemoval.ExpectedPath().EndsWith(@"\Windows.old", StringComparison.OrdinalIgnoreCase) && Path.GetPathRoot(WindowsOldRemoval.ExpectedPath()) == Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows)),

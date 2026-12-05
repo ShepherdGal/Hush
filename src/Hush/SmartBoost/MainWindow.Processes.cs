@@ -130,11 +130,15 @@ public partial class MainWindow
         if (!agreed) return;
         endingProcess = true;
         row.CanEnd = false;
-        ProcessNote.Text = $"Ending {app.Name}…";
-        ProcessNote.Visibility = Visibility.Visible;
+        ProcessNote.Visibility = Visibility.Collapsed;
+        // Phase 4A: ending takes a few seconds (it asks the app to close first); it must finish once started so the list and the log stay exact.
+        ProcessWait.Begin($"Ending {app.Name}", app.Kind == ProcessKind.Window ? 6 : 2, app.Kind == ProcessKind.Window ? "Asking it to close, then ending what is still running" : "Ending it");
+        ProcessWait.MustFinish("Ending a program must finish once it has started; it takes a few seconds.");
         try
         {
             var outcome = await Task.Run(() => processManager.End(app, CancellationToken.None));
+            await ProcessWait.FinishAsync();
+            ProcessNote.Visibility = Visibility.Visible;
             WriteProcessLog(app, outcome);
             ProcessNote.Text = outcome.StillRunning > 0
                 ? $"{app.Name} is still running; it may be waiting for you to save. Answer it, then try again."
@@ -142,7 +146,7 @@ public partial class MainWindow
                 : $"{app.Name} was closed. It was using {Sizes.Format(app.MemoryBytes)}; that memory is free again unless another program takes it.";
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
-        { ProcessNote.Text = $"{app.Name} could not be closed from here."; row.CanEnd = true; }
+        { ProcessWait.Cancel(); ProcessNote.Text = $"{app.Name} could not be closed from here."; ProcessNote.Visibility = Visibility.Visible; row.CanEnd = true; }
         finally { endingProcess = false; }
         RefreshProcesses(rebuildList: true);
     }
@@ -162,23 +166,30 @@ public partial class MainWindow
         if (!agreed) return;
         endingProcess = true;
         foreach (var row in left) row.CanEnd = false;
-        ProcessNote.Text = "Ending what closed apps left behind…";
-        ProcessNote.Visibility = Visibility.Visible;
-        int done = 0, still = 0;
+        ProcessNote.Visibility = Visibility.Collapsed;
+        // Phase 4A: safe to stop between helpers; each one is either ended or left running.
+        using var stop = new CancellationTokenSource();
+        ProcessWait.Begin("Ending what closed apps left behind", Math.Max(2, left.Count * 0.5), left.Select(row => row.App.Name).ToArray());
+        ProcessWait.AllowCancel(stop.Cancel);
+        int done = 0, still = 0, index = 0;
         try
         {
             foreach (var row in left)
             {
+                if (stop.IsCancellationRequested) break;
+                ProcessWait.Now(index++);
                 var outcome = await Task.Run(() => processManager.End(row.App, CancellationToken.None));
                 WriteProcessLog(row.App, outcome);
                 done += outcome.Closed + outcome.Ended; still += outcome.StillRunning;
             }
-            ProcessNote.Text = still > 0 ? $"{done} process{(done == 1 ? "" : "es")} ended; {still} could not be ended from here."
-                : done == 0 ? "They had already closed." : $"{done} process{(done == 1 ? "" : "es")} ended. They were using {Sizes.Format(memory)}; that memory is free again unless another program takes it.";
+            if (stop.IsCancellationRequested) ProcessWait.Cancel(); else await ProcessWait.FinishAsync();
+            ProcessNote.Text = (stop.IsCancellationRequested ? "Stopped. " : "") + (still > 0 ? $"{done} process{(done == 1 ? "" : "es")} ended; {still} could not be ended from here."
+                : done == 0 ? (stop.IsCancellationRequested ? "Nothing was ended." : "They had already closed.") : $"{done} process{(done == 1 ? "" : "es")} ended. They were using {Sizes.Format(memory)}; that memory is free again unless another program takes it.")
+                + (stop.IsCancellationRequested ? " The rest were left running." : "");
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
-        { ProcessNote.Text = "Some of them could not be ended from here."; }
-        finally { endingProcess = false; }
+        { ProcessWait.Cancel(); ProcessNote.Text = "Some of them could not be ended from here."; }
+        finally { endingProcess = false; ProcessNote.Visibility = Visibility.Visible; }
         RefreshProcesses(rebuildList: true);
     }
 

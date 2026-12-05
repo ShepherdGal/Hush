@@ -23,18 +23,42 @@ internal static class TweaksPageChecks
             UiLayoutChecks.PumpUntil(() => window.ServiceChoices.Count > 0 && window.TaskChoices.Count > 0 && window.TweakChoices.Count > 0);
             UiLayoutChecks.Wait(400);
             var tabs = window.TweaksTabsShown;
-            // One screen (owner, November 21, 2026): the rail (Overview first) is always on the left and Tweaks opens on the Overview, whose at most three
-            // suggestions come from the quiet background read; with nothing staged the bar under the card stays hidden there.
-            check(Find<Grid>("TweaksPage").IsVisible && window.OpenTweaksTab == "Overview" && tabs.Select(tab => tab.Label).SequenceEqual(["Overview", "Privacy", "Windows tweaks", "Services", "Tasks", "Startup"])
+            // Option B full-width top pill bar (owner, November 25, 2026): Tweaks opens on the Overview with the 3-column status strip (Divided vertical hairlines),
+            // at most three suggestions from the quiet background read, and no footer bar while nothing is staged.
+            check(Find<Grid>("TweaksPage").IsVisible && window.OpenTweaksTab == "Overview" && tabs.Select(tab => tab.Label).SequenceEqual(["Overview", "Privacy", "Windows Tweaks", "Services", "Tasks", "Startup"])
                 && tabs.Where(tab => tab.Key is "Privacy" or "Tweaks" or "Services" or "Tasks").All(tab => tab.Count.Length > 0) && tabs[0].Open && Find<ItemsControl>("TweaksTabs").IsVisible
                 && Find<FrameworkElement>("TweaksOverview").IsVisible && window.TweakSuggestions.Count is > 0 and <= 3 && !Find<FrameworkElement>("TweaksFooterBar").IsVisible
+                && Find<TextBlock>("OverviewPrivacyValue").Text.Contains('/') && UiLayoutChecks.Descendants<Divided>(Find<FrameworkElement>("TweaksOverview")).Count() == 2
+                && Find<FrameworkElement>("TweaksCard").ActualWidth > 800
                 && !Find<Expander>("SettingsPrivacySection").IsVisible && window.MaxWidth <= 921,
-                $"Tweaks opens on the Overview with the rail at the left and {window.TweakSuggestions.Count} suggestions ({string.Join("; ", window.TweakSuggestions.Select(s => s.Title))}), and no bar while nothing is staged");
+                $"Tweaks opens on the Option B full-width Overview (card {Find<FrameworkElement>("TweaksCard").ActualWidth:0} DIP) with status strip + {window.TweakSuggestions.Count} suggestions, and no bar while nothing is staged");
             var privacyEntry = UiLayoutChecks.Descendants<Button>(Find<ItemsControl>("TweaksTabs")).Single(button => (button.Tag as TweaksTab)?.Key == "Privacy");
             privacyEntry.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             UiLayoutChecks.Wait(200);
             check(window.OpenTweaksTab == "Privacy" && Find<Expander>("SettingsPrivacySection").IsVisible && !Find<FrameworkElement>("TweaksOverview").IsVisible && Find<FrameworkElement>("TweaksFooterBar").IsVisible,
                 "A rail entry shows its cards in the card beside the rail, with the bar under it");
+            // Phase 3 (December 4, 2026): a closed topic builds no rows (AccordionBody neither measures nor arranges closed content); opening it builds them.
+            var privacyList = Find<ItemsControl>("PrivacyAdjustments");
+            int RowsBuilt() => UiLayoutChecks.Descendants<CheckBox>(privacyList).Count();
+            int closedRows = RowsBuilt();
+            var firstTopic = UiLayoutChecks.Descendants<System.Windows.Controls.Primitives.ToggleButton>(privacyList).First(toggle => toggle.Uid == "topic");
+            firstTopic.IsChecked = true; UiLayoutChecks.Wait(500);
+            int openRows = RowsBuilt();
+            firstTopic.IsChecked = false; UiLayoutChecks.Wait(500);
+            check(closedRows == 0 && openRows > 0 && openRows < privacyList.Items.Count,
+                $"Closed Privacy topics build no rows ({closedRows} built of {privacyList.Items.Count}); opening one topic builds only its own ({openRows})");
+            // ... and a theme switch replaces the theme dictionary once (one walk of the window), never brush by brush.
+            var merged = Application.Current.Resources.MergedDictionaries;
+            var themeBefore = merged.Single(dictionary => dictionary.Contains("WindowBrush"));
+            int changes = 0;
+            System.Collections.Specialized.NotifyCollectionChangedEventHandler counted = (_, _) => changes++;
+            ((System.Collections.Specialized.INotifyCollectionChanged)merged).CollectionChanged += counted;
+            window.ToggleTheme(); window.ToggleTheme();
+            ((System.Collections.Specialized.INotifyCollectionChanged)merged).CollectionChanged -= counted;
+            var ownKeys = Application.Current.Resources.Keys.Cast<object>().ToHashSet();
+            check(changes == 2 && !ownKeys.Contains("WindowBrush") && !ownKeys.Contains("TealTextBrush") && !ownKeys.Contains("PrimaryAccentColor")
+                && !ReferenceEquals(merged.Single(dictionary => dictionary.Contains("WindowBrush")), themeBefore),
+                $"A theme switch swaps the one theme dictionary ({changes} swaps for two switches) and no theme brush is written into the application's own dictionary");
             // Owner, November 20, 2026: a badge says what is active out of the total, and the summary spells it out.
             var servicesTab = tabs.Single(tab => tab.Key == "Services");
             int enabled = window.ServiceChoices.Count(choice => !choice.WasOff), total = window.ServiceChoices.Count;
@@ -65,6 +89,15 @@ internal static class TweaksPageChecks
             window.ShowTweaksTab("Overview"); UiLayoutChecks.Wait(200);
             check(window.TweakSuggestions.FirstOrDefault()?.Key == "Review" && window.TweakSuggestions.First().Title.StartsWith("1 change is waiting") && Find<FrameworkElement>("TweaksFooterBar").IsVisible,
                 "With a change staged, the Overview puts Review first and shows the bar");
+
+            // Guided navigation from an Overview suggestion opens the target tab, expands its topic(s), highlights matching rows, and shows the guide banner.
+            window.OpenGuidedSuggestion("Privacy");
+            UiLayoutChecks.Wait(200);
+            check(window.OpenTweaksTab == "Privacy" && Find<Border>("TweaksGuideBanner").IsVisible
+                && (!window.AdjustmentChoices.Any(c => !c.Advanced && c.CanEdit && !c.Baseline.Enabled && !c.Selected) || window.AdjustmentChoices.Any(c => c.Highlighted)),
+                "Guided navigation from Overview highlights the exact target settings and displays the guide banner");
+            Click("TweaksTabButton");
+            window.ShowTweaksTab("Overview"); UiLayoutChecks.Wait(200);
             UiLayoutChecks.Layout(root, new Size(920, 820));
             if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string shots)
             {
@@ -75,8 +108,8 @@ internal static class TweaksPageChecks
                 window.ToggleTheme(); UiLayoutChecks.Wait(500); UiLayoutChecks.Layout(root, new Size(920, 820));
                 UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(shots, "tweaks-page-privacy-light.png"));
                 window.ToggleTheme(); UiLayoutChecks.Wait(500);
-                window.ShowTweaksTab("Tasks");
             }
+            window.ShowTweaksTab("Tasks");
             check(Preferences.Load(preferences).LastTweaksTab == "Tasks", "The tab used last is remembered");
         }
         finally { window.Close(); }

@@ -37,8 +37,8 @@ internal static class AdminChecks
                 && foreign.Any(t => t.DeletableOnly), "Elevated as a different account: the administrator's own profile folders are left out and system locations stay");
         }
         finally { AdminMode.Elevation = oldElevation; }
-        check(normalTargets.Where(t => t.Category == "Prefetch").All(t => t.MinimumAge == TimeSpan.Zero && t.DeletableOnly && ReviewCategory.SafetyOf("Prefetch") == SafetyLevel.Review),
-            "Prefetch files of any age are listed, still opt-in (Review) and deletable-only");
+        check(normalTargets.Where(t => t.Category == "Prefetch").All(t => t.MinimumAge == TimeSpan.FromDays(30) && t.DeletableOnly && ReviewCategory.SafetyOf("Prefetch") == SafetyLevel.Review),
+            "Stale Prefetch files (older than 30 days) are listed, still opt-in (Review) and deletable-only");
         check(normalTargets.Where(t => t.Category == "EventTrace").All(t => t.MinimumAge == TimeSpan.FromDays(1) && t.Pattern == "*.etl" && t.DeletableOnly), "Event trace logs: one day old, .etl files only, never the event log");
         check(normalTargets.Where(t => t.Category == "Update" && t.Group == "Windows Update downloads").All(t => t.Processes is { } p && p.Contains("TiWorker")),
             "Windows Update downloads are skipped while Windows is installing an update");

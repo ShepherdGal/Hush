@@ -36,8 +36,10 @@ public static class EasedProgress
                 Stop(track, scale, 0); track.Visibility = Visibility.Visible; track.Opacity = 1;
                 break;
             case "working":
+                // A new run starts from empty: a bar that is hidden, or still full from an earlier run (done, then faded), never resumes from where it stopped.
+                double from = track.Visibility == Visibility.Visible && now < WorkingCeiling ? now : 0;
                 track.Visibility = Visibility.Visible; track.BeginAnimation(UIElement.OpacityProperty, null); track.Opacity = 1;
-                scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(now, WorkingCeiling, Motion.Span(GetExpectedSeconds(track) * 1000))
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(from, WorkingCeiling, Motion.Span(GetExpectedSeconds(track) * 1000))
                     { EasingFunction = new ExponentialEase { EasingMode = EasingMode.EaseOut, Exponent = 3 } });
                 break;
             case "done":

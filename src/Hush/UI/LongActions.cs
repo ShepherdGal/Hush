@@ -1,0 +1,198 @@
+namespace Hush;
+
+// Phase 4A (owner, December 4, 2026: "anything that takes time shows eased motion" and "anything that can be stopped has a Cancel"; built December 5, 2026):
+// THE list of every asynchronous method in Hush's windows, with how it shows motion and whether it can be stopped. PerformanceRuleChecks (area "rules")
+// reads the source and fails when an async method of a window is not listed here, when a named wait piece or Cancel control does not exist, when a
+// "Cancel" entry offers none, or when a "must finish" entry does not say why on screen. Adding a long action means adding its line here first.
+//
+// Stop:   Cancel     = safe to stop; a visible Cancel beside the progress, and the result says what was done before the stop.
+//         MustFinish = unsafe to stop halfway; no Cancel, and one plain line on screen says why (WaitSteps.MustFinish or a MustFinishLine).
+//         Short      = takes about a second or less, or is a quick read that changes nothing; no Cancel (Why says which).
+//         Background = not something the person waits for (a quiet read, a popup closing, plumbing); Why says what it is.
+// Wait:   the x:Name of the WaitSteps (or, for row-based waits, the MustFinishLine that carries the reason), or one of the other shared motions:
+//         "gauge" (Home's scan/clean cues), "row bar" (a row's own EasedProgress bar), "update bar" (the About popup's filling bar),
+//         "boost sequence" (the This PC card's Boost bar), "result popup" (ResultOverlay), "" (none: Short or Background only).
+// Cancel: the x:Name of the control that stops it, "built-in" (WaitSteps.AllowCancel), "row" (the row's own button turns into Cancel), or "".
+internal enum StopChoice { Cancel, MustFinish, Short, Background }
+
+internal sealed record LongAction(string Method, StopChoice Stop, string Wait, string Cancel, string Why);
+
+internal static class LongActions
+{
+    private static LongAction Cancel(string method, string wait, string cancel, string why = "") => new(method, StopChoice.Cancel, wait, cancel, why);
+    private static LongAction Must(string method, string wait, string why) => new(method, StopChoice.MustFinish, wait, "", why);
+    private static LongAction Short(string method, string wait, string why) => new(method, StopChoice.Short, wait, "", why);
+    private static LongAction Quiet(string method, string why) => new(method, StopChoice.Background, "", "", why);
+
+    internal static readonly LongAction[] All =
+    [
+        // ----- Home: scan and clean (the gauge is the motion; clicking it stops) -----
+        Cancel("Circle_Click", "gauge", "ScanCircleButton", "Scan or stop from the gauge."),
+        Cancel("Scan_Click", "gauge", "ScanCircleButton"),
+        Cancel("StartScan", "gauge", "ScanCircleButton", "The scan stops within about two seconds and keeps what it found."),
+        Cancel("ActivateGaugeAsync", "gauge", "ScanCircleButton"),
+        Cancel("Primary_Click", "gauge", "ScanCircleButton", "Scan, or open the Clean confirmation."),
+        Cancel("ConfirmDelete_Click", "gauge", "ScanCircleButton", "A clean stops between files; every file is either deleted and logged or untouched."),
+        Cancel("JunkTile_Click", "gauge", "ScanCircleButton", "Starts a scan or opens Clean."),
+        Cancel("QuickBoost_Click", "gauge", "ScanCircleButton", "A Safe-only scan that ends in the normal confirmation."),
+        Cancel("BrowserClean_Click", "gauge", "ScanCircleButton", "A scan of the chosen browser data that ends in the normal confirmation."),
+        Short("BrowserChoice_Click", "", "Opens the cookies warning; nothing runs."),
+        new("Boost_Click", StopChoice.MustFinish, "boost sequence", "",
+            "One short sequence (a few seconds) on the This PC card's own bar. Owner, December 5, 2026: Boost gets no Cancel; it always runs to the end."),
+        Quiet("BoostTick", "Automatic Boost in the background (Safe items only); its result shows on the This PC card."),
+        Short("AutoBoost_Click", "", "Opens the one-time consent popup."),
+        Quiet("RefreshTempFiles", "Quiet count of Safe temporary files for the This PC card."),
+        Quiet("RefreshBoostChipAsync", "Quiet 5-second reading for the This PC card."),
+        Quiet("ReadStartupTileAsync", "Quiet read for Home's Startup items tile."),
+        Quiet("CompleteGauge", "The gauge's own finishing motion."),
+        Quiet("Pace", "Keeps each Boost stage on screen long enough to be seen."),
+        Quiet("Window_Closing", "Closing waits at most CloseGraceMilliseconds for running work, with the gauge's status line saying so."),
+
+        // ----- About and updates of Hush itself -----
+        Cancel("CheckUpdate_Click", "update bar", "CancelUpdateButton", "Check and download can be stopped; installing restarts Hush."),
+        Cancel("SettingsCheckUpdate_Click", "SettingsUpdateWait", "built-in"),
+        Quiet("RunQuietUpdateCheck", "One quiet check at start; only a green notice appears if an update exists."),
+        Quiet("HideAbout", "The About popup closing."),
+        Quiet("CloseAbout_Click", "The About popup closing."),
+        Quiet("ShowTermsOnStart", "The terms popup at first start."),
+        Quiet("EnsureTermsAccepted", "The terms popup at first start."),
+        Quiet("Terms_Click", "Shows the terms."),
+
+        // ----- Popups and plumbing -----
+        Quiet("HideConfirmation", "The Clean confirmation closing."),
+        Quiet("CancelDelete_Click", "The Clean confirmation closing."),
+        Quiet("CompleteConsent", "The shared confirm popup closing (or switching to its working state)."),
+        Quiet("ConsentConfirm_Click", "A popup button."),
+        Quiet("ConsentCancel_Click", "A popup button."),
+        Quiet("EndConsentWorkAsync", "Closes the confirm popup after its work."),
+        Quiet("ResultOk_Click", "The result popup closing."),
+        Quiet("BeginSettingsLiveData", "Starts Settings' live readings after the page fades in."),
+        Quiet("PaintBackdropAsync", "Paints the window background on a worker thread."),
+        Quiet("RefreshBackdropForTheme", "Repaints the window background after a theme change."),
+        Quiet("ScheduleMemoryTrim", "Trims Hush's own memory while it is out of focus."),
+        Short("ProMode_Click", "", "Switches mode (asks first when turning Expert on)."),
+        Short("RestartAsAdministrator_Click", "", "Asks, then restarts Hush with Windows' prompt."),
+        Short("StartWithWindows_Click", "", "Writes or removes Hush's own start-up value: one registry write."),
+
+        // ----- Administrator mode and Setup -----
+        Must("AdminMode_Click", "AdminWait", "Setting up or removing administrator mode must finish once Windows has given permission."),
+        Must("ApplyAdministratorChoice", "AdminWait", "Runs inside AdminMode_Click's steps (and once at first start)."),
+        Short("AskAdministratorChoice", "", "The first-run question popup."),
+        Must("SetupWindow.Primary_Click", "SetupWait", "Installing or removing Hush must finish once it has started."),
+
+        // ----- Tweaks: the one Review changes button and the Windows popup -----
+        Must("ReviewChanges_Click", "ConsentWait", "Changing Windows must finish once it has started; the steps show in the confirm popup."),
+        Must("ApplyEverythingAsync", "ConsentWait", "Restore point, Windows settings, services, tasks, startup, tweaks: one step each."),
+        Must("ResumeReviewAll", "ConsentWait", "After an administrator restart: the same confirmation and steps."),
+        Quiet("RunGroupAsync", "One group inside ApplyEverythingAsync's steps."),
+        Must("ConfirmWindowsSettings_Click", "WindowsApplyWait", "Windows settings and Undo, inside the Windows popup."),
+        Must("ConfirmUpdateActionAsync", "WindowsApplyWait", "Turning Windows Update off or on, inside the Windows popup."),
+        Quiet("RunUpdateSwitchAsync", "One step inside WindowsApplyWait's steps."),
+        Quiet("EnsureRestorePointAsync", "One step inside WindowsApplyWait's steps."),
+        Quiet("EndWindowsApplyWait", "Ends the Windows popup's steps."),
+        Quiet("HideWindowsSettingsConfirmation", "The Windows popup closing."),
+        Quiet("CancelWindowsSettings_Click", "The Windows popup closing."),
+        Quiet("RefreshRestoreOptions", "Reads whether System Protection is on, for the popup's restore point box."),
+        Quiet("ReadTweaksQuietly", "Reads every Tweaks list one after another in the background when Tweaks opens."),
+        Short("RefreshServicesAsync", "ServicesWait", "A quick read (about a second); the first read shows the steps."),
+        Short("RefreshTasksAsync", "TasksWait", "A quick read (about a second); the first read shows the steps."),
+        Short("RefreshStartupAsync", "StartupWait", "A quick read (a few seconds with Windows' slow-start records); the first read shows the steps."),
+        Must("StopService_Click", "ServicesWait", "Stopping a service must finish once Windows has started it."),
+        Must("StopServiceAsync", "ServicesWait", "Stopping a service must finish once Windows has started it."),
+        Must("ResumeServiceStop", "ServicesWait", "After an administrator restart: the same stop."),
+        Must("ServicesUndo_Click", "ServicesWait", "Putting services back must finish."),
+        Must("RunServicesAsync", "ServicesWait", "Changing services must finish."),
+        Must("TasksUndo_Click", "TasksWait", "Turning tasks back on must finish."),
+        Must("RunTasksAsync", "TasksWait", "Changing tasks must finish."),
+        Must("StartupUndo_Click", "StartupWait", "Putting startup items back must finish."),
+        Must("ResumeStartupUndo", "StartupWait", "After an administrator restart: the same Undo."),
+
+        // ----- Settings: Open apps -----
+        Short("RefreshProcesses", "", "Reads the list of open programs once (well under a second)."),
+        Must("EndProcess_Click", "ProcessWait", "Ending a program takes a few seconds (it is asked to close first) and must finish once started."),
+        Cancel("EndLeftBehind_Click", "ProcessWait", "built-in", "Stops between helpers; each is ended or left running."),
+
+        // ----- Tools: Programs, uninstall, Store apps, extensions -----
+        Short("RefreshProgramsAsync", "ProgramsWait", "A quick read of the installed programs (about a second)."),
+        Quiet("LoadProgramIcons", "Program icons fill in on a worker thread."),
+        Quiet("LoadProgramUsage", "The Last used column fills in on a worker thread."),
+        Cancel("UninstallAction_Click", "UninstallWait", "UninstallCancelButton", "Cancel stops Hush waiting for the program's own uninstaller or the leftover search."),
+        Cancel("RunUninstallAsync", "UninstallWait", "UninstallCancelButton"),
+        Quiet("UninstallCancel_Click", "The popup's Cancel."),
+        Quiet("CloseUninstall", "The uninstall popup closing."),
+        Must("RemoveLeftoversAsync", "UninstallWait", "Removing must finish once started, so the backup always matches what was removed."),
+        Must("RestoreBackup_Click", "ProgramsWait", "Putting things back must finish once started."),
+        Short("DeleteBackup_Click", "", "Deletes one backup folder (after asking)."),
+        Cancel("RefreshStoreAppsAsync", "StoreWait", "StoreAppsCancelButton"),
+        Must("UninstallStoreApp_Click", "StoreWait", "Windows removes the app in one step."),
+        Must("ResetStoreApp_Click", "StoreWait", "Windows resets the app in one step."),
+        Must("StoreAction", "StoreWait", "Uninstall and Reset; End is immediate."),
+        Short("EndStoreApp_Click", "", "Ends the app's processes at once."),
+        Short("RefreshExtensionsAsync", "ExtensionsWait", "A quick read of each browser's extension files."),
+        Short("RemoveExtension_Click", "", "Copies one extension file to its backup, then removes it."),
+
+        // ----- Tools: Software Updates -----
+        Cancel("RefreshAppUpdatesAsync", "UpdatesWait", "UpdatesStopButton"),
+        Cancel("RunUpdatesAsync", "UpdatesMustFinish", "row",
+            "Each row's own bar; Stop after this lets the program that is updating finish and skips the rest; Skip takes a waiting one out. Drivers that have started must finish."),
+        Cancel("UpdateSelected_Click", "UpdatesMustFinish", "row"),
+        Cancel("UpdateRow_Click", "UpdatesMustFinish", "row"),
+
+        // ----- Tools: Device repair -----
+        Short("CheckBluetoothAsync", "row bar", "A read-only check of a few seconds on its step's own bar."),
+        Must("RepairContinue_Click", "RepairMustFinish", "Each repair step must finish once started; its step's own bar shows the motion."),
+        Must("RunRepairStepAsync", "RepairMustFinish", "Each repair step must finish once started; its step's own bar shows the motion."),
+
+        // ----- Tools: Duplicate and large files, Disk check, Registry size, Space Map, SSD Trim -----
+        Cancel("FindDuplicatesAsync", "DuplicatesWait", "DuplicateStopButton"),
+        Cancel("DuplicateRecycle_Click", "DuplicatesWait", "built-in", "Stops between files; each is in the Recycle Bin or where it was."),
+        Short("Disk_Expanded", "DiskWait", "A quick read of drive health (a few seconds)."),
+        Cancel("DiskCheck_Click", "DiskWait", "DiskCancelButton"),
+        Short("DiskRepair_Click", "", "Marks the drive for a check at the next restart: one quick Windows command."),
+        Cancel("RegistryMeasure_Click", "RegistryWait", "RegistryMeasureCancelButton"),
+        Cancel("SpaceMapScan_Click", "SpaceMapWait", "SpaceMapCancelButton"),
+        Cancel("LoadTrimDrivesAsync", "TrimWait", "TrimCancelButton"),
+        Cancel("TrimDrive_Click", "row bar", "row", "The row's own bar; its button turns into Cancel. Stopping a trim is safe."),
+
+        // ----- Tools: Registry -----
+        Must("RegistryBackupNow_Click", "RegistryBackupWait", "Windows' export runs in one go; it changes nothing on the PC."),
+        Must("RegistryRestore_Click", "RegistryBackupWait", "A registry import must finish once started."),
+        Short("RegistryBackupDelete_Click", "", "Deletes one backup file (after asking)."),
+        Cancel("SearchRegistryAsync", "RegistrySearchWait", "built-in"),
+        Cancel("RegistryDelete_Click", "RegistrySearchWait", "built-in", "Stops between entries; each is exported and deleted, or left as it was."),
+        Cancel("RefreshContextMenuAsync", "ContextMenuWait", "built-in"),
+        Cancel("ContextMenuRemove_Click", "ContextMenuWait", "built-in", "Stops between entries."),
+        Must("ContextMenuUndo_Click", "ContextMenuWait", "A registry import must finish once started."),
+
+        // ----- Tools: Shredder -----
+        Cancel("Shred_Click", "ShredWait", "built-in", "Stops between files."),
+        Cancel("WipeDrive_Click", "ShredWait", "built-in", "Stops between written blocks; the fill file is removed."),
+        Cancel("RunShredWork", "ShredWait", "built-in"),
+
+        // ----- Tools: Performance -----
+        Cancel("RefreshRamLeaksAsync", "RamWait", "built-in"),
+        Must("RamTrimStandby_Click", "RamWait", "One Windows call that cannot be stopped halfway."),
+        Short("RamEndProcess_Click", "", "Ends one program (at most about a second and a half)."),
+        Cancel("ScanGpuShadersAsync", "GpuWait", "built-in"),
+        Cancel("GpuClear_Click", "GpuWait", "built-in", "Stops between files."),
+        Short("GpuRestartDriver_Click", "", "Sends Windows' graphics reset keys: instant."),
+        Cancel("RefreshCpuPowerAsync", "PowerWait", "built-in"),
+        Short("PowerPlanSelect_Click", "", "Switches the active plan: one quick Windows command."),
+        Must("HushPowerPlan_Click", "PowerWait", "Creating the plan and its settings must finish so the plan is complete."),
+        Short("PowerUndo_Click", "", "Switches back to the previous plan: one quick Windows command."),
+        Cancel("RefreshUsageAsync", "UsageWait", "built-in", "One second of measuring."),
+        Short("UsageEnd_Click", "", "Ends one program (at most about a second and a half)."),
+        Short("RefreshGameSessionAsync", "", "A quick read of the services and helpers that could be paused."),
+        Must("GameStart_Click", "GameWait", "Starting a session must finish so the list of paused services stays exact."),
+        Must("GameEnd_Click", "GameWait", "Ending a session must finish so every paused service runs again."),
+        Quiet("RestoreGameSessionIfLeft", "At start, quietly ends a session left on by a crash."),
+
+        // ----- Tools: Repair -----
+        Cancel("SystemHealthCheck_Click", "row bar", "SystemHealthCancelButton", "The read-only check can be stopped."),
+        Cancel("RunSystemHealthCheckAsync", "row bar", "SystemHealthCancelButton"),
+        Must("SystemHealthRepair_Click", "SystemHealthMustFinish", "Repairing Windows' files must finish; the repair step's own bar shows the motion."),
+        Cancel("RefreshNetworkConnectionsAsync", "NetworkWait", "built-in"),
+        Short("NetworkFlushDns_Click", "", "Empties Windows' address cache: instant."),
+        Must("NetworkReset_Click", "NetworkResetWait", "A network reset must finish once started."),
+    ];
+}

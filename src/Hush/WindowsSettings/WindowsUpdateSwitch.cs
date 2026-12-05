@@ -283,7 +283,7 @@ internal sealed class RealWindowsUpdateSystem : IWindowsUpdateSystem
     {
         var (code, output) = Run("sc.exe", "query", service);
         var match = System.Text.RegularExpressions.Regex.Match(output, @"STATE\s*:\s*(\d+)");
-        return code == 0 && match.Success ? int.Parse(match.Groups[1].Value) : null;
+        return code == 0 && match.Success ? int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
     }
 
     public bool IsServiceRunning(string service) { try { return ServiceState(service) == 4; } catch (IOException) { return false; } }
@@ -311,15 +311,8 @@ internal sealed class RealWindowsUpdateSystem : IWindowsUpdateSystem
 
     private static (int Code, string Output) Schtasks(params string[] arguments) => Run("schtasks.exe", arguments);
 
-    private static (int Code, string Output) Run(string file, params string[] arguments)
-    {
-        var start = new ProcessStartInfo(file) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (string argument in arguments) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new IOException("Windows did not start the task scheduler.");
-        var output = process.StandardOutput.ReadToEndAsync(); var errors = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(30000)) { try { process.Kill(); } catch { } throw new IOException(file + " did not answer."); }
-        return (process.ExitCode, output.GetAwaiter().GetResult() + errors.GetAwaiter().GetResult());
-    }
+    // Same runner as the Services card: System32 full path, 30 s limit.
+    private static (int Code, string Output) Run(string file, params string[] arguments) => RealServiceSystem.Run(file, arguments);
 
     // The task definition's own <Enabled> flag (language independent); a task with no such element is enabled.
     public bool? ReadTaskEnabled(string task)

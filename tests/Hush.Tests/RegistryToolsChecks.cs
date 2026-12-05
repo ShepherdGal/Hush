@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
@@ -112,6 +112,25 @@ internal static class RegistryToolsChecks
             check(back.Done == 3 && Get(userPrefix, Adv, "HideFileExt") is 1 && Get(userPrefix, @"Software\Microsoft\Windows\CurrentVersion\Explorer", "ShowDriveLettersFirst") == null && !Exists(userPrefix, @"Software\Classes\*\shell\HushTakeOwnership"),
                 "Switching back restores the exact originals and removes the keys Hush created");
             check(tweaks.Change(["not-a-tweak"], on: true).Done == 0, "An unknown id changes nothing");
+
+            // Right-click commands start everything by its full System32 path; Hush's own older bare-name commands are replaced quietly, nothing else is.
+            string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+            var commands = WindowsTweaks.Catalog.SelectMany(t => t.Values).Where(v => v.Key.EndsWith(@"\command", StringComparison.Ordinal)).Select(v => (string)v.On!).ToList();
+            check(commands.Count == 4 && commands.All(c => c.StartsWith("\"" + system + @"\WindowsPowerShell\v1.0\powershell.exe"" ", StringComparison.OrdinalIgnoreCase) && c.Contains($"Start-Process '{system}\\cmd.exe'", StringComparison.OrdinalIgnoreCase)
+                && !c.Contains(" cmd.exe", StringComparison.OrdinalIgnoreCase) && !c.Contains("/c takeown", StringComparison.Ordinal) && !c.Contains("&& icacls", StringComparison.Ordinal)),
+                "Every right-click command starts PowerShell, cmd, takeown and icacls by their full System32 path");
+            const string CmdKey = @"Software\Classes\Directory\shell\HushAdminCmd", OwnKey = @"Software\Classes\Directory\shell\HushTakeOwnership\command";
+            check(tweaks.Change(["admin-cmd"], on: true).Done == 1 && tweaks.Scan().Single(s => s.Tweak.Id == "admin-cmd") is { On: true, ChangedByHush: true },
+                "The Command Prompt tweak is applied with the safe command and its history is kept (a newly made shell key no longer drops it)");
+            string legacyCmd = WindowsTweaks.LegacyCommands.Keys.Single(k => k.Contains("pushd", StringComparison.Ordinal));
+            string legacyOwn = WindowsTweaks.LegacyCommands.Keys.Single(k => k.Contains("/r /d y", StringComparison.Ordinal));
+            Set(userPrefix, CmdKey + @"\command", "", legacyCmd, RegistryValueKind.String); Set(userPrefix, CmdKey, "Icon", "cmd.exe", RegistryValueKind.String);
+            Set(userPrefix, OwnKey, "", legacyOwn, RegistryValueKind.String);   // take-ownership is not Hush's right now (switched back above): left alone
+            bool upgradedOn = tweaks.Scan().Single(s => s.Tweak.Id == "admin-cmd").On;
+            check(upgradedOn && Get(userPrefix, CmdKey + @"\command", "") as string == WindowsTweaks.LegacyCommands[legacyCmd] && Get(userPrefix, CmdKey, "Icon") as string == Path.Combine(system, "cmd.exe")
+                && Get(userPrefix, OwnKey, "") as string == legacyOwn,
+                "An older bare-name command Hush wrote is replaced by the safe one when the tweaks are read (still on); one Hush does not own is left alone");
+            tweaks.Change(["admin-cmd"], on: false);
         }
         finally { try { Registry.CurrentUser.DeleteSubKeyTree($@"Software\Hush.TestFixtures\{id}", false); } catch { } }
     }

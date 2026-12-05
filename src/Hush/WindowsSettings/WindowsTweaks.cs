@@ -23,8 +23,11 @@ internal sealed record TweakReport(int Done, List<string> Problems)
 
 internal sealed class WindowsTweaks(RegistryKey user, string userPrefix, RegistryKey machine, string machinePrefix, string historyFolder, string logFile, bool elevated)
 {
+    // One 64-bit all-users root for the whole run, shared by every window, instead of a new key handle each time the card is built (it was never closed).
+    private static readonly RegistryKey Machine64 = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+
     internal static WindowsTweaks Create(string historyFolder, string logFile) =>
-        new(Registry.CurrentUser, "", RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64), "", historyFolder, logFile, AdminMode.Elevation.IsElevated);
+        new(Registry.CurrentUser, "", Machine64, "", historyFolder, logFile, AdminMode.Elevation.IsElevated);
 
     internal const string TopicExplorer = "Right-click menu and File Explorer", TopicTaskbar = "Taskbar, Start and menus", TopicAds = "Ads, tips and suggestions in Windows",
         TopicPerformance = "Performance and visual effects", TopicNetwork = "Gaming and network";
@@ -40,9 +43,25 @@ internal sealed class WindowsTweaks(RegistryKey user, string userPrefix, Registr
         if (icon != null) values.Add(U(key, "Icon", icon, null, RegistryValueKind.String, prune));
         return values.ToArray();
     }
-    private const string TakeOwnFile = "powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Process cmd.exe -ArgumentList '/c takeown /f \\\"%1\\\" && icacls \\\"%1\\\" /grant *S-1-3-4:F /c /l' -Verb RunAs\"";
-    private const string TakeOwnFolder = "powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Process cmd.exe -ArgumentList '/c takeown /f \\\"%1\\\" /r /d y && icacls \\\"%1\\\" /grant *S-1-3-4:F /t /c /l /q' -Verb RunAs\"";
-    private const string AdminCmd = "powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Process cmd.exe -ArgumentList '/s,/k,pushd,\\\"%V\\\"' -Verb RunAs\"";
+    // The right-click commands start every program by its full System32 path. Explorer runs a verb with the clicked folder as the current folder, and
+    // PowerShell's Start-Process and cmd look there before System32, so a bare "cmd.exe" or "takeown" could run a planted file of that name with
+    // administrator rights. (Windows' own folder never contains a space or a quote, so the paths need no further quoting inside the command.)
+    private static readonly string Sys = Environment.GetFolderPath(Environment.SpecialFolder.System);
+    private static readonly string PowerShellExe = "\"" + Path.Combine(Sys, "WindowsPowerShell", "v1.0", "powershell.exe") + "\"";
+    private static readonly string CmdExe = Path.Combine(Sys, "cmd.exe"), TakeOwnExe = Path.Combine(Sys, "takeown.exe"), IcaclsExe = Path.Combine(Sys, "icacls.exe");
+    private static readonly string TakeOwnFile = $"{PowerShellExe} -NoProfile -WindowStyle Hidden -Command \"Start-Process '{CmdExe}' -ArgumentList '/c {TakeOwnExe} /f \\\"%1\\\" && {IcaclsExe} \\\"%1\\\" /grant *S-1-3-4:F /c /l' -Verb RunAs\"";
+    private static readonly string TakeOwnFolder = $"{PowerShellExe} -NoProfile -WindowStyle Hidden -Command \"Start-Process '{CmdExe}' -ArgumentList '/c {TakeOwnExe} /f \\\"%1\\\" /r /d y && {IcaclsExe} \\\"%1\\\" /grant *S-1-3-4:F /t /c /l /q' -Verb RunAs\"";
+    private static readonly string AdminCmd = $"{PowerShellExe} -NoProfile -WindowStyle Hidden -Command \"Start-Process '{CmdExe}' -ArgumentList '/s,/k,pushd,\\\"%V\\\"' -Verb RunAs\"";
+    private static readonly string CmdIcon = CmdExe;
+    // What older Hush wrote (bare names). Only an exact match of one of these is replaced by the safe command, quietly, when the tweaks are read
+    // (owner's choice, December 4, 2026); anything else in those values is left alone.
+    private const string LegacyTakeOwnFile = "powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Process cmd.exe -ArgumentList '/c takeown /f \\\"%1\\\" && icacls \\\"%1\\\" /grant *S-1-3-4:F /c /l' -Verb RunAs\"";
+    private const string LegacyTakeOwnFolder = "powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Process cmd.exe -ArgumentList '/c takeown /f \\\"%1\\\" /r /d y && icacls \\\"%1\\\" /grant *S-1-3-4:F /t /c /l /q' -Verb RunAs\"";
+    private const string LegacyAdminCmd = "powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Process cmd.exe -ArgumentList '/s,/k,pushd,\\\"%V\\\"' -Verb RunAs\"";
+    internal static readonly Dictionary<string, string> LegacyCommands = new(StringComparer.Ordinal)
+    {
+        [LegacyTakeOwnFile] = TakeOwnFile, [LegacyTakeOwnFolder] = TakeOwnFolder, [LegacyAdminCmd] = AdminCmd, ["cmd.exe"] = CmdIcon,
+    };
     private static readonly string PhotoViewer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Windows Photo Viewer", "PhotoViewer.dll");
 
     internal static readonly Tweak[] Catalog =
@@ -52,11 +71,13 @@ internal sealed class WindowsTweaks(RegistryKey user, string userPrefix, Registr
         new("take-ownership", TopicExplorer, "\"Take ownership\" in the right-click menu", "Adds \"Take ownership\" for files and folders: it gives your account full access to them (Windows asks for permission each time). Useful for files left by an old Windows or another PC; use it with care on system files.",
             [.. Verb("*", "HushTakeOwnership", "Take ownership", TakeOwnFile), .. Verb("Directory", "HushTakeOwnership", "Take ownership", TakeOwnFolder)], Explorer: false),
         new("admin-cmd", TopicExplorer, "\"Command Prompt as administrator\" in the right-click menu", "Adds \"Open Command Prompt here as administrator\" to folders and to the empty space inside a folder (Windows asks for permission each time).",
-            [.. Verb("Directory", "HushAdminCmd", "Open Command Prompt here as administrator", AdminCmd, "cmd.exe"), .. Verb(@"Directory\Background", "HushAdminCmd", "Open Command Prompt here as administrator", AdminCmd, "cmd.exe")], Explorer: false),
+            [.. Verb("Directory", "HushAdminCmd", "Open Command Prompt here as administrator", AdminCmd, CmdIcon), .. Verb(@"Directory\Background", "HushAdminCmd", "Open Command Prompt here as administrator", AdminCmd, CmdIcon)], Explorer: false),
         new("show-extensions", TopicExplorer, "Show file name extensions", "File Explorer shows the end of file names (.pdf, .exe, .jpg). It helps you spot a program pretending to be a document.",
             [U(Adv, "HideFileExt", 0, 1)], Explorer: true),
         new("drive-letters-first", TopicExplorer, "Drive letters before drive names", "This PC shows \"(C:) Local Disk\" instead of \"Local Disk (C:)\".",
             [U(Exp, "ShowDriveLettersFirst", 4, null)], Explorer: true),
+        new("no-autoplay", TopicExplorer, "AutoPlay off for USB drives and discs", "Plugging in a USB drive, phone, memory card or disc never opens or starts anything by itself; you open it yourself in File Explorer. It is Windows' own AutoPlay switch (Settings > Bluetooth & devices > AutoPlay), and a safety setting more than a speed one.",
+            [U(Exp + @"\AutoplayHandlers", "DisableAutoplay", 1, 0)], Explorer: false),
         new("no-shortcut-suffix", TopicExplorer, "No \"- Shortcut\" at the end of new shortcuts", "New shortcuts are named like the thing they open, without \"- Shortcut\" added. Existing shortcuts keep their names.",
             [U(Exp + @"\NamingTemplates", "ShortcutNameTemplate", "%s.lnk", null, RegistryValueKind.String, Exp)], Explorer: true),
         new("no-shortcut-arrow", TopicExplorer, "No arrow on shortcut icons", "Removes the small arrow drawn on shortcut icons, for every account. Shows after File Explorer restarts or you sign out. Needs administrator mode.",
@@ -88,12 +109,22 @@ internal sealed class WindowsTweaks(RegistryKey user, string userPrefix, Registr
             [U(@"Control Panel\Desktop\WindowMetrics", "MinAnimate", "0", "1", RegistryValueKind.String)], Explorer: false),
         new("no-background-apps", TopicPerformance, "Store apps don't run in the background", "Apps from the Microsoft Store can no longer run when you are not using them (no live tiles, background sync or notifications from them). Saves a little battery and memory. Programs you install from the web are not affected. Windows 10 and early Windows 11.",
             [U(@"Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications", "GlobalUserDisabled", 1, null)], Explorer: false),
+        // Owner, November 28, 2026 (from the comparison research: only tweaks that still do something on Windows 10/11; Windows' real defaults as "off").
+        new("faster-shutdown", TopicPerformance, "Faster shutdown and sign-out", "When you shut down, restart or sign out, Windows waits 2 seconds instead of 5 to 20 for apps and services that do not close by themselves, then closes them. An app that has frozen with unsaved work loses it sooner. Takes effect after a restart. Needs administrator mode.",
+            [U(@"Control Panel\Desktop", "WaitToKillAppTimeout", "2000", null, RegistryValueKind.String), U(@"Control Panel\Desktop", "HungAppTimeout", "2000", "5000", RegistryValueKind.String),
+             M(@"SYSTEM\CurrentControlSet\Control", "WaitToKillServiceTimeout", "2000", "5000", RegistryValueKind.String)], Explorer: false),
+        new("foreground-priority", TopicPerformance, "The app you use gets longer turns", "Windows gives the window you are working in longer turns on the processor than programs in the background. On a busy PC the app in front can feel a little more responsive; on an idle PC nothing changes. Takes effect at once. Needs administrator mode.",
+            [M(@"SYSTEM\CurrentControlSet\Control\PriorityControl", "Win32PrioritySeparation", 38, 2)], Explorer: false),
         new("game-mode", TopicNetwork, "Game Mode on", "While a game runs, Windows gives it priority and holds back Windows Update installs and some notifications. It helps most on PCs with few processor cores; it is on by default in most Windows versions.",
             [U(@"Software\Microsoft\GameBar", "AutoGameModeEnabled", 1, null)], Explorer: false),
         new("gpu-scheduling", TopicNetwork, "Hardware-accelerated graphics scheduling", "Lets the graphics card manage its own memory. It can lower delay a little in games on recent graphics cards and drivers; on older ones Windows ignores it. Needs a restart and administrator mode.",
             [M(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", 2, null)], Explorer: false, MinBuild: 19041),
+        new("disable-mpo", TopicNetwork, "Disable Multi-Plane Overlay (MPO)", "Can fix black flashes, browser flicker, or video stutter on some GPU drivers. Needs a restart and administrator mode.",
+            [M(@"SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode", 5, null)], Explorer: false),
         new("network-throttling", TopicNetwork, "No network slow-down while media plays", "Windows normally holds back other network traffic while audio or video plays. This turns that off, which can help downloads and online games while music plays. It does not make your internet connection faster. Needs administrator mode.",
             [M(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "NetworkThrottlingIndex", -1, null)], Explorer: false),
+        new("no-failed-dns-cache", TopicNetwork, "Don't remember websites that failed to load", "Windows normally remembers for up to 15 minutes that a website could not be found. With this, a site that comes back (or a network that reconnects) works at once. It does not make browsing faster otherwise. Takes effect after a restart. Needs administrator mode.",
+            [M(@"SYSTEM\CurrentControlSet\Services\Dnscache\Parameters", "MaxNegativeCacheTtl", 0, null)], Explorer: false),
     ];
 
     private sealed record Original(bool Machine, string Key, string Name, bool Existed, RegistryValueKind Kind, string? Text, long? Number, List<string> CreatedKeys);
@@ -107,6 +138,7 @@ internal sealed class WindowsTweaks(RegistryKey user, string userPrefix, Registr
     internal IReadOnlyList<TweakState> Scan()
     {
         var history = LoadHistory();
+        UpgradeLegacyCommands(history);
         return Catalog.Select(tweak => new TweakState(tweak, IsOn(tweak), history.ContainsKey(tweak.Id),
             Build >= tweak.MinBuild && (tweak.RequiresFile == null || File.Exists(tweak.RequiresFile)))).ToList();
     }
@@ -179,7 +211,9 @@ internal sealed class WindowsTweaks(RegistryKey user, string userPrefix, Registr
         string stop = value.PruneTo ?? value.Key;
         while (path.Length >= stop.Length)
         {
-            using (var probe = Root(value).OpenSubKey(Full(value, path))) if (probe == null) created.Add(path);
+            // The boundary key itself (PruneTo, e.g. ...\shell) is never removed, so it is never recorded as created either.
+            bool boundary = value.PruneTo != null && path.Length <= value.PruneTo.Length;
+            using (var probe = Root(value).OpenSubKey(Full(value, path))) if (probe == null && !boundary) created.Add(path);
             int slash = path.LastIndexOf('\\');
             if (slash < 0 || path.Equals(stop, StringComparison.OrdinalIgnoreCase)) break;
             path = path[..slash];
@@ -188,6 +222,26 @@ internal sealed class WindowsTweaks(RegistryKey user, string userPrefix, Registr
         object? current = key?.GetValue(value.Name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
         var kind = current == null ? value.Kind : key!.GetValueKind(value.Name);
         return new(value.Machine, value.Key, value.Name, current != null, kind, current as string, current switch { int i => i, long l => l, _ => null }, created);
+    }
+
+    // A right-click entry Hush added with an older, bare-name command is rewritten to the safe full-path one: only values of a tweak Hush switched on
+    // (it is in the history), only an exact match of what older Hush wrote, read back and logged. The saved originals stay as they were.
+    private void UpgradeLegacyCommands(Dictionary<string, List<Original>> history)
+    {
+        foreach (var tweak in Catalog.Where(t => history.ContainsKey(t.Id)))
+            foreach (var value in tweak.Values)
+            {
+                if (value.Machine || value.On is not string wanted) continue;
+                try
+                {
+                    using (var key = Root(value).OpenSubKey(Full(value, value.Key)))
+                        if (key?.GetValue(value.Name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not string current
+                            || !LegacyCommands.TryGetValue(current, out string? safe) || safe != wanted) continue;
+                    Write(value, wanted);
+                    if (Matches(value, wanted)) Log(new { time = DateTime.Now, tweak = tweak.Id, upgraded = value.Key + (value.Name.Length > 0 ? "\\" + value.Name : "") });
+                }
+                catch (Exception ex) when (Ignorable(ex)) { }
+            }
     }
 
     private void Write(TweakValue value, object? data)
@@ -258,6 +312,9 @@ internal sealed class WindowsTweaks(RegistryKey user, string userPrefix, Registr
         {
             if (!File.Exists(HistoryFile) || new FileInfo(HistoryFile).Length > 256 * 1024) return [];
             var loaded = JsonSerializer.Deserialize<Dictionary<string, List<Original>>>(File.ReadAllText(HistoryFile)) ?? [];
+            // Older Hush also recorded the boundary key as created, which made the check below drop the whole entry: that key is simply left out now.
+            loaded = loaded.ToDictionary(pair => pair.Key, pair => pair.Value.Select(o => o with { CreatedKeys = o.CreatedKeys.Where(created => !Catalog.Any(t => t.Values.Any(v =>
+                v.Machine == o.Machine && v.PruneTo != null && created.Equals(v.PruneTo, StringComparison.OrdinalIgnoreCase)))).ToList() }).ToList());
             // Allow-list: only catalog tweaks, and only the exact places their values live.
             return loaded.Where(pair => Catalog.FirstOrDefault(t => t.Id == pair.Key) is { } tweak
                     && pair.Value.All(o => tweak.Values.Any(v => v.Machine == o.Machine && v.Key == o.Key && v.Name == o.Name)

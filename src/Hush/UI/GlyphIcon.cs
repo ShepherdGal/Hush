@@ -164,7 +164,7 @@ internal static class ProgramKinds
     internal static string Of(string name, string id)
     {
         var words = (id + "." + name).ToLowerInvariant().Split(new[] { '.', '-', '_', ' ', '(', ')', '+' }, StringSplitOptions.RemoveEmptyEntries);
-        string joined = (id + name).ToLowerInvariant().Replace(" ", "");
+        string joined = (id + name).ToLowerInvariant().Replace(" ", "", StringComparison.Ordinal);
         foreach (var (kind, keywords) in Rules)
             foreach (string keyword in keywords)
             {

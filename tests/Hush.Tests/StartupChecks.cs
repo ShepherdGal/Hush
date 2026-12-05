@@ -223,7 +223,7 @@ internal static class StartupChecks
             check(StartupAppsService.IsDisabled(pc.Get(@"Approved\Run", "Spotify") as byte[]) && pc.Services.Read("VendorSvc")!.Start == 3 && Text("StartupStatus").Contains("no longer start with Windows"),
                 "Confirming changes exactly those two and says so");
             Click("StartupUndoButton");
-            UiLayoutChecks.PumpUntil(() => !window.Startup.HasChanges);
+            UiLayoutChecks.PumpUntil(() => !window.Startup.HasChanges && Text("StartupStatus").Length > 0 && ((FrameworkElement)window.FindName("StartupStatus")).Visibility == Visibility.Visible);   // the status follows the shared steps' last tick (Phase 4A)
             check(pc.Get(@"Approved\Run", "Spotify") == null && pc.Services.Read("VendorSvc")!.Start == 2 && Text("StartupStatus").Contains("start with Windows again"), "Undo lets them start with Windows again");
 
             // Without administrator rights a task or service needs Windows' prompt; Hush restarts for the one review with the same choice.

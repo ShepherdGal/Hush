@@ -27,13 +27,17 @@ public sealed class AccordionBody : Decorator
     }
     protected override Size MeasureOverride(Size constraint)
     {
-        if (Child == null || (!Expanded && Reveal <= 0)) return new Size();
+        if (Child == null || Closed) return new Size();
         Child.Measure(new Size(constraint.Width, double.PositiveInfinity));
         return new Size(Child.DesiredSize.Width, Child.DesiredSize.Height * Math.Clamp(Reveal, 0, 1));
     }
+    // Closed and at rest, the child is neither measured nor arranged (Phase 3, December 4, 2026). Arranging it anyway made WPF measure it at zero height, which
+    // built every row of every closed topic (77 switches and help marks for Privacy alone, 82 ms the first time Privacy opened) only to clip them away.
+    // A child that was never measured stays unbuilt until its topic opens; one that was open keeps its last layout, cut to zero height as before.
+    private bool Closed => !Expanded && Reveal <= 0;
     protected override Size ArrangeOverride(Size arrangeSize)
     {
-        Child?.Arrange(new Rect(0, 0, arrangeSize.Width, Child.DesiredSize.Height));
+        if (Child != null && !Closed) Child.Arrange(new Rect(0, 0, arrangeSize.Width, Child.DesiredSize.Height));
         if (arrangeSize != clippedFor)
         {
             clippedFor = arrangeSize;

@@ -149,7 +149,7 @@ internal static class AppDiscovery
         // Firefox-family browsers (not Firefox itself, which has its own rules): Profiles\<profile>\cache2 under LocalAppData.
         if (isLocal && name.Equals("Profiles", StringComparison.OrdinalIgnoreCase) && relative.Count(c => c == '\\') == 1)
         {
-            string process = app.Replace(" ", "").ToLowerInvariant();
+            string process = app.Replace(" ", "", StringComparison.Ordinal).ToLowerInvariant();
             foreach (string profile in SafeDirectories(directory))
             {
                 if (!Directory.Exists(Path.Combine(profile, "cache2"))) continue;
@@ -182,7 +182,7 @@ internal static class AppDiscovery
         var parts = relative.Split('\\');
         string name = parts[0].Equals("Packages", StringComparison.OrdinalIgnoreCase) && parts.Length > 1 ? parts[1]
             : VendorFolders.Contains(parts[0]) && parts.Length > 2 ? parts[1] : parts[0]; // Google\AndroidStudio2025\tmp is "AndroidStudio2025", not "Google"
-        int underscore = name.IndexOf('_');
+        int underscore = name.IndexOf('_', StringComparison.Ordinal);
         if (underscore > 0) name = name[..underscore];
         int dot = name.LastIndexOf('.');
         if (dot > 0 && dot < name.Length - 1 && parts[0].Equals("Packages", StringComparison.OrdinalIgnoreCase)) name = name[(dot + 1)..];

@@ -116,16 +116,21 @@ public partial class MainWindow
         }
         settingsChecking = true;
         SettingsCheckUpdateButton.IsEnabled = false;
-        SettingsCheckUpdateButton.Content = "Checking…";
-        ShowSettingsVersion("Looking for a newer version…", "MutedBrush");
+        ShowSettingsVersion($"Version {UpdateService.DisplayVersion}", "MutedBrush");
+        // Phase 4A: the shared steps while the check runs, with Cancel (a check changes nothing, so stopping is always safe).
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        bool stoppedByPerson = false;
+        SettingsUpdateWait.Begin("Checking for updates", 3, "Asking Hush's release page for the newest version");
+        SettingsUpdateWait.AllowCancel(() => { stoppedByPerson = true; stop.Cancel(); });
         var clock = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             using var service = updateFactory();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var timeout = stop;
             AppRelease? release = await Task.Run(() => service.CheckAsync(timeout.Token), timeout.Token);
             var calm = TimeSpan.FromMilliseconds(900) - clock.Elapsed;   // even an instant answer reads as a check, not a flicker
             if (calm > TimeSpan.Zero) await Task.Delay(calm);
+            await SettingsUpdateWait.FinishAsync();
             knownRelease = release;
             if (release == null) ShowSettingsVersion($"Version {UpdateService.DisplayVersion} · you have the latest version", "GoodBrush");
             else
@@ -135,8 +140,8 @@ public partial class MainWindow
             }
         }
         catch (Exception ex) when (ex is OperationCanceledException or System.Net.Http.HttpRequestException)
-        { ShowSettingsVersion($"Version {UpdateService.DisplayVersion} · couldn't reach the update server", "TextBrush"); }
-        catch { ShowSettingsVersion($"Version {UpdateService.DisplayVersion} · couldn't check right now", "TextBrush"); }
+        { SettingsUpdateWait.Cancel(); ShowSettingsVersion($"Version {UpdateService.DisplayVersion} · " + (stoppedByPerson ? "check stopped" : "couldn't reach the update server"), "TextBrush"); }
+        catch { SettingsUpdateWait.Cancel(); ShowSettingsVersion($"Version {UpdateService.DisplayVersion} · couldn't check right now", "TextBrush"); }
         finally
         {
             settingsChecking = false;

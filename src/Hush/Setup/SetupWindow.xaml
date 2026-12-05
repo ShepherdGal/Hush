@@ -28,6 +28,8 @@
           <CheckBox x:Name="OptionBox" Grid.Column="2" Style="{StaticResource SwitchCheckBox}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Content, RelativeSource={RelativeSource Self}}"/>
         </Grid>
       </Border>
+      <!-- Phase 4A: the shared steps while Hush installs or removes itself (it must finish). -->
+      <local:WaitSteps x:Name="SetupWait" Grid.Row="4" Margin="0,16,0,0"/>
       <TextBlock x:Name="Status" Grid.Row="4" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="22" Margin="0,16,0,0" Visibility="Collapsed"/>
       <StackPanel Grid.Row="5" Orientation="Horizontal" Margin="0,22,0,0">
         <Button x:Name="PrimaryButton" Style="{StaticResource PopupAction}" Click="Primary_Click"/>

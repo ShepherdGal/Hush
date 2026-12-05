@@ -20,7 +20,7 @@ function Invoke-TestProcess([string[]]$TestArguments) {
     try {
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(170000)) {
+        if (-not $process.WaitForExit(420000)) {   # the whole suite takes about 3.5 minutes (December 5, 2026); this only catches a stuck run
             $process.Kill($true)
             $process.WaitForExit()
             throw 'The test process did not exit; a crash dialog or stuck UI thread may be blocking it.'

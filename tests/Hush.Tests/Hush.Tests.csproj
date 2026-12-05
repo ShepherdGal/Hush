@@ -6,6 +6,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Hush.Tests</AssemblyName>
+    <!-- The app's own run-time settings (Hush.csproj), so the ui-perf run measures what the person gets: without them the runtime's background re-compiling
+         doubled the CPU of the first seconds on Home (Phase 3, December 4, 2026). -->
+    <TieredPGO>false</TieredPGO>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="..\..\src\Hush\Hush.csproj"/></ItemGroup>
 </Project>

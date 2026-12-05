@@ -44,11 +44,11 @@ internal static class DriverCategories
         string text = (driverClass + " " + title).ToLowerInvariant();
         bool display = driverClass.Equals("Display", StringComparison.OrdinalIgnoreCase) || deviceClass.Equals("Display", StringComparison.OrdinalIgnoreCase);
         if (!display && (driverClass.Equals("Bluetooth", StringComparison.OrdinalIgnoreCase) || deviceClass.Equals("Bluetooth", StringComparison.OrdinalIgnoreCase)
-            || IsBluetoothHardware(hardwareId) || text.Contains("bluetooth"))) return "Bluetooth";
-        if (display || text.Contains("graphics") || text.Contains("display adapter")) return "Graphics";
-        if (driverClass is "MEDIA" or "Media" or "AudioEndpoint" or "AudioProcessingObject" || text.Contains("audio") || text.Contains("sound")) return "Audio";
-        if (driverClass.StartsWith("Net", StringComparison.OrdinalIgnoreCase) || text.Contains("wi-fi") || text.Contains("wireless lan") || text.Contains("ethernet")
-            || text.Contains("network")) return "Network";
+            || IsBluetoothHardware(hardwareId) || text.Contains("bluetooth", StringComparison.Ordinal))) return "Bluetooth";
+        if (display || text.Contains("graphics", StringComparison.Ordinal) || text.Contains("display adapter", StringComparison.Ordinal)) return "Graphics";
+        if (driverClass is "MEDIA" or "Media" or "AudioEndpoint" or "AudioProcessingObject" || text.Contains("audio", StringComparison.Ordinal) || text.Contains("sound", StringComparison.Ordinal)) return "Audio";
+        if (driverClass.StartsWith("Net", StringComparison.OrdinalIgnoreCase) || text.Contains("wi-fi", StringComparison.Ordinal) || text.Contains("wireless lan", StringComparison.Ordinal) || text.Contains("ethernet", StringComparison.Ordinal)
+            || text.Contains("network", StringComparison.Ordinal)) return "Network";
         return "Other devices";
     }
 
@@ -195,39 +195,54 @@ internal static class InstalledDrivers
         var devices = new Dictionary<string, Device>(StringComparer.OrdinalIgnoreCase);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var budget = limit ?? TimeSpan.FromSeconds(3);
-        var machine = root ?? RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        // The all-users root is opened here only when the caller gave none, and then always closed again (a caller's own root stays theirs).
+        using var owned = root == null ? RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64) : null;
+        var machine = root ?? owned!;
         try
         {
             using var enumKey = machine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum");
             using var classKey = machine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class");
             if (enumKey == null || classKey == null) return devices;
             foreach (string bus in enumKey.GetSubKeyNames())
-            {
-                using var busKey = Open(enumKey, bus); if (busKey == null) continue;
-                foreach (string model in busKey.GetSubKeyNames())
-                {
-                    if (clock.Elapsed > budget) return devices;
-                    using var modelKey = Open(busKey, model); if (modelKey == null) continue;
-                    foreach (string instance in modelKey.GetSubKeyNames())
-                    {
-                        using var device = Open(modelKey, instance); if (device == null) continue;
-                        if (device.GetValue("HardwareID") is not string[] ids || device.GetValue("Driver") is not string driver) continue;
-                        using var driverKey = Open(classKey, driver);
-                        if (driverKey?.GetValue("DriverVersion") is not string version) continue;
-                        string name = Friendly(device.GetValue("FriendlyName") as string ?? device.GetValue("DeviceDesc") as string ?? model);
-                        string deviceClass = device.GetValue("Class") as string ?? "";
-                        foreach (string id in ids) devices.TryAdd(id, new Device(name, version, deviceClass));
-                    }
-                }
-            }
+                if (!ReadBus(enumKey, bus, classKey, devices, () => clock.Elapsed > budget)) return devices;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
-        finally { if (root == null) machine.Dispose(); }
         return devices;
     }
 
     // "@oem12.inf,%desc%;Intel(R) Wireless Bluetooth(R)" -> "Intel(R) Wireless Bluetooth(R)"
-    internal static string Friendly(string name) => name.Contains(';') ? name[(name.LastIndexOf(';') + 1)..] : name;
+    internal static string Friendly(string name) => name.Contains(';', StringComparison.Ordinal) ? name[(name.LastIndexOf(';') + 1)..] : name;
+
+    // One bus (PCI, USB ...): its device models and their instances. False once the time budget is spent. Every key opened here is closed here.
+    private static bool ReadBus(RegistryKey enumKey, string bus, RegistryKey classKey, Dictionary<string, Device> devices, Func<bool> overBudget)
+    {
+        using var busKey = Open(enumKey, bus);
+        if (busKey == null) return true;
+        foreach (string model in busKey.GetSubKeyNames())
+        {
+            if (overBudget()) return false;
+            ReadModel(busKey, model, classKey, devices);
+        }
+        return true;
+    }
+
+    private static void ReadModel(RegistryKey busKey, string model, RegistryKey classKey, Dictionary<string, Device> devices)
+    {
+        using var modelKey = Open(busKey, model);
+        if (modelKey == null) return;
+        foreach (string instance in modelKey.GetSubKeyNames()) ReadDevice(modelKey, instance, model, classKey, devices);
+    }
+
+    private static void ReadDevice(RegistryKey modelKey, string instance, string model, RegistryKey classKey, Dictionary<string, Device> devices)
+    {
+        using var device = Open(modelKey, instance);
+        if (device?.GetValue("HardwareID") is not string[] ids || device.GetValue("Driver") is not string driver) return;
+        using var driverKey = Open(classKey, driver);
+        if (driverKey?.GetValue("DriverVersion") is not string version) return;
+        string name = Friendly(device.GetValue("FriendlyName") as string ?? device.GetValue("DeviceDesc") as string ?? model);
+        string deviceClass = device.GetValue("Class") as string ?? "";
+        foreach (string id in ids) devices.TryAdd(id, new Device(name, version, deviceClass));
+    }
 
     private static RegistryKey? Open(RegistryKey parent, string name)
     {

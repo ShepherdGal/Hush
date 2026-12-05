@@ -38,10 +38,12 @@ internal static class SystemCareChecks
                 new("bt-1", "Contoso - Bluetooth - 23.40.0.2", "Contoso Wireless Bluetooth", "Bluetooth", "Contoso", "23.40.0.2", "22.150.0.6", new DateTime(2026, 10, 3), 12_400_000),
                 new("gpu-1", "Fabrikam - Display - 32.0.101.6", "Fabrikam Graphics", "Graphics", "Fabrikam", "32.0.101.6", null, new DateTime(2026, 9, 18), 640_000_000),
             ]);
-        public Task<DriverInstallResult> InstallAsync(IReadOnlyList<DriverUpdate> chosen, IProgress<string>? progress, CancellationToken token)
+        public TaskCompletionSource? Hold;   // keeps an install running (Phase 4A: a driver install that has started must finish)
+        public async Task<DriverInstallResult> InstallAsync(IReadOnlyList<DriverUpdate> chosen, IProgress<string>? progress, CancellationToken token)
         {
+            if (Hold != null) await Hold.Task;
             Installed.AddRange(chosen.Select(driver => driver.UpdateId));
-            return Task.FromResult(new DriverInstallResult(chosen.Count, 0, true, chosen.ToDictionary(driver => driver.UpdateId, _ => "Installed")));
+            return new DriverInstallResult(chosen.Count, 0, true, chosen.ToDictionary(driver => driver.UpdateId, _ => "Installed"));
         }
     }
 
@@ -126,7 +128,11 @@ internal static class SystemCareChecks
         check(ReviewCategory.SafetyOf("FontCache") == SafetyLevel.Advanced && ReviewCategory.SafetyOf("ExplorerCaches") == SafetyLevel.Advanced && ReviewCategory.SafetyOf("DnsCache") == SafetyLevel.Review,
             "The font cache and Explorer caches are Advanced, the DNS cache is Review");
         check(RegistryTraces.Lists.Count(rule => rule.Category == "ExplorerCaches") == 5, "Five Explorer caches are offered as registry lists");
-        check(WindowsTweaks.Catalog.Count(t => t.Topic == WindowsTweaks.TopicPerformance) == 3 && WindowsTweaks.Catalog.Count(t => t.Topic == WindowsTweaks.TopicNetwork) == 3, "Three performance and three gaming/network tweaks");
+        check(WindowsTweaks.Catalog.Count(t => t.Topic == WindowsTweaks.TopicPerformance) == 5 && WindowsTweaks.Catalog.Count(t => t.Topic == WindowsTweaks.TopicNetwork) == 5
+            && new[] { "faster-shutdown", "foreground-priority", "no-failed-dns-cache", "no-autoplay" }.All(id => WindowsTweaks.Catalog.Any(t => t.Id == id))
+            && WindowsTweaks.Catalog.Single(t => t.Id == "foreground-priority").Values.Single().Off is 2
+            && WindowsTweaks.Catalog.All(t => !System.Text.RegularExpressions.Regex.IsMatch(t.Help, @"(?i)\b(speeds? up|boost|faster pc|% faster)\b")),
+            "Five performance and five gaming/network tweaks, the four from the research included, each switching back to Windows' own default and none promising speed");
     }
 
     internal static void RunUi(CleanupEngine engine, string fixture, Action<bool, string> check)
@@ -148,11 +154,11 @@ internal static class SystemCareChecks
             string Text(string name) => Find<TextBlock>(name).Text;
             Click("ToolsButton");
             UiLayoutChecks.PumpUntil(() => !window.IsPageTransitioning); UiLayoutChecks.Wait(300);
-            // The four system-care tools are rail entries until one is opened (only the open tool is read), and nothing has run.
+            // The four system-care tools live under Apps, Storage, and Registry categories, not yet read, and nothing has run.
             var tileKeys = window.ToolRail.Select(entry => entry.Key).ToList();
-            check(window.ToolsHomeShown && new[] { "Updates", "Duplicates", "Disk", "RegistrySize" }.All(tileKeys.Contains)
+            check(window.ToolsHomeShown && new[] { "Apps", "Storage", "Registry" }.All(tileKeys.Contains)
                 && new[] { "ToolsUpdatesSection", "ToolsDuplicatesSection", "ToolsDiskSection", "ToolsRegistrySizeSection" }.All(name => Find<Expander>(name) is { IsVisible: false, IsExpanded: false }) && updater.Updated.Count == 0,
-                "The four system-care tools are in the rail, not yet read, and nothing has run");
+                "The four system-care tools are in the categories, not yet read, and nothing has run");
 
             // Owner, November 21, 2026: update rows show the program's own icon, matched by name from the installed programs (a longer installed name counts,
             // a name shorter than four letters never matches, and a program without a readable icon keeps its letter tile).
@@ -280,6 +286,51 @@ internal static class SystemCareChecks
             check(updater.Updated.Skip(updatedBefore).SequenceEqual(["Fabrikam.Player"]) && fabrikam.Succeeded && fabrikam.NewVisibility == Visibility.Collapsed && fabrikam.DoneVisibility == Visibility.Visible
                 && !contoso.Succeeded && contoso.NewVisibility == Visibility.Visible && window.UpdatesSummaryShown.StartsWith("3 updates ready"),
                 "Only that program was updated: its chip says Updated, the others still wait, and the summary counts what is left: " + window.UpdatesSummaryShown);
+            // Phase 4A (owner's picks): during a run each row's own button is its Cancel. "Skip" takes a waiting one out; "Stop after this" lets the program that
+            // is updating finish (never a half-updated program) and skips the rest; a driver install that has started shows no Cancel and says it must finish.
+            Click("RefreshUpdatesButton"); UiLayoutChecks.PumpUntil(() => Find<Button>("RefreshUpdatesButton").IsEnabled); UiLayoutChecks.Wait(300);
+            var runPrograms = window.AppUpdateRows.OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            var runDriver = window.DriverUpdateRows.First();
+            int updatedAtStart = updater.Updated.Count, installedAtStart = drivers.Installed.Count;
+            updater.Hold = new TaskCompletionSource();
+            _ = window.RunUpdatesAsync(runPrograms, [runDriver]);
+            UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible); UiLayoutChecks.Wait(340);
+            Click("ConsentConfirmButton");
+            UiLayoutChecks.PumpUntil(() => runPrograms[0].FillState == "working");
+            check(runPrograms[0].ButtonText == "Stop after this" && runPrograms[0].CanPress && runPrograms[1].ButtonText == "Skip" && runDriver.ButtonText == "Skip"
+                && !Find<Button>("UpdatesStopButton").IsVisible,
+                "While programs update, the updating row offers Stop after this and every waiting row offers Skip (the Cancel is on the rows, not at the bottom)");
+            if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string runShots)
+            {
+                UiLayoutChecks.Wait(600); UiLayoutChecks.Layout(root, new Size(920, 820));
+                UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(runShots, "tools-updates-running-dark.png"));
+            }
+            window.StopOrSkipUpdate(runDriver);
+            window.StopOrSkipUpdate(runPrograms[0]);
+            check(runDriver.Skipped && runPrograms[0].ButtonText == "Stopping after this" && !runPrograms[0].CanPress && runPrograms[1].ButtonText == "Update",
+                "Skip takes a waiting update out at once; Stop after this answers at once and the other waiting rows stop offering Skip");
+            updater.Hold.SetResult(); updater.Hold = null;
+            UiLayoutChecks.PumpUntil(() => Find<Button>("RefreshUpdatesButton").IsEnabled);
+            check(updater.Updated.Skip(updatedAtStart).SequenceEqual([runPrograms[0].Update.Id]) && drivers.Installed.Count == installedAtStart
+                && runPrograms[1].Detail.Contains("skipped") && Text("UpdatesStatus").Contains("skipped") && Text("UpdatesStatus").Contains("stopped"),
+                "The program that was updating finished; the rest were not started, and the lines and the status say so: " + Text("UpdatesStatus"));
+            drivers.Hold = new TaskCompletionSource();
+            _ = window.RunUpdatesAsync([], [runDriver]);
+            UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible); UiLayoutChecks.Wait(340);
+            Click("ConsentConfirmButton");
+            UiLayoutChecks.PumpUntil(() => runDriver.FillState == "working");
+            check(Find<MustFinishLine>("UpdatesMustFinish").Shown.Contains("must finish") && !runDriver.CanPress,
+                "A driver install that has started offers no Cancel and says in one line that it must finish");
+            if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string driverShots)
+            {
+                UiLayoutChecks.Descendants<Button>(Find<ItemsControl>("UpdateTabsList")).FirstOrDefault(button => (button.Tag as TweaksTab)?.Key != "Programs")?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                UiLayoutChecks.Wait(600); UiLayoutChecks.Layout(root, new Size(920, 820));
+                UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(driverShots, "tools-updates-driver-mustfinish-light.png"));
+            }
+            drivers.Hold.SetResult(); drivers.Hold = null;
+            UiLayoutChecks.PumpUntil(() => Find<Button>("RefreshUpdatesButton").IsEnabled);
+            check(Find<MustFinishLine>("UpdatesMustFinish").Shown.Length == 0 && drivers.Installed.Count == installedAtStart + 1, "When the driver install ends the line goes away");
+
             Click("UpdatesSortNameButton"); Click("UpdatesSortKindButton");
             // Windows Update off: drivers can't be checked, and the card offers to turn it back on (no trip to another page).
             drivers.UpdateOff = true;

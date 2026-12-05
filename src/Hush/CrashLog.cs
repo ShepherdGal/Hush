@@ -31,6 +31,19 @@ internal static class CrashLog
         catch { /* the note is a courtesy: logging must never cause a second failure */ }
     }
 
+    // Appends to a local audit/tool log while bounding its size (rotates once to .old above maxBytes) so logs never grow unboundedly.
+    internal static void AppendBounded(string file, string content, long maxBytes = 512 * 1024)
+    {
+        try
+        {
+            string? dir = Path.GetDirectoryName(file);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            if (File.Exists(file) && new FileInfo(file).Length > maxBytes) File.Move(file, file + ".old", true);
+            File.AppendAllText(file, content);
+        }
+        catch { }
+    }
+
     // Hooks for errors nobody caught: other threads (the process is about to end) and tasks nobody awaited (observed, so they do not end the process).
     internal static void InstallGlobalHandlers()
     {

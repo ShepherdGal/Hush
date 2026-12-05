@@ -32,7 +32,14 @@ internal sealed class UpdateService : IUpdateClient
     private readonly HttpClient client;
     internal UpdateService(HttpMessageHandler? handler = null)
     {
-        client = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(3) };
+        // The client owns its handler (disposed with it in Dispose); the handler made here is closed again if building the client fails.
+        HttpClientHandler? own = handler == null ? new HttpClientHandler { AllowAutoRedirect = false } : null;
+        try
+        {
+            client = new HttpClient(handler ?? own!, disposeHandler: true) { Timeout = TimeSpan.FromMinutes(3) };
+            own = null;
+        }
+        finally { own?.Dispose(); }
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Hush/" + CurrentVersion);
     }
     // Updates come from the app's public release page, read anonymously: no account, sign-in or token of any kind.
@@ -104,29 +111,11 @@ internal sealed class UpdateService : IUpdateClient
                 }
                 if (total != release.Bytes || !Convert.ToHexString(hash.GetHashAndReset()).Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Download verification failed; the current app was left unchanged.");
-                output.Flush(true);
+                // Forcing the file to disk can take a moment on a slow drive: done on a worker thread, never the window's.
+                await Task.Run(() => output.Flush(true), cancellation);
             }
-            // The package hash is verified; now take out exactly one file, by its exact name, with a size cap, never extracting paths.
-            using (var archive = ZipFile.OpenRead(package))
-            {
-                var entry = archive.Entries.SingleOrDefault(item => item.FullName == PackagedExecutable)
-                    ?? throw new InvalidDataException("The update package does not contain Hush.");
-                if (entry.Length is <= 0 or > MaxBytes) throw new InvalidDataException("The update package has an unexpected size.");
-                using var from = entry.Open();
-                using var to = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                byte[] buffer = new byte[65536]; long written = 0; int count;
-                while ((count = await from.ReadAsync(buffer, cancellation)) > 0)
-                {
-                    written += count;
-                    if (written > entry.Length) throw new InvalidDataException("The update package is inconsistent.");
-                    await to.WriteAsync(buffer.AsMemory(0, count), cancellation);
-                }
-                if (written != entry.Length) throw new InvalidDataException("The update package is inconsistent.");
-                to.Flush(true);
-            }
-            VerifyExecutable(staged, release.Version);
-            // Remember the verified hash of the extracted app so the installer can confirm nothing changed it before the swap.
-            File.WriteAllText(Path.Combine(directory, StagedHashName), UpdateInstaller.Hash(staged));
+            // Unpacking, checking the app and hashing it read and write tens of megabytes: all of it on a worker thread, so the window never waits.
+            await Task.Run(() => ExtractVerified(package, staged, directory, release.Version, cancellation), cancellation);
             File.Delete(package);
             return staged;
         }
@@ -177,5 +166,31 @@ internal sealed class UpdateService : IUpdateClient
         if (info.ProductName != "Hush" || !Version.TryParse(info.FileVersion, out var version)
             || new Version(version.Major, version.Minor, version.Build) != expected) throw new InvalidDataException("Update application identity or version does not match.");
     }
+    // The package hash is verified; now take out exactly one file, by its exact name, with a size cap, never extracting paths. Runs on a worker thread.
+    private static void ExtractVerified(string package, string staged, string directory, Version version, CancellationToken cancellation)
+    {
+        using (var archive = ZipFile.OpenRead(package))
+        {
+            var entry = archive.Entries.SingleOrDefault(item => item.FullName == PackagedExecutable)
+                ?? throw new InvalidDataException("The update package does not contain Hush.");
+            if (entry.Length is <= 0 or > MaxBytes) throw new InvalidDataException("The update package has an unexpected size.");
+            using var from = entry.Open();
+            using var to = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            byte[] buffer = new byte[65536]; long written = 0; int count;
+            while ((count = from.Read(buffer)) > 0)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                written += count;
+                if (written > entry.Length) throw new InvalidDataException("The update package is inconsistent.");
+                to.Write(buffer, 0, count);
+            }
+            if (written != entry.Length) throw new InvalidDataException("The update package is inconsistent.");
+            to.Flush(true);
+        }
+        VerifyExecutable(staged, version);
+        // Remember the verified hash of the extracted app so the installer can confirm nothing changed it before the swap.
+        File.WriteAllText(Path.Combine(directory, StagedHashName), UpdateInstaller.Hash(staged));
+    }
+
     public void Dispose() => client.Dispose();
 }

@@ -64,16 +64,17 @@ internal static class WindowGlass
             if (HwndSource.FromHwnd(handle) is { CompositionTarget: { } target }) target.BackgroundColor = Colors.Transparent;
             // No system corner rounding, border, backdrop or frame (the frame brings a rectangular shadow), so only Hush's own rounded shape shows.
             int doNotRound = 1, noBorder = unchecked((int)0xFFFFFFFE), noBackdrop = 1, dark = 1, noFrame = 1;
-            DwmSetWindowAttribute(handle, RoundedCorners, ref doNotRound, sizeof(int));
-            DwmSetWindowAttribute(handle, BorderColor, ref noBorder, sizeof(int));
-            DwmSetWindowAttribute(handle, Backdrop, ref noBackdrop, sizeof(int));
-            DwmSetWindowAttribute(handle, DarkFrame, ref dark, sizeof(int));
-            DwmSetWindowAttribute(handle, NcRendering, ref noFrame, sizeof(int));
+            // Each one is best effort: an older Windows build refuses the attributes it does not know, and the window still works without them.
+            _ = DwmSetWindowAttribute(handle, RoundedCorners, ref doNotRound, sizeof(int));
+            _ = DwmSetWindowAttribute(handle, BorderColor, ref noBorder, sizeof(int));
+            _ = DwmSetWindowAttribute(handle, Backdrop, ref noBackdrop, sizeof(int));
+            _ = DwmSetWindowAttribute(handle, DarkFrame, ref dark, sizeof(int));
+            _ = DwmSetWindowAttribute(handle, NcRendering, ref noFrame, sizeof(int));
             // Per-pixel alpha straight from the compositor with an EMPTY blur region: nothing is blurred, and the window's transparent pixels stay fully
             // transparent (the extended glass frame alone fills them with a grey or white frame colour).
             IntPtr empty = CreateRectRgn(0, 0, -1, -1);
             var behind = new BlurBehind { Flags = 0x1 | 0x2, Enable = 1, Region = empty }; // DWM_BB_ENABLE | DWM_BB_BLURREGION
-            DwmEnableBlurBehindWindow(handle, ref behind);
+            _ = DwmEnableBlurBehindWindow(handle, ref behind);   // best effort, as above
             DeleteObject(empty);
         };
     }

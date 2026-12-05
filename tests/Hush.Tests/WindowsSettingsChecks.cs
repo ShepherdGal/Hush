@@ -210,6 +210,7 @@ internal static class WindowsSettingsChecks
             }
             void Toggle(string id, bool value)
             {
+                Layout(new Size(920, 820)); window.SetAllTopicsExpanded(true); Wait(50); Layout(new Size(920, 820));   // (a refreshed list builds its headers on the next layout)   // closed topics are not built since Phase 3 (AccordionBody): open them to reach a switch
                 var box = Descendants<CheckBox>((ItemsControl)window.FindName(id is "location" or "widgets" ? "AdvancedAdjustments" : "PrivacyAdjustments"))
                     .Single(box => box.DataContext is AdjustmentChoice choice && choice.Id == id);
                 box.IsChecked = value; box.GetBindingExpression(ToggleButton.IsCheckedProperty)!.UpdateSource();
@@ -220,7 +221,7 @@ internal static class WindowsSettingsChecks
             Require(sections[0].IsExpanded && ((TextBlock)window.FindName("BoostSummary")).Text == "Manual only", "Settings is one open page (no accordions, Phase D); each section says its state");
             Capture(root, "settings-summary-dark");
             // Phase D (owner, November 20, 2026): the Windows choices are the Tweaks page's Privacy tab, read when Tweaks opens.
-            Click("TweaksTabButton"); Wait(350); Layout(new Size(920, 820));
+            Click("TweaksTabButton"); Wait(350); window.ShowTweaksTab("Privacy"); Wait(200); Layout(new Size(920, 820));
             Require(window.OpenTweaksTab == "Privacy" && sections[1].IsVisible && sections[2].IsVisible
                 && ((TextBlock)window.FindName("PrivacySummary")).Text == $"0 of {WindowsSettingsService.Catalog.Count(item => !item.Advanced)} applied"
                 && ((TextBlock)window.FindName("ImpactSummary")).Text.StartsWith($"0 of {WindowsSettingsService.Catalog.Count(item => item.Advanced)} applied"),

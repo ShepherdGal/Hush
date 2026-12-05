@@ -48,6 +48,10 @@ public partial class MainWindow
             MonitorJunkBox.IsChecked = Boost.MonitorJunk;
             AutoBoostBox.IsChecked = Boost.AutoBoost;
             LowResourceBox.IsChecked = Boost.LowResource;
+            BoostTrimStandbyBox.IsChecked = Boost.BoostTrimStandby;
+            BoostBrowserCachesBox.IsChecked = Boost.BoostBrowserCaches;
+            BoostEndLeftoversBox.IsChecked = Boost.BoostEndLeftovers;
+            BoostFlushDnsBox.IsChecked = Boost.BoostFlushDns;
             foreach (var chip in new[] { Threshold500, Threshold1000, Threshold2000, Threshold5000 }) chip.IsChecked = ChoiceValue(chip) == Boost.ThresholdMb;
             foreach (var chip in new[] { Interval15, Interval60, Interval360, Interval1440 }) chip.IsChecked = ChoiceValue(chip) == Boost.CheckEveryMinutes;
             // Cleanup threshold and Check every only mean something while Watch for junk is on (owner, November 20, 2026: no rows that sit dimmed doing nothing):
@@ -80,6 +84,8 @@ public partial class MainWindow
     {
         string state = Boost.AutoBoost ? "Automatic Boost on" : Boost.MonitorJunk ? "Junk monitoring on" : "Manual only";
         if (Boost.LowResource) state += " · Low-resource mode";
+        int extras = (Boost.BoostTrimStandby ? 1 : 0) + (Boost.BoostBrowserCaches ? 1 : 0) + (Boost.BoostEndLeftovers ? 1 : 0) + (Boost.BoostFlushDns ? 1 : 0);
+        if (extras > 0) state += $" · {extras} Boost extra{(extras == 1 ? "" : "s")}";
         BoostSummary.Text = state;
     }
 
@@ -141,6 +147,16 @@ public partial class MainWindow
         if (boostLoading) return;
         Boost.LowResource = LowResourceBox.IsChecked == true;
         LowResourceMode.Apply(Boost.LowResource);
+        SavePreferences(); UpdateBoostSummary();
+    }
+
+    private void BoostOption_Click(object sender, RoutedEventArgs e)
+    {
+        if (boostLoading) return;
+        Boost.BoostTrimStandby = BoostTrimStandbyBox.IsChecked == true;
+        Boost.BoostBrowserCaches = BoostBrowserCachesBox.IsChecked == true;
+        Boost.BoostEndLeftovers = BoostEndLeftoversBox.IsChecked == true;
+        Boost.BoostFlushDns = BoostFlushDnsBox.IsChecked == true;
         SavePreferences(); UpdateBoostSummary();
     }
 
@@ -284,14 +300,44 @@ public partial class MainWindow
         return consent.Task;
     }
 
+    // Phase 4A: the same popup, but a "yes" keeps it open in a working state (buttons hidden, ConsentWait shown by the caller) until EndConsentWorkAsync closes
+    // it. Used where the work changes Windows and must finish (Review changes), so the steps show where the person just clicked.
+    private bool consentKeepsOpen, consentWorking;
+    internal bool ConsentWorking => consentWorking;
+    private Task<bool> AskConsentThenWork(string title, string body, string confirmLabel, string cancelLabel)
+    {
+        var answer = AskConsent(title, body, confirmLabel, cancelLabel);
+        consentKeepsOpen = true;
+        return answer;
+    }
+
+    private async Task EndConsentWorkAsync()
+    {
+        if (!consentWorking) return;
+        consentWorking = false;
+        await CompleteConsent(true);
+    }
+
     private async Task CompleteConsent(bool agreed)
     {
+        if (consentWorking) return;   // the work is running: Escape and the buttons do nothing until it ends
+        if (agreed && consentKeepsOpen && consent != null)
+        {
+            consentKeepsOpen = false; consentWorking = true;
+            ConsentButtons.Visibility = Visibility.Collapsed;
+            var answered = consent; consent = null;
+            answered.TrySetResult(true);
+            return;
+        }
+        consentKeepsOpen = false;
+        if (ConsentWait.Visibility == Visibility.Visible) ConsentWait.Cancel();
         var pending = consent; consent = null;
         ConsentOverlay.IsEnabled = false;
         SetBackdropBlur(consentBlurRadius);
         await Motion.FadeOut(ConsentOverlay);
         ConsentOverlay.Visibility = Visibility.Collapsed;
         ConsentOverlay.IsEnabled = true;
+        ConsentButtons.Visibility = Visibility.Visible;
         AppSurface.IsEnabled = consentSurfaceWasEnabled;
         if (consentReturnFocus != null) Keyboard.Focus(consentReturnFocus);
         pending?.TrySetResult(agreed);

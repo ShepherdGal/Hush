@@ -16,6 +16,34 @@ internal static class ThemePalette
     internal static double Remaining(SolidColorBrush brush) => transitions.TryGetValue(brush, out var state)
         ? Math.Max(0, Milliseconds - state.Clock.Elapsed.TotalMilliseconds) : 0;
 
+    // The theme's own dictionary (App.xaml: the merged dictionary that holds WindowBrush). Replacing an application resource makes WPF walk every element of
+    // every window once, so a theme change writes into a copy (BeginBatch) and swaps the copy in as one (CommitBatch): one walk instead of one per brush.
+    private static int ThemeIndex(ResourceDictionary app)
+    {
+        for (int i = 0; i < app.MergedDictionaries.Count; i++) if (app.MergedDictionaries[i].Contains("WindowBrush")) return i;
+        return -1;
+    }
+
+    // A copy of the live theme dictionary to write the new theme into (it reads the colors shown now, so each brush eases from where it is).
+    // Without the theme dictionary (should not happen) it is the application's own resources, written one by one as before.
+    internal static ResourceDictionary BeginBatch()
+    {
+        var app = Application.Current.Resources;
+        int index = ThemeIndex(app);
+        if (index < 0) return app;
+        var live = app.MergedDictionaries[index];
+        var copy = new ResourceDictionary();
+        foreach (object key in live.Keys) copy[key] = live[key];
+        return copy;
+    }
+
+    internal static void CommitBatch(ResourceDictionary batch)
+    {
+        var app = Application.Current.Resources;
+        int index = ThemeIndex(app);
+        if (index >= 0 && !ReferenceEquals(batch, app)) app.MergedDictionaries[index] = batch;
+    }
+
     internal static void Set(ResourceDictionary resources, string key, string color, bool animate)
     {
         Color target = (Color)ColorConverter.ConvertFromString(color);
@@ -49,9 +77,12 @@ internal static class ThemePalette
         Fill(resources, key, brush, colors, animate);
     }
 
-    internal static void SetRadial(ResourceDictionary resources, string key, Point center, double radius, string[] colors, bool animate)
+    internal static void SetRadial(ResourceDictionary resources, string key, Point center, double radius, string[] colors, bool animate) =>
+        SetRadial(resources, key, center, radius, radius, colors, animate);
+
+    internal static void SetRadial(ResourceDictionary resources, string key, Point center, double radiusX, double radiusY, string[] colors, bool animate)
     {
-        var brush = new RadialGradientBrush { Center = center, GradientOrigin = center, RadiusX = radius, RadiusY = radius };
+        var brush = new RadialGradientBrush { Center = center, GradientOrigin = center, RadiusX = radiusX, RadiusY = radiusY };
         Fill(resources, key, brush, colors, animate);
     }
 

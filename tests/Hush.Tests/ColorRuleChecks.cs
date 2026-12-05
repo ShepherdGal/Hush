@@ -29,6 +29,10 @@ internal static class ColorRuleChecks
         var files = Directory.EnumerateFiles(source, "*.*", SearchOption.AllDirectories)
             .Where(path => path.EndsWith(".cs") || path.EndsWith(".xaml") || path.EndsWith(".ps1"))
             .Where(path => !path.Contains(@"\obj\") && !path.Contains(@"\bin\")).ToList();
+        // The owner's theme names are Morning (light) and Evening (dark), never Dusk or Dawn (the Chromium cache folders "DawnCache" etc. are not words).
+        var wrongNames = files.Where(path => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(path), @"\b(Dusk|Dawn)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            .Select(Path.GetFileName).ToList();
+        check(wrongNames.Count == 0, "The themes are called Morning and Evening everywhere, never Dusk or Dawn" + (wrongNames.Count > 0 ? ": " + string.Join(", ", wrongNames) : ""));
         check(files.Count > 20, "The colour rules scan the real source files");
         var hex = new Regex(@"#(?:[0-9A-Fa-f]{2})?([0-9A-Fa-f]{6})\b");
         var named = new Regex(@"(?:Brushes|Colors)\.(" + string.Join("|", RedNames) + @")\b|=""(" + string.Join("|", RedNames) + @")""");
@@ -59,10 +63,10 @@ internal static class ColorRuleChecks
             check(!IsRedFamily(SafetyPalette.Text(SafetyLevel.Review, light).TrimStart('#')) && !IsRedFamily(SafetyPalette.Accent(light).TrimStart('#')),
                 $"Review (orange) and the accent are never red in {(light ? "Light" : "Dark")}");
         }
-        check(SafetyPalette.Color(SafetyLevel.Advanced) == SafetyPalette.Danger(false) && SafetyPalette.Accent(false) == "#3FC3EE" && SafetyPalette.Accent(true) == "#4C7BC8",
-            "The default dark accent is the icon's blue #3FC3EE (Dark can be changed in Settings > Appearance) and the light accent is the soft blue #4C7BC8");
+        check(SafetyPalette.Color(SafetyLevel.Advanced) == SafetyPalette.Danger(false) && SafetyPalette.Accent(false) == "#8DB8F2" && SafetyPalette.Accent(true) == "#2F6BC2",
+            "The default Evening accent is #8DB8F2 (Night) and the Morning accent is #2F6BC2 (Light); Settings > Appearance offers colorful theme choices");
         string app = File.ReadAllText(Path.Combine(source, "App.xaml"));
-        check(app.Contains("<Color x:Key=\"PrimaryAccentColor\">#3FC3EE</Color>"), "App.xaml starts in the icon's blue accent");
+        check(app.Contains("<Color x:Key=\"PrimaryAccentColor\">#8DB8F2</Color>"), "App.xaml starts in the Hush blue accent");
         check(!files.Any(path => { string text = File.ReadAllText(path); return new[] { "7FE0F6", "B5EEFB", "3CCFD9", "80E0E6" }.Any(old => text.Contains(old, StringComparison.OrdinalIgnoreCase)); }),
             "The rejected ice-blue and the earlier aqua (#3CCFD9) appear nowhere in the source");
 

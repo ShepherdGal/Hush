@@ -100,12 +100,14 @@ internal static class FileFinder
     }
 
     // Sends files to the Recycle Bin through the shell (the owner's choice: a mistake can be undone). Returns how many are gone from their place.
-    internal static (int Moved, List<string> Problems) Recycle(IReadOnlyList<string> files, Func<string, bool>? recycle = null)
+    // Stops between files when `token` is cancelled (Phase 4A): each file is either in the Recycle Bin or where it was.
+    internal static (int Moved, List<string> Problems) Recycle(IReadOnlyList<string> files, Func<string, bool>? recycle = null, CancellationToken token = default)
     {
         var problems = new List<string>();
         int moved = 0;
         foreach (string file in files)
         {
+            if (token.IsCancellationRequested) break;
             if (!File.Exists(file)) { problems.Add(file + ": already gone"); continue; }
             if ((recycle ?? RecycleOne)(file) && !File.Exists(file)) moved++;
             else problems.Add(file + ": Windows could not move it to the Recycle Bin");
@@ -168,14 +170,14 @@ internal sealed class WingetUpdater : ISoftwareUpdater
             catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception) { return (false, "Not updated: it is installed for your account only, and Hush could not run the update as you (" + ex.Message + ")."); }
         }
         if (code == 0) return (true, $"Updated to {update.Available}.");
-        string last = output.Split('\n').Select(line => line.Trim()).LastOrDefault(line => line.Length > 3 && !line.All(c => "-\\|/ █▒".Contains(c))) ?? "";
+        string last = output.Split('\n').Select(line => line.Trim()).LastOrDefault(line => line.Length > 3 && !line.All(c => "-\\|/ █▒".Contains(c, StringComparison.Ordinal))) ?? "";
         return (false, code == int.MinValue ? "It took too long and was stopped." : "Not updated" + (last.Length > 0 ? ": " + last : $" (code {code})."));
     }
 
     // winget prints a table: a header (Name, Id, Version, Available, Source), a line of dashes, then one row per app, then a summary line.
     internal static List<AppUpdate> ParseTable(string output)
     {
-        var lines = output.Replace("\r", "\n").Split('\n').Where(line => line.Trim().Length > 0).ToList();
+        var lines = output.Replace("\r", "\n", StringComparison.Ordinal).Split('\n').Where(line => line.Trim().Length > 0).ToList();
         int dash = lines.FindIndex(line => Regex.IsMatch(line.Trim(), @"^-{10,}$"));
         if (dash < 1) return [];
         string header = lines[dash - 1];
@@ -188,7 +190,7 @@ internal sealed class WingetUpdater : ISoftwareUpdater
         {
             if (line.Length < available || Regex.IsMatch(line, @"^\d+ (upgrades|upgrade|package)", RegexOptions.IgnoreCase)) break;
             string appId = Cut(line, id, version);
-            if (appId.Length == 0 || appId.Contains(' ')) continue;
+            if (appId.Length == 0 || appId.Contains(' ', StringComparison.Ordinal)) continue;
             updates.Add(new(Cut(line, 0, id), appId, Cut(line, version, available), Cut(line, available, source > 0 ? source : line.Length), source > 0 ? Cut(line, source, line.Length) : ""));
         }
         return updates;
@@ -204,15 +206,9 @@ internal sealed class WingetUpdater : ISoftwareUpdater
     private static async Task<(int Code, string Output)> Run(string arguments, CancellationToken token, TimeSpan limit)
     {
         string exe = Exe ?? throw new IOException("Windows' app installer is not on this PC.");
-        var start = new ProcessStartInfo(exe, arguments) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8 };
-        using var process = Process.Start(start) ?? throw new IOException("Windows' app installer could not start.");
-        var output = process.StandardOutput.ReadToEndAsync(token);
-        var error = process.StandardError.ReadToEndAsync(token);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(limit);
-        try { await process.WaitForExitAsync(timeout.Token); }
-        catch (OperationCanceledException) { try { process.Kill(true); } catch (InvalidOperationException) { } if (token.IsCancellationRequested) throw; return (int.MinValue, ""); }
-        return (process.ExitCode, await output + await error);
+        var result = await ToolRunner.RunAsync(new ToolStart { File = exe, CommandLine = arguments, Limit = limit, OutputEncoding = Encoding.UTF8 }, token);
+        if (result.End == ToolEnd.Canceled) throw new OperationCanceledException(token);
+        return result.Exited ? (result.ExitCode, result.Output + result.Error) : (int.MinValue, "");
     }
 }
 
@@ -265,17 +261,9 @@ internal sealed class WindowsDiskCheck : IDiskCheck
 
     internal static async Task<(int Code, string Output)> Hidden(string exe, string arguments, CancellationToken token, TimeSpan limit)
     {
-        var start = new ProcessStartInfo(exe, arguments) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
-        using var process = Process.Start(start);
-        if (process == null) return (-1, "");
-        process.StandardInput.Close();
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(limit);
-        try { await process.WaitForExitAsync(timeout.Token); }
-        catch (OperationCanceledException) { try { process.Kill(true); } catch (InvalidOperationException) { } return (int.MinValue, ""); }
-        return (process.ExitCode, await output + await error);
+        // An empty, closed input: chkdsk and pnputil can never wait for a key press.
+        var result = await ToolRunner.RunAsync(new ToolStart { File = exe, CommandLine = arguments, Limit = limit, CloseInput = true }, token);
+        return result.Exited ? (result.ExitCode, result.Output + result.Error) : (int.MinValue, "");
     }
 }
 

@@ -13,7 +13,7 @@ internal abstract class UpdateRow : ToolRow
     // What happened to this one (null = nothing yet). Succeeded marks a finished install; a failed one keeps its Update button so it can be tried again.
     internal string? Result { get => result; set { result = value; Changed(nameof(Detail)); ChangedState(); } }
     internal bool Succeeded { get => succeeded; set { succeeded = value; ChangedState(); } }
-    internal bool Busy { get => busy; set { if (busy == value) return; busy = value; Changed(nameof(CanUpdate)); } }
+    internal bool Busy { get => busy; set { if (busy == value) return; busy = value; Changed(nameof(CanUpdate)); Changed(nameof(CanPress)); } }
     public bool Checked { get => isChecked; set { if (isChecked == value) return; isChecked = value; Changed(nameof(Checked)); } }
     public bool CanUpdate => !succeeded && !busy;
     public Visibility NewVisibility => result == null ? Visibility.Visible : Visibility.Collapsed;
@@ -33,9 +33,17 @@ internal abstract class UpdateRow : ToolRow
     private string fill = "idle";
     public string FillState { get => fill; internal set { if (fill == value) return; fill = value; Changed(nameof(FillState)); } }
     public double ExpectedSeconds => IsDriver ? 90 : 40;
+    // Phase 4A (owner's picks, December 5, 2026): while a run installs, the row's own button is its Cancel. The program that is updating shows "Stop after this"
+    // (it finishes, the rest are skipped: never a half-updated program); one still waiting shows "Skip"; a driver batch that has started shows none (it must finish).
+    private string runAction = "";   // "", "stop", "skip", "stopping"
+    internal string RunAction { get => runAction; set { if (runAction == value) return; runAction = value; Changed(nameof(ButtonText)); Changed(nameof(CanPress)); Changed(nameof(ButtonName)); } }
+    internal bool Skipped { get; set; }
+    public string ButtonText => runAction switch { "stop" => "Stop after this", "skip" => "Skip", "stopping" => "Stopping after this", _ => "Update" };
+    public string ButtonName => runAction switch { "stop" => "Stop after " + Name + " finishes", "skip" => "Skip " + Name, "stopping" => "Stopping after " + Name, _ => UpdateName };
+    public bool CanPress => runAction is "stop" or "skip" || (runAction.Length == 0 && CanUpdate);
     private void ChangedState()
     {
-        Changed(nameof(CanUpdate)); Changed(nameof(NewVisibility)); Changed(nameof(DoneVisibility)); Changed(nameof(UpdateVisibility)); Changed(nameof(WaitingVisibility));
+        Changed(nameof(CanUpdate)); Changed(nameof(NewVisibility)); Changed(nameof(DoneVisibility)); Changed(nameof(UpdateVisibility)); Changed(nameof(WaitingVisibility)); Changed(nameof(CanPress));
     }
 }
 
@@ -70,7 +78,7 @@ internal sealed class DriverUpdateRow(DriverUpdate driver) : UpdateRow
                 Driver.NewVersion.Length == 0 ? "A newer driver" : Driver.InstalledVersion is string have && have != Driver.NewVersion ? $"{have} → {Driver.NewVersion}" : "New version " + Driver.NewVersion
             };
             if (Driver.Manufacturer.Length > 0) parts.Add(Driver.Manufacturer);
-            if (Driver.Released is DateTime released) parts.Add("released " + released.ToString("d MMM yyyy"));
+            if (Driver.Released is DateTime released) parts.Add("released " + released.ToString("d MMM yyyy", System.Globalization.CultureInfo.CurrentCulture));
             if (Driver.Bytes > 0) parts.Add(InstalledProgram.FormatBytes(Driver.Bytes));
             if (Result != null) parts.Add(Result);
             return string.Join(" · ", parts);
@@ -84,7 +92,7 @@ internal sealed class FoundFileRow(FoundFile file, List<FoundFileRow>? set) : To
     internal FoundFile File { get; } = file;
     internal List<FoundFileRow>? Set { get; } = set;
     public override string Name => File.Path;
-    public override string Detail => InstalledProgram.FormatBytes(File.Bytes) + " · changed " + File.Modified.ToString("d MMM yyyy");
+    public override string Detail => InstalledProgram.FormatBytes(File.Bytes) + " · changed " + File.Modified.ToString("d MMM yyyy", System.Globalization.CultureInfo.CurrentCulture);
     private bool isChecked;
     public bool Checked
     {
@@ -191,7 +199,8 @@ public partial class MainWindow
         updatesCancellation = new CancellationTokenSource();
         var token = updatesCancellation.Token;
         programsChecked = driversChecked = driversNeedUpdateOn = false; programsNote = driversNote = null;
-        SetUpdatesSummary("Looking for program and driver updates…", "", "MutedBrush");
+        SetUpdatesSummary("Checking for Updates", "", "TealTextBrush");
+        StartUpdatesHeaderProgress();
         UpdatesStatus.Visibility = Visibility.Collapsed; DriversUpdateOnButton.Visibility = Visibility.Collapsed;
         UpdatesStopButton.Visibility = Visibility.Visible; RefreshUpdatesButton.IsEnabled = false;
         // Never blank while waiting (owner, November 20, 2026, mockup B): the named steps tick off as each answer arrives, over one easing bar.
@@ -228,6 +237,7 @@ public partial class MainWindow
             if (!programsChecked) ClearRows(ref updateRows);   // a check that failed leaves no old rows behind
             UpdatesWait.Done(0, programsNote != null ? "Could not be checked" : updateRows.Count == 0 ? "All up to date" : $"{updateRows.Count} update{(updateRows.Count == 1 ? "" : "s")} found");
             UpdatesWait.Now(1);
+            AdvanceUpdatesHeaderProgress(0.94, TimeSpan.FromSeconds(45));
             ShowUpdatesResults();
             try
             {
@@ -243,12 +253,13 @@ public partial class MainWindow
             catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException or IOException)
             { driversNote = "Driver updates can't be checked right now" + (ex is System.Runtime.InteropServices.COMException com ? $" (error 0x{com.HResult:X8})." : "."); ClearRows(ref driverRows); }
         }
-        catch (OperationCanceledException) { SetUpdatesSummary("Stopped", "", "MutedBrush"); UpdatesWait.Cancel(); }
+        catch (OperationCanceledException) { SetUpdatesSummary("Stopped", "", "MutedBrush"); UpdatesWait.Cancel(); FadeOutUpdatesHeaderProgress(immediate: true); }
         finally { updatesCancellation = null; UpdatesStopButton.Visibility = Visibility.Collapsed; RefreshUpdatesButton.IsEnabled = true; UpdateUpdateButton(); }
         if (!token.IsCancellationRequested)
         {
             UpdatesWait.Done(1, driversNote != null ? "Could not be checked" : driverRows.Count == 0 ? "No newer drivers" : $"{driverRows.Count} driver update{(driverRows.Count == 1 ? "" : "s")} found");
             ShowUpdatesResults();
+            FinishUpdatesHeaderProgress();
             await UpdatesWait.FinishAsync();
         }
     }
@@ -271,7 +282,7 @@ public partial class MainWindow
             string key = Key(name);
             if (key.Length < 4 || result.ContainsKey(name)) continue;
             var candidates = keyed.Where(entry => entry.Key == key).ToList();
-            if (candidates.Count == 0) candidates = keyed.Where(entry => Math.Min(entry.Key.Length, key.Length) >= 4 && (entry.Key.StartsWith(key) || key.StartsWith(entry.Key))).ToList();
+            if (candidates.Count == 0) candidates = keyed.Where(entry => Math.Min(entry.Key.Length, key.Length) >= 4 && (entry.Key.StartsWith(key, StringComparison.Ordinal) || key.StartsWith(entry.Key, StringComparison.Ordinal))).ToList();
             if (candidates.Count == 0) continue;
             var best = candidates.MaxBy(entry => entry.Program.Bytes).Program;
             System.Windows.Media.ImageSource? icon = null;
@@ -303,10 +314,11 @@ public partial class MainWindow
             updateTabs.Clear();
             foreach (var (key, _) in wanted) updateTabs.Add(new TweaksTab(key, key) { IconGeometry = UpdateIcons.Of(key) });
         }
-        foreach (var tab in updateTabs) tab.Count = wanted.Single(item => item.Key == tab.Key).Count is var n && (n > 0 || tab.Key != "Programs" || programsChecked) ? n.ToString() : "";
+        foreach (var tab in updateTabs) tab.Count = wanted.Single(item => item.Key == tab.Key).Count is var n && (n > 0 || tab.Key != "Programs" || programsChecked) ? n.ToString(System.Globalization.CultureInfo.CurrentCulture) : "";
         if (!updateTabs.Any(tab => tab.Key == openUpdatesTab)) openUpdatesTab = "Programs";
         ShowUpdatesTab(openUpdatesTab);
-        ShowUpdatesSummary();
+        if (updatesCancellation == null) ShowUpdatesSummary();
+        else SetUpdatesSummary("Checking for Updates", "", "TealTextBrush");
         var notes = new[] { programsNote, driversNote }.Where(note => note != null).ToList();
         if (notes.Count > 0) ShowUpdatesStatus(string.Join(" ", notes)); else UpdatesStatus.Visibility = Visibility.Collapsed;
         DriversUpdateOnButton.Visibility = driversNeedUpdateOn ? Visibility.Visible : Visibility.Collapsed;
@@ -381,12 +393,71 @@ public partial class MainWindow
         SelectAllUpdatesButton.Content = rows.Count > 0 && rows.All(row => row.Checked) ? "Clear" : "Select all";
     }
 
+    private void StartUpdatesHeaderProgress()
+    {
+        UpdatesProgressWrap.BeginAnimation(OpacityProperty, null);
+        UpdatesProgressWrap.Opacity = 1;
+        UpdatesProgressWrap.Visibility = Visibility.Visible;
+        UpdatesProgressScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, null);
+        UpdatesProgressScale.ScaleX = 0;
+        AdvanceUpdatesHeaderProgress(0.92, TimeSpan.FromSeconds(55));
+    }
+
+    private void AdvanceUpdatesHeaderProgress(double targetScale, TimeSpan duration)
+    {
+        double current = UpdatesProgressScale.ScaleX;
+        if (targetScale <= current) return;
+        if (!Motion.Animates) { UpdatesProgressScale.ScaleX = targetScale; return; }
+        var anim = new System.Windows.Media.Animation.DoubleAnimation(current, targetScale, duration)
+        {
+            EasingFunction = new System.Windows.Media.Animation.ExponentialEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut, Exponent = 3 }
+        };
+        UpdatesProgressScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, anim);
+    }
+
+    private void FinishUpdatesHeaderProgress()
+    {
+        if (!Motion.Animates)
+        {
+            UpdatesProgressScale.ScaleX = 1;
+            UpdatesProgressWrap.Visibility = Visibility.Collapsed;
+            return;
+        }
+        double current = UpdatesProgressScale.ScaleX;
+        var fillAnim = new System.Windows.Media.Animation.DoubleAnimation(current, 1, TimeSpan.FromMilliseconds(320))
+        {
+            EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
+        };
+        UpdatesProgressScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, fillAnim);
+        FadeOutUpdatesHeaderProgress(immediate: false);
+    }
+
+    private void FadeOutUpdatesHeaderProgress(bool immediate)
+    {
+        if (immediate || !Motion.Animates)
+        {
+            UpdatesProgressWrap.BeginAnimation(OpacityProperty, null);
+            UpdatesProgressWrap.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var fade = new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(280))
+        {
+            BeginTime = TimeSpan.FromMilliseconds(280),
+            EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
+        };
+        fade.Completed += (_, _) =>
+        {
+            if (updatesCancellation == null) UpdatesProgressWrap.Visibility = Visibility.Collapsed;
+        };
+        UpdatesProgressWrap.BeginAnimation(OpacityProperty, fade);
+    }
+
     // "5 updates ready" in the accent color, then only a short split in muted words: "3 programs, 2 drivers" (owner, November 20, 2026: the first thing the card
     // says is that something is waiting; the longer line with device names and versions was "too cluttered"; the tabs show the rest). Up to date reads in green.
     private void ShowUpdatesSummary()
     {
         var (headline, detail, ready) = UpdatesSummaryParts();
-        SetUpdatesSummary(headline, detail.Length > 0 ? " · " + detail : "", ready ? "TealTextBrush" : headline.Contains("up to date") || headline.StartsWith("Everything") ? "GoodBrush" : "MutedBrush");
+        SetUpdatesSummary(headline, detail.Length > 0 ? " · " + detail : "", ready ? "TealTextBrush" : headline.Contains("up to date", StringComparison.Ordinal) || headline.StartsWith("Everything", StringComparison.Ordinal) ? "GoodBrush" : "MutedBrush");
     }
 
     private void SetUpdatesSummary(string headline, string detail, string headlineBrush)
@@ -433,10 +504,27 @@ public partial class MainWindow
     // The Update button on one line (owner, November 20, 2026): the same confirmation and the same install, for that one update.
     private async void UpdateRow_Click(object sender, RoutedEventArgs e)
     {
+        // During a run the row's button is its Cancel (Phase 4A).
+        if ((sender as FrameworkElement)?.Tag is UpdateRow running && running.RunAction.Length > 0) { StopOrSkipUpdate(running); return; }
         switch ((sender as FrameworkElement)?.Tag)
         {
             case AppUpdateRow program: await RunUpdatesAsync([program], []); break;
             case DriverUpdateRow driver: await RunUpdatesAsync([], [driver]); break;
+        }
+    }
+
+    // "Skip" takes one waiting update out of the run; "Stop after this" lets the program that is updating finish and skips everything after it.
+    internal void StopOrSkipUpdate(UpdateRow row)
+    {
+        if (row.RunAction == "skip")
+        {
+            row.Skipped = true; row.RunAction = ""; row.FillState = "idle"; row.Result = "skipped";
+        }
+        else if (row.RunAction == "stop")
+        {
+            updatesCancellation?.Cancel();
+            row.RunAction = "stopping"; row.Result = "finishing this update, then stopping…";
+            foreach (var other in updateRows.Cast<UpdateRow>().Concat(driverRows).Where(other => other.RunAction == "skip")) other.RunAction = "";
         }
     }
 
@@ -445,6 +533,7 @@ public partial class MainWindow
     internal async Task RunUpdatesAsync(List<AppUpdateRow> programs, List<DriverUpdateRow> drivers)
     {
         if (programs.Count + drivers.Count == 0 || updatesCancellation != null) return;
+        using var change = TrackChange("installing updates");
         // Installing drivers needs administrator mode; say so before anything happens.
         if (drivers.Count > 0 && !ToolsElevated)
         {
@@ -461,27 +550,36 @@ public partial class MainWindow
         if (!await AskConsent($"Update {What(programs.Count, drivers.Count)}?", string.Join("\n\n", body), "Update", "Cancel")) return;
         updatesCancellation = new CancellationTokenSource();
         var token = updatesCancellation.Token;
-        UpdatesStopButton.Visibility = Visibility.Visible; RefreshUpdatesButton.IsEnabled = false; SetUpdatesBusy(true); UpdateUpdateButton();
-        int ok = 0, failed = 0, driversOk = 0, driversFailed = 0; bool restart = false;
+        // The Cancel lives on the rows during an install (owner's pick A); the bottom Stop is only for the search.
+        UpdatesStopButton.Visibility = Visibility.Collapsed; RefreshUpdatesButton.IsEnabled = false; SetUpdatesBusy(true); UpdateUpdateButton();
+        int ok = 0, failed = 0, skipped = 0, driversOk = 0, driversFailed = 0; bool restart = false;
         try
         {
             // Every chosen line shows its bar: an empty track while it waits its turn, then an eased fill while it downloads and installs (owner, November 20, 2026).
-            foreach (var row in programs.Cast<UpdateRow>().Concat(drivers)) { row.Result = "waiting…"; row.FillState = "queued"; }
+            foreach (var row in programs.Cast<UpdateRow>().Concat(drivers)) { row.Skipped = false; row.Result = "waiting…"; row.FillState = "queued"; row.RunAction = "skip"; }
             foreach (var row in programs)
             {
                 if (token.IsCancellationRequested) break;
-                row.Result = "downloading and updating…"; row.FillState = "working";
-                ShowUpdatesStatus($"Updating {row.Name}… ({ok + failed + 1} of {programs.Count})");
-                var (success, message) = await Updater.UpdateAsync(row.Update, token);
+                if (row.Skipped) { skipped++; continue; }
+                row.Result = "downloading and updating…"; row.FillState = "working"; row.RunAction = "stop";
+                ShowUpdatesStatus($"Updating {row.Name}… ({ok + failed + 1} of {programs.Count(p => !p.Skipped)})");
+                // Owner's choice: Cancel never ends a program's installer midway; the update in progress always finishes.
+                var (success, message) = await Updater.UpdateAsync(row.Update, CancellationToken.None);
+                row.RunAction = "";
                 row.FillState = success ? "done" : "failed";
                 row.Result = message; row.Checked = false; row.Succeeded = success;
                 if (success) ok++; else failed++;
             }
-            if (drivers.Count > 0 && !token.IsCancellationRequested)
+            var driversToInstall = drivers.Where(row => !row.Skipped).ToList();
+            skipped += drivers.Count - driversToInstall.Count;
+            if (driversToInstall.Count > 0 && !token.IsCancellationRequested)
             {
-                foreach (var row in drivers) { row.Result = "downloading and installing…"; row.FillState = "working"; }
+                // A driver install that has started must finish (Phase 4A): Windows Update installs the batch in one go, so nothing offers to stop it.
+                foreach (var row in driversToInstall) { row.Result = "downloading and installing…"; row.FillState = "working"; row.RunAction = ""; }
+                UpdatesMustFinish.Show("Drivers that have started installing must finish. Stopping halfway could leave a device without a working driver.");
                 var progress = new Progress<string>(ShowUpdatesStatus);
-                var result = await Drivers.InstallAsync(drivers.Select(row => row.Driver).ToList(), progress, token);
+                drivers = driversToInstall;
+                var result = await Drivers.InstallAsync(drivers.Select(row => row.Driver).ToList(), progress, CancellationToken.None);
                 foreach (var row in drivers)
                 {
                     row.Result = result.Messages.TryGetValue(row.Driver.UpdateId, out var outcome) ? outcome : "Not installed";
@@ -497,10 +595,14 @@ public partial class MainWindow
         finally
         {
             // Anything that never got its turn (stopped) or was cut off loses its bar and says so.
+            UpdatesMustFinish.Hide();
+            foreach (var row in programs.Cast<UpdateRow>().Concat(drivers)) row.RunAction = "";
             foreach (var row in programs.Cast<UpdateRow>().Concat(drivers).Where(row => row.FillState is "queued" or "working"))
             {
-                row.FillState = row.FillState == "working" ? "failed" : "idle";
-                if (row.Result is "waiting…" or "downloading and updating…" or "downloading and installing…") row.Result = token.IsCancellationRequested ? "stopped" : "Not installed";
+                bool neverStarted = row.FillState == "queued";
+                row.FillState = neverStarted ? "idle" : "failed";
+                if (row.Result is "waiting…" or "downloading and updating…" or "downloading and installing…") row.Result = token.IsCancellationRequested && neverStarted ? "skipped (stopped)" : "Not installed";
+                if (token.IsCancellationRequested && neverStarted) skipped++;
             }
             updatesCancellation = null; UpdatesStopButton.Visibility = Visibility.Collapsed; RefreshUpdatesButton.IsEnabled = true;
             SetUpdatesBusy(false); UpdateUpdateButton(); UpdateSelectAllButton(); ShowUpdatesSummary();
@@ -508,7 +610,7 @@ public partial class MainWindow
         var said = new List<string>();
         if (programs.Count > 0) said.Add($"Updated {ok} program{(ok == 1 ? "" : "s")}" + (failed > 0 ? $"; {failed} not updated" : ""));
         if (drivers.Count > 0) said.Add($"Installed {driversOk} driver{(driversOk == 1 ? "" : "s")}" + (driversFailed > 0 ? $"; {driversFailed} not installed" : ""));
-        ShowUpdatesStatus(string.Join(". ", said) + (failed + driversFailed > 0 ? " (the reason is on each line)" : "") + (token.IsCancellationRequested ? "; stopped" : "") + "."
+        ShowUpdatesStatus(string.Join(". ", said) + (failed + driversFailed > 0 ? " (the reason is on each line)" : "") + (skipped > 0 ? $"; {skipped} skipped" : "") + (token.IsCancellationRequested ? "; stopped" : "") + "."
             + (restart ? " Restart Windows to finish installing the drivers." : ""));
     }
 
@@ -628,7 +730,7 @@ public partial class MainWindow
         // A summary first (mockup 5A): what is in extra copies, how many big files, and what could be freed at most.
         long largeBytes = result.Large.Sum(file => file.Bytes);
         DuplicateCopiesValue.Text = InstalledProgram.FormatBytes(wasted); DuplicateCopiesLabel.Text = $"in {result.Duplicates.Sum(set => set.Files.Count - 1):N0} extra copies";
-        DuplicateLargeValue.Text = result.Large.Count.ToString("N0"); DuplicateLargeLabel.Text = $"files over {InstalledProgram.FormatBytes(large)}";
+        DuplicateLargeValue.Text = result.Large.Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture); DuplicateLargeLabel.Text = $"files over {InstalledProgram.FormatBytes(large)}";
         DuplicateFreeValue.Text = InstalledProgram.FormatBytes(wasted + largeBytes); DuplicateFreeLabel.Text = "you could free at most";
         DuplicateSummaryTiles.Visibility = Visibility.Visible;
         DuplicatesEmptyResult.Visibility = foundRows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -650,7 +752,13 @@ public partial class MainWindow
         if (!await AskConsent($"Move {chosen.Count} file{(chosen.Count == 1 ? "" : "s")} to the Recycle Bin?", "They go to the Recycle Bin, so you can restore them from there. One copy of every duplicate always stays where it is.", "Move to Recycle Bin", "Cancel")) return;
         var paths = chosen.Select(row => row.File.Path).ToList();
         var recycle = RecycleForTests;
-        var (moved, problems) = await Task.Run(() => FileFinder.Recycle(paths, recycle));
+        using var stop = new CancellationTokenSource();
+        var token = stop.Token;
+        DuplicatesStatus.Visibility = Visibility.Collapsed;
+        DuplicatesWait.Begin($"Moving {paths.Count} file{(paths.Count == 1 ? "" : "s")} to the Recycle Bin", Math.Clamp(paths.Count * 0.1, 2, 60), "One file at a time");
+        DuplicatesWait.AllowCancel(stop.Cancel);
+        var (moved, problems) = await Task.Run(() => FileFinder.Recycle(paths, recycle, token));
+        if (token.IsCancellationRequested) DuplicatesWait.Cancel(); else await DuplicatesWait.FinishAsync();
         foreach (var row in chosen) row.PropertyChanged -= FoundRowChanged;
         foundRows = foundRows.Except(chosen.Where(row => !File.Exists(row.File.Path))).ToList();
         // A set with only one copy left is no longer a set of copies.
@@ -660,7 +768,7 @@ public partial class MainWindow
         var view = new System.Windows.Data.ListCollectionView(foundRows);
         view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(ToolRow.Topic)));
         DuplicateResultsList.ItemsSource = view;
-        DuplicatesStatus.Text = $"Moved {moved} file{(moved == 1 ? "" : "s")} to the Recycle Bin." + (problems.Count > 0 ? " Not moved: " + string.Join("; ", problems.Take(3)) : "");
+        DuplicatesStatus.Text = (token.IsCancellationRequested ? "Stopped. " : "") + $"Moved {moved} file{(moved == 1 ? "" : "s")} to the Recycle Bin." + (token.IsCancellationRequested ? " The rest stayed where they were." : "") + (problems.Count > 0 ? " Not moved: " + string.Join("; ", problems.Take(3)) : "");
         DuplicatesStatus.Visibility = Visibility.Visible;
         UpdateRecycleButton();
     }
@@ -696,17 +804,39 @@ public partial class MainWindow
         RecordDiskHealth(health);   // Home's Disk health tile
     }
 
+    private CancellationTokenSource? diskCancellation;
+    private void DiskCancel_Click(object sender, RoutedEventArgs e) => diskCancellation?.Cancel();
+
     private async void DiskCheck_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not DiskDriveRow row || diskBusy) return;
         var drive = row.Drive;
         diskBusy = true; DiskRepairButton.Visibility = Visibility.Collapsed;
+        diskCancellation?.Dispose();
+        diskCancellation = new CancellationTokenSource();
+        DiskCancelButton.Visibility = Visibility.Visible;
         foreach (var other in diskRows) other.Busy = true;
         row.State = "checking"; row.Line = "Reading the file system; nothing on the drive is changed";
         DiskWait.Begin($"Checking {drive.Label}", 120, "Reading the file system (read-only)");
-        DiskCheckResult result;
-        try { result = await Disks.CheckAsync(drive.Root, CancellationToken.None); }
-        finally { diskBusy = false; foreach (var other in diskRows) other.Busy = false; }
+        DiskCheckResult? result = null;
+        bool cancelled = false;
+        try { result = await Disks.CheckAsync(drive.Root, diskCancellation.Token); }
+        catch (OperationCanceledException) { cancelled = true; }
+        finally
+        {
+            diskBusy = false;
+            DiskCancelButton.Visibility = Visibility.Collapsed;
+            diskCancellation?.Dispose(); diskCancellation = null;
+            foreach (var other in diskRows) other.Busy = false;
+        }
+        if (cancelled || result == null)
+        {
+            DiskWait.Cancel();
+            row.State = "idle";
+            row.Line = "Check cancelled.";
+            ShowDiskStatus($"{drive.Label} · Check cancelled.");
+            return;
+        }
         if (result.Ran) await DiskWait.FinishAsync(); else DiskWait.Cancel();
         row.State = !result.Ran ? "failed" : result.Problems ? "problems" : "good";
         row.Line = result.Summary;
@@ -729,20 +859,46 @@ public partial class MainWindow
 
     // ----- Registry size -----
 
+    private CancellationTokenSource? registryMeasureCancellation;
+    private void RegistryMeasureCancel_Click(object sender, RoutedEventArgs e) => registryMeasureCancellation?.Cancel();
+
     private async void RegistryMeasure_Click(object sender, RoutedEventArgs e)
     {
         if (!ToolsElevated) { RegistrySizeText.Text = "Measuring needs administrator mode (Windows only lets administrators save a copy of the registry)."; RegistrySizeText.Visibility = Visibility.Visible; return; }
         RegistryMeasureButton.IsEnabled = false;
-        RegistrySizeText.Text = "Measuring…"; RegistrySizeText.Visibility = Visibility.Visible;
+        RegistryMeasureCancelButton.Visibility = Visibility.Visible;
+        RegistrySizeStrip.Visibility = Visibility.Collapsed;
+        RegistrySizeText.Visibility = Visibility.Collapsed;   // the steps below say what is happening (Phase 4A)
+        registryMeasureCancellation?.Dispose();
+        registryMeasureCancellation = new CancellationTokenSource();
+        RegistryWait.Begin("Measuring Windows settings files", 15, "Comparing active files with a compacted copy (read-only)");
         try
         {
-            var sizes = await RegistryCompactorFactory(Path.Combine(toolsDataFolder, "Registry measure")).MeasureAsync(CancellationToken.None);
-            long saving = sizes.Sum(size => size.Saving);
-            RegistrySizeText.Text = sizes.Count == 0 ? "Windows did not let Hush measure the registry." : string.Join("\n", sizes.Select(size => $"{size.Name}: {InstalledProgram.FormatBytes(size.Current)} now, {InstalledProgram.FormatBytes(size.Compact)} packed")) +
-                $"\n\nA compaction would save about {InstalledProgram.FormatBytes(saving)}. That is too little to notice, so Hush leaves the registry files as they are.";
-            RegistrySizeSummary.Text = sizes.Count == 0 ? RegistrySizeSummary.Text : $"Could save about {InstalledProgram.FormatBytes(saving)}";
+            var sizes = await RegistryCompactorFactory(Path.Combine(toolsDataFolder, "Registry measure")).MeasureAsync(registryMeasureCancellation.Token);
+            if (sizes.Count > 0) await RegistryWait.FinishAsync(); else RegistryWait.Cancel();
+            long current = sizes.Sum(size => size.Current), compact = sizes.Sum(size => size.Compact), saving = sizes.Sum(size => size.Saving);
+            if (sizes.Count > 0)
+            {
+                RegCurrentValue.Text = InstalledProgram.FormatBytes(current);
+                RegCompactValue.Text = InstalledProgram.FormatBytes(compact);
+                RegGapValue.Text = InstalledProgram.FormatBytes(saving);
+                int pct = current > 0 ? (int)Math.Round(100.0 * saving / current) : 0;
+                RegGapNote.Text = pct <= 10 ? $"Healthy ({pct}%) — no action needed" : $"{pct}% empty gaps";
+                RegistrySizeStrip.Visibility = Visibility.Visible;
+            }
+            RegistrySizeText.Text = sizes.Count == 0 ? "Windows did not let Hush measure the registry."
+                : string.Join("\n", sizes.Select(size => $"{size.Name}: {InstalledProgram.FormatBytes(size.Current)} now → {InstalledProgram.FormatBytes(size.Compact)} compacted"))
+                + $"\n\nEmpty gaps total about {InstalledProgram.FormatBytes(saving)}. Swapping live registry files is risky for a small gain, so Hush leaves them untouched.";
+            RegistrySizeSummary.Text = sizes.Count == 0 ? RegistrySizeSummary.Text : $"About {InstalledProgram.FormatBytes(saving)} of empty space";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { RegistrySizeText.Text = "Measuring failed: " + ex.Message; }
-        finally { RegistryMeasureButton.IsEnabled = true; RegistryWait.Cancel(); RegistrySizeText.Visibility = Visibility.Visible; }
+        catch (OperationCanceledException) { RegistryWait.Cancel(); RegistrySizeText.Text = "Measurement cancelled."; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { RegistryWait.Cancel(); RegistrySizeText.Text = "Measuring failed: " + ex.Message; }
+        finally
+        {
+            RegistryMeasureButton.IsEnabled = true;
+            RegistryMeasureCancelButton.Visibility = Visibility.Collapsed;
+            registryMeasureCancellation?.Dispose(); registryMeasureCancellation = null;
+            RegistrySizeText.Visibility = Visibility.Visible;
+        }
     }
 }

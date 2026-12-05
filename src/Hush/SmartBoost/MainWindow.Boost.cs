@@ -72,12 +72,27 @@ public partial class MainWindow
         BoostButton.IsEnabled = false;
         try
         {
-            var reading = await Task.Run(() => boostController.Measure(CancellationToken.None));
-            string files = reading.Files == 0
-                ? "No Safe temporary files were found right now."
-                : $"Clean {Sizes.Format(reading.Bytes)} in {reading.Files:N0} Safe temporary files. Each file is checked again before it is removed, and every removal is logged.";
+            bool includeCaches = Boost.BoostBrowserCaches;
+            var reading = await Task.Run(() => boostController.Measure(CancellationToken.None, includeCaches));
+            string files = includeCaches
+                ? (reading.Files == 0
+                    ? "No Safe temporary files or closed browser/web-app caches were found right now."
+                    : $"Clean {Sizes.Format(reading.Bytes)} in {reading.Files:N0} Safe temporary files and closed browser/web-app caches. Passwords, cookies, history and open browsers are never touched. Each file is checked again before it is removed, and every removal is logged.")
+                : (reading.Files == 0
+                    ? "No Safe temporary files were found right now."
+                    : $"Clean {Sizes.Format(reading.Bytes)} in {reading.Files:N0} Safe temporary files. Each file is checked again before it is removed, and every removal is logged.");
+            var extrasPrompt = new System.Text.StringBuilder();
+            if (Boost.BoostTrimStandby)
+                extrasPrompt.Append(MemoryInspector.IsAdministrator
+                    ? "\n\nPurge Windows' standby memory cache so more RAM is immediately available."
+                    : "\n\nStandby memory trim is enabled, but needs administrator mode (it will be skipped this time).");
+            if (Boost.BoostEndLeftovers)
+                extrasPrompt.Append("\n\nClose verified helper processes left behind by closed apps (running apps are never touched).");
+            if (Boost.BoostFlushDns)
+                extrasPrompt.Append("\n\nFlush the Windows DNS cache.");
             bool agreed = await AskConsent("Boost now?",
                 files + "\n\nAsk Windows to release idle memory held by your running programs. Nothing is closed, and a program may pause for a moment while it loads back what it needs. Memory can fill up again as you work."
+                + extrasPrompt
                 + "\n\nBoost never changes Windows services and makes no promise of a faster PC.", "Boost", "Not now");
             if (!agreed) return;
             boostCancellation?.Dispose();
@@ -87,11 +102,11 @@ public partial class MainWindow
             BoostSweep.Progress = 0;
             BoostSweep.IsRunning = true;
 
-            // Stage 1: temporary files.
+            // Stage 1: temporary files (and closed browser/web-app caches when opted in).
             BoostButton.Content = "Cleaning…"; SyncBoostChip();
             var clock = Stopwatch.StartNew();
             var cleanProgress = new Progress<double>(fraction => BoostSweep.Progress = 0.5 * fraction);
-            var cleaned = await Task.Run(() => boostController.RunAutomaticBoost(token, cleanProgress));
+            var cleaned = await Task.Run(() => boostController.RunManualBoost(includeCaches, token, cleanProgress));
             BoostSweep.Progress = 0.5;
             var after = await Task.Run(() => boostController.Measure(token));
             await Pace(clock);
@@ -102,12 +117,37 @@ public partial class MainWindow
             ShowTempFiles(after);
             lastReading = after;
 
-            // Stage 2: memory.
+            // Stage 2: memory (plus optional Boost extras: standby trim, leftover helpers, DNS flush).
             BoostButton.Content = "Freeing memory…"; SyncBoostChip();
             BoostSweep.Progress = double.NaN;
             BoostSweep.FillOver(BoostStageMinimum == TimeSpan.Zero ? TimeSpan.FromMilliseconds(1) : BoostStageMinimum + TimeSpan.FromMilliseconds(400), 0.95);
             clock.Restart();
             var memory = await Task.Run(() => memoryBooster.Release(token));
+            bool standbyTrimmed = false, standbySkippedNoAdmin = false, dnsFlushed = false;
+            int leftoversEnded = 0;
+            if (Boost.BoostTrimStandby && !token.IsCancellationRequested)
+            {
+                if (MemoryInspector.IsAdministrator)
+                    standbyTrimmed = (await MemoryInspector.TrimStandbyCacheAsync(token)).Ok;
+                else
+                    standbySkippedNoAdmin = true;
+            }
+            if (Boost.BoostEndLeftovers && !token.IsCancellationRequested)
+            {
+                leftoversEnded = await Task.Run(() =>
+                {
+                    int closed = 0;
+                    foreach (var app in processManager.ListBackground().Where(a => a.Kind == ProcessKind.LeftBehind && !a.NeedsAdministrator))
+                    {
+                        if (token.IsCancellationRequested) break;
+                        var outcome = processManager.End(app, token);
+                        if (outcome.Closed + outcome.Ended > 0) closed++;
+                    }
+                    return closed;
+                }, token);
+            }
+            if (Boost.BoostFlushDns && !token.IsCancellationRequested)
+                dnsFlushed = (await NetworkTools.FlushDnsAsync(token)).Ok;
             await Pace(clock);
             double total = lastSample.MemoryTotal > 0 ? lastSample.MemoryTotal : new ResourceMonitor().Sample().MemoryTotal;
             double beforePercent = total <= 0 ? 0 : 100.0 * memory.UsedBefore / total, afterPercent = total <= 0 ? 0 : 100.0 * memory.UsedAfter / total;
@@ -123,9 +163,16 @@ public partial class MainWindow
             if (BoostDoneHold > TimeSpan.Zero) PulseBoostButton();
             string tempPart = cleaned == null ? "nothing to clean" : $"{Sizes.Format(cleaned.Bytes)} cleaned";
             string memoryPart = memory.ProgramsTrimmed == 0 ? "no memory released" : $"{Sizes.Format(memory.Released)} memory freed";
-            string detail = $"Boosted at {DateTime.Now:t}: {tempPart} of temporary files; {memoryPart} from {memory.ProgramsTrimmed:N0} programs. Windows may refill memory as programs run. Hush itself uses {Sizes.Format(lastSample.HushWorkingSet)}.";
-            ShowInfoNote($"Boosted · {memoryPart} · {tempPart}", detail);
-            WriteBoostLog(cleaned, memory);
+            var summaryParts = new List<string> { memoryPart, tempPart };
+            var detailExtras = new List<string>();
+            if (standbyTrimmed) { summaryParts.Add("standby trimmed"); detailExtras.Add("standby cache purged"); }
+            else if (standbySkippedNoAdmin) detailExtras.Add("standby trim skipped (needs administrator mode)");
+            if (leftoversEnded > 0) { string l = $"{leftoversEnded} leftover{(leftoversEnded == 1 ? "" : "s")} closed"; summaryParts.Add(l); detailExtras.Add(l); }
+            if (dnsFlushed) { summaryParts.Add("DNS flushed"); detailExtras.Add("DNS cache flushed"); }
+            string extraSentence = detailExtras.Count == 0 ? "" : " Also: " + string.Join("; ", detailExtras) + ".";
+            string detail = $"Boosted at {DateTime.Now:t}: {tempPart}{(includeCaches ? " of temporary files and closed browser caches" : " of temporary files")}; {memoryPart} from {memory.ProgramsTrimmed:N0} programs.{extraSentence} Windows may refill memory as programs run. Hush itself uses {Sizes.Format(lastSample.HushWorkingSet)}.";
+            ShowInfoNote("Boosted · " + string.Join(" · ", summaryParts), detail);
+            WriteBoostLog(cleaned, memory, standbyTrimmed, leftoversEnded, dnsFlushed);
             // Cleaning behind the Review list's back would leave it stale, so earlier results are cleared and need a new scan.
             if (items.Count > 0 || CurrentScanState != ScanState.Ready)
             {
@@ -167,19 +214,15 @@ public partial class MainWindow
         BoostButton.BeginAnimation(Motion.GlowProperty, pulse);
     }
 
-    private void WriteBoostLog(CleanupResult? cleaned, MemoryBoostResult memory)
+    private void WriteBoostLog(CleanupResult? cleaned, MemoryBoostResult memory, bool standbyTrimmed, int leftoversEnded, bool dnsFlushed)
     {
-        try
+        string file = Path.Combine(CleanupEngine.DataDirectory, "Logs", "boost.jsonl");
+        CrashLog.AppendBounded(file, JsonSerializer.Serialize(new
         {
-            string directory = Path.Combine(CleanupEngine.DataDirectory, "Logs");
-            Directory.CreateDirectory(directory);
-            File.AppendAllText(Path.Combine(directory, "boost.jsonl"), JsonSerializer.Serialize(new
-            {
-                utc = DateTime.UtcNow, temporaryBytes = cleaned?.Bytes ?? 0, temporaryFiles = cleaned?.Deleted ?? 0, cleanupLog = cleaned?.LogPath,
-                memoryReleasedBytes = memory.Released, programsTrimmed = memory.ProgramsTrimmed
-            }) + Environment.NewLine);
-        }
-        catch { }
+            utc = DateTime.UtcNow, temporaryBytes = cleaned?.Bytes ?? 0, temporaryFiles = cleaned?.Deleted ?? 0, cleanupLog = cleaned?.LogPath,
+            memoryReleasedBytes = memory.Released, programsTrimmed = memory.ProgramsTrimmed,
+            standbyTrimmed, leftoversEnded, dnsFlushed
+        }) + Environment.NewLine);
     }
 
     // ----- Browser data (Settings) -----

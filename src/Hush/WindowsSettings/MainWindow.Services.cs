@@ -51,6 +51,8 @@ internal abstract class OffSwitchChoice : INotifyPropertyChanged
     public string Topic { get; internal set; } = "";
     private bool selected;
     public bool Selected { get => selected; set { if (selected == value) return; selected = value; PropertyChanged?.Invoke(this, new(nameof(Selected))); PropertyChanged?.Invoke(this, new(nameof(On))); PropertyChanged?.Invoke(this, new(nameof(Status))); PropertyChanged?.Invoke(this, new(nameof(Staged))); } }
+    private bool highlighted;
+    public bool Highlighted { get => highlighted; set { if (highlighted == value) return; highlighted = value; PropertyChanged?.Invoke(this, new(nameof(Highlighted))); } }
         // The switch is ON when the thing is (or will be) turned off: a line Hush offers starts OFF, a line Hush already turned off starts ON.
     public bool On { get => selected != WasOff; set => Selected = value != WasOff; }
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -78,6 +80,9 @@ public partial class MainWindow
         try
         {
             // What Hush offers, plus what it already turned off earlier (those lines start ON and can be switched back OFF).
+            // Phase 4A: the first read shows the shared steps (a refresh after a change keeps the list on screen instead).
+            bool firstRead = serviceChoices.Count == 0;
+            if (firstRead) { ServicesWait.Begin("Reading services", 2, "Services on this PC and what each uses"); }
             var candidates = await Task.Run(() => serviceTuning.Scan().Concat(serviceTuning.ScanChanged()).ToList());
             foreach (var old in serviceChoices) old.PropertyChanged -= ServiceChoiceChanged;
             // In order: the topics in their fixed order (left-behind services last), and inside a topic the rarely-needed ones before the read-first ones, then by name.
@@ -99,9 +104,10 @@ public partial class MainWindow
             ServicesEmpty.Visibility = serviceChoices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             ServicesUndoButton.Visibility = serviceTuning.HasChanges ? Visibility.Visible : Visibility.Collapsed;
             UpdateReviewButton();
+            if (firstRead) await ServicesWait.FinishAsync();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Security.SecurityException)
-        { ServicesSummary.Text = "Services can't be read right now"; }
+        { ServicesWait.Cancel(); ServicesSummary.Text = "Services can't be read right now"; }
     }
 
     // ----- The Services card's Actions menu: like the one for the Windows choices, every action only switches the matching services ON and opens the one
@@ -161,13 +167,16 @@ public partial class MainWindow
         }
         if (!await AskConsent($"Stop {choice.Title} now?", text, "Stop now", "Keep it running")) return;
         servicesBusy = true; UpdateReviewButton();
-        ServicesStatus.Text = $"Stopping {choice.Title}…"; ServicesStatus.Visibility = Visibility.Visible;
+        ServicesStatus.Visibility = Visibility.Collapsed;
+        ServicesWait.Begin($"Stopping {choice.Title}", 4, "Asking Windows to stop it");
+        ServicesWait.MustFinish("Stopping a service must finish once Windows has started it.");
         string message;
         try { message = await Task.Run(() => serviceTuning.StopNow(choice.Name)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { message = ex.Message; }
+        await ServicesWait.FinishAsync();
         servicesBusy = false; UpdateReviewButton();
         ServicesStatus.Text = message;
-        if (!message.Contains("not stopped") && !message.Contains("still running")) choice.Stopped = true;
+        if (!message.Contains("not stopped", StringComparison.Ordinal) && !message.Contains("still running", StringComparison.Ordinal)) choice.Stopped = true;
         await RefreshServicesAsync();
     }
 
@@ -202,9 +211,13 @@ public partial class MainWindow
     {
         servicesBusy = true; UpdateReviewButton();
         ServicesUndoButton.IsEnabled = RefreshServicesButton.IsEnabled = false;
+        ServicesStatus.Visibility = Visibility.Collapsed;
+        ServicesWait.Begin(undo ? "Putting the services back" : "Changing the services", 10, undo ? "Original settings, then starting what ran" : "Saving the originals, then changing each one");
+        ServicesWait.MustFinish("Changing Windows services must finish once it has started, so every one is either changed or as it was.");
         string message;
         try { message = (await Task.Run(work)).Text(undo); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { message = ex.Message; }
+        await ServicesWait.FinishAsync();
         servicesBusy = false;
         ServicesUndoButton.IsEnabled = RefreshServicesButton.IsEnabled = true;
         ServicesStatus.Text = message + (undo ? "" : " Undo puts them back.");

@@ -68,8 +68,8 @@ internal static class SettingsPageChecks
             // About Hush > Version: the check runs in the row (owner: "check updates in place"), no popup.
             check(Find<TextBlock>("SettingsVersionText").Text.StartsWith("Version "), "About Hush shows the version");
             Click("SettingsCheckUpdateButton");
-            check(Find<Button>("SettingsCheckUpdateButton").Content?.ToString() == "Checking…" && Find<FrameworkElement>("AboutOverlay").Visibility != Visibility.Visible,
-                "Check for updates checks right in the row, without opening the About popup");
+            check(Find<WaitSteps>("SettingsUpdateWait").IsVisible && Find<WaitSteps>("SettingsUpdateWait").CancelShown && Find<FrameworkElement>("AboutOverlay").Visibility != Visibility.Visible,
+                "Check for updates checks right in the row, with the shared steps and a Cancel, without opening the About popup");
             UiLayoutChecks.PumpUntil(() => Find<Button>("SettingsCheckUpdateButton").IsEnabled);
             check(Find<TextBlock>("SettingsVersionText").Text.Contains("latest version") && Find<Button>("SettingsCheckUpdateButton").Content?.ToString() == "Check for updates",
                 "Up to date: the row says so and the button stays Check for updates");

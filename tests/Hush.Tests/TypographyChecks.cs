@@ -38,16 +38,17 @@ internal static class TypographyChecks
                 $"The '{title}' title uses the shared PageTitle style and overrides nothing");
         }
         var pageTitle = Regex.Match(app, "<Style x:Key=\"PageTitle\".*?</Style>", RegexOptions.Singleline).Value;
-        check(pageTitle.Contains("\"FontSize\" Value=\"29\"") && pageTitle.Contains("\"FontWeight\" Value=\"Medium\"") && pageTitle.Contains("\"FontStyle\" Value=\"Normal\""),
-            "PageTitle is 29, Medium (500) and upright");
+        check(pageTitle.Contains("\"FontSize\" Value=\"32\"") && pageTitle.Contains("\"FontWeight\" Value=\"Light\"") && pageTitle.Contains("\"FontStyle\" Value=\"Normal\""),
+            "PageTitle is 32, Light and upright (Evening/Morning scale)");
         check(new[] { "Are you sure?" }.All(text => TitleLine(text).Contains("PopupTitle"))
             && window.Contains("x:Name=\"WindowsConfirmTitle\" Text=\"Apply Windows changes?\" Style=\"{StaticResource PopupTitle}\"")
             && window.Contains("x:Name=\"ConsentTitle\" Style=\"{StaticResource PopupTitle}\"") && setup.Contains("x:Name=\"Heading\" Grid.Row=\"1\" Style=\"{StaticResource PopupTitle}\""),
             "Every popup title (confirm, Windows changes, consent, Setup) uses the shared PopupTitle style");
-        check(new[] { "Privacy &amp; telemetry", "More impact" }.All(text => TitleLine(text).Contains("CardTitle")), "The Tweaks cards' titles use the shared CardTitle style");
-        // Phase D: Settings is one open page; every section is an uppercase label in the shared SectionLabel style (never hand-styled).
-        check(new[] { "APPEARANCE", "ADMINISTRATOR", "SMART BOOST", "BROWSER DATA", "OPEN APPS", "ABOUT HUSH" }.All(text => TitleLine(text).Contains("SectionLabel") && !TitleLine(text).Contains("FontSize=")),
-            "Every Settings section label uses the shared SectionLabel style");
+        check(new[] { "Privacy &amp; Telemetry", "More Impact" }.All(text => TitleLine(text).Contains("CardTitle")), "The Tweaks cards' titles use the shared CardTitle style");
+        // Evening/Morning (November 25, 2026): Settings section labels use Title Case (no all-caps) in the shared SectionLabel style.
+        check(new[] { "Appearance", "Administrator", "Smart Boost", "Browser Data", "Open Apps", "About Hush" }
+            .All(text => window.Split('\n').Any(line => line.Contains($"Text=\"{text}\"") && line.Contains("SectionLabel") && !line.Contains("FontSize="))),
+            "Every Settings section label uses Title Case in the shared SectionLabel style");
         check(TitleLine("This PC").Contains("FrostCardTitle"), "Home's This PC card title uses the rebuilt pages' shared FrostCardTitle style (Phase D)");
     }
 }

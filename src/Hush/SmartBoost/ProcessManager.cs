@@ -92,7 +92,7 @@ internal sealed class WindowsProcessManager(TimeSpan? grace = null) : IProcessMa
     // Windows' own helpers that may still be offered, but only as "left behind" and only while that is still true when they are ended:
     // a console host whose program has exited, and the Store-app frame host while no Store app window is open (Windows starts both again when needed).
     // Security software is never listed, whoever made it (the same words the Scheduled tasks card refuses).
-    private static readonly System.Text.RegularExpressions.Regex SecurityPath = new(@"antivirus|defender|firewall|security|malware|endpoint", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    internal static readonly System.Text.RegularExpressions.Regex SecurityPath = new(@"antivirus|defender|firewall|security|malware|endpoint", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     internal static readonly HashSet<string> LeftBehindSystemHelpers = new(StringComparer.OrdinalIgnoreCase) { "conhost", "ApplicationFrameHost" };
 
@@ -283,8 +283,7 @@ internal sealed class WindowsProcessManager(TimeSpan? grace = null) : IProcessMa
             if ((GetWindowLong(handle, -20) & 0x80) != 0) return true; // tool windows (tray helpers, tooltips) are not apps
             if (GetWindow(handle, 4) != IntPtr.Zero) return true;      // owned windows (dialogs) belong to their owner's app
             if (DwmGetWindowAttribute(handle, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return true; // hidden Store-app windows
-            GetWindowThreadProcessId(handle, out int pid);
-            if (pid == 0) return true;
+            if (GetWindowThreadProcessId(handle, out int pid) == 0 || pid == 0) return true;   // 0: Windows could not tell (the window just closed)
             // Store apps (Media Player, Photos, Calculator...) show their window inside one owned by ApplicationFrameHost: the app's own process
             // is the one that owns a child window of that frame, so that is the process listed.
             if (string.Equals(Path.GetFileNameWithoutExtension(PathOf(pid) ?? ""), "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
@@ -292,8 +291,7 @@ internal sealed class WindowsProcessManager(TimeSpan? grace = null) : IProcessMa
                 int host = pid;
                 EnumChildWindows(handle, (child, _) =>
                 {
-                    GetWindowThreadProcessId(child, out int childPid);
-                    if (childPid != 0 && childPid != host) ids.Add(childPid);
+                    if (GetWindowThreadProcessId(child, out int childPid) != 0 && childPid != 0 && childPid != host) ids.Add(childPid);
                     return true;
                 }, IntPtr.Zero);
                 return true;
@@ -311,7 +309,7 @@ internal sealed class WindowsProcessManager(TimeSpan? grace = null) : IProcessMa
         EnumWindows((handle, _) =>
         {
             if (IsWindowVisible(handle) && GetWindowTextLength(handle) > 0 && !(DwmGetWindowAttribute(handle, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0))
-            { GetWindowThreadProcessId(handle, out int pid); if (pid != 0) ids.Add(pid); }
+            { if (GetWindowThreadProcessId(handle, out int pid) != 0 && pid != 0) ids.Add(pid); }
             return true;
         }, IntPtr.Zero);
         return ids;
@@ -339,7 +337,7 @@ internal sealed class WindowsProcessManager(TimeSpan? grace = null) : IProcessMa
         if (handle == IntPtr.Zero) return null;
         try
         {
-            NtQueryInformationProcess(handle, 60, IntPtr.Zero, 0, out int length);
+            _ = NtQueryInformationProcess(handle, 60, IntPtr.Zero, 0, out int length);   // a size query: it fails on purpose and only fills in length
             if (length <= 0 || length > 1 << 20) return null;
             IntPtr buffer = Marshal.AllocHGlobal(length);
             try

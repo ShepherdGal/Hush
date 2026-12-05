@@ -170,12 +170,13 @@ public static class SmoothScroll
             if (!Active) { CompositionTarget.Rendering -= OnFrame; return; }
             var now = ((RenderingEventArgs)e).RenderingTime;
             if (now == lastFrame) return; // WPF can raise the event twice for one frame
-            double elapsed = lastFrame == TimeSpan.MinValue ? 16.7 : Math.Min(50, (now - lastFrame).TotalMilliseconds);
+            double frameMs = 1000.0 / Math.Max(RefreshRate.Fallback, RefreshRate.Applied);
+            double elapsed = lastFrame == TimeSpan.MinValue ? frameMs : Math.Min(50, (now - lastFrame).TotalMilliseconds);
             lastFrame = now;
             if (Timed)
             {
                 // The first drawn frame is the start (so a slow first frame never skips the beginning); the end follows the page if its size changed.
-                if (jumpStart == TimeSpan.MinValue) jumpStart = now - TimeSpan.FromMilliseconds(16.7);
+                if (jumpStart == TimeSpan.MinValue) jumpStart = now - TimeSpan.FromMilliseconds(frameMs);
                 double t = Math.Min(1, (now - jumpStart).TotalMilliseconds / jumpMilliseconds);
                 double end = Math.Clamp(Target, 0, viewer.ScrollableHeight);
                 position = jumpFrom + (end - jumpFrom) * JumpEase(t);

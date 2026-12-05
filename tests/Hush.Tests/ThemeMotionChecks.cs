@@ -42,10 +42,9 @@ internal static class ThemeMotionChecks
                     string[] roles = ["PanelBrush", "HeadingBrush", "MutedBrush", "AccentHoverBrush", "TealTextBrush"];
                     var roleStarts = roles.ToDictionary(key => key, Resource);
                     var roleFrames = roles.ToDictionary(key => key, _ => new List<Color>());
-                    // Phase D: the window is the Frost gradient plus a glow, so the backdrop pixel is a blend; the solid WindowBrush and the gradient's stops are what
-                    // settle exactly on the palette, and the backdrop must end on one steady color.
-                    Color windowTarget = (Color)ColorConverter.ConvertFromString(light ? "#F5F8FD" : "#071120");
-                    string[] gradientTargets = light ? ["#F5F8FD", "#E9EDF8"] : ["#04090F", "#0D1F36"];
+                    // Evening (Night) & Morning (Light): flat base + top-centre radial glow.
+                    Color windowTarget = (Color)ColorConverter.ConvertFromString(light ? "#EEF3FA" : "#0E1828");
+                    string[] gradientTargets = light ? ["#EEF3FA", "#EEF3FA"] : ["#0E1828", "#0E1828"];
                     Require(window.IsLightTheme != light, "Theme fixture alternates actual directions");
                     Click("ThemeButton");
                     Color immediate = Backdrop();
@@ -68,7 +67,7 @@ internal static class ThemeMotionChecks
                         $"Both theme directions render several intermediate background colors on every page [{page} light={light} start={start} target={target} n={samples.Count} distinct={string.Join(",", samples.Distinct())}]");
                     for (int index = 1; index < samples.Count; index++)
                         Require(light ? samples[index].R >= samples[index - 1].R : samples[index].R <= samples[index - 1].R,
-                            "Theme colors move monotonically toward the selected destination");
+                            $"Theme colors move monotonically toward the selected destination [{page} light={light} idx={index} {samples[index - 1]}->{samples[index]}]");
                     var gradient = (GradientBrush)Application.Current.Resources["WindowGradientBrush"];
                     Wait(60);
                     Require(target != start && Backdrop() == target && Resource("WindowBrush") == windowTarget
@@ -77,12 +76,12 @@ internal static class ThemeMotionChecks
                     foreach (string role in roles)
                         Require(roleFrames[role].Distinct().Count() >= 4 && roleFrames[role].Any(color => color != roleStarts[role] && color != Resource(role)),
                             "Surfaces, headings, support text and accents share gradual palette motion");
-                    Color accent = (Color)ColorConverter.ConvertFromString(light ? "#4C7BC8" : "#3FC3EE");
+                    Color accent = (Color)ColorConverter.ConvertFromString(light ? "#2F6BC2" : "#8DB8F2");
                     Require((Color)Application.Current.Resources["PrimaryAccentColor"] == accent
                         && Resource("TealTextBrush") == accent && Resource("SafetyGreenBrush") == accent
                         && ((SolidColorBrush)Application.Current.Resources["TealBrush"]).Color == accent,
-                        $"Primary accent text, Safe accents and the gauge share one accent per theme: soft blue in Light, the icon blue (default) in Dark (light={light})");
-                    var reviewAction = (Button)window.FindName("ApplyWindowsSettingsButton");
+                        $"Primary accent text, Safe accents and the gauge share one accent per theme: Morning blue in Light, Hush blue (default) in Dark (light={light})");
+                    var reviewAction = (Button)window.FindName("QuickBoostButton");
                     if (page == "Settings")
                     {
                         var fill = (SolidColorBrush)((Border)reviewAction.Template.FindName("Surface", reviewAction)).Background;
@@ -99,10 +98,10 @@ internal static class ThemeMotionChecks
             Click("ThemeButton"); Wait(90);
             Color displayed = Backdrop(); Click("ThemeButton");
             Require(Backdrop() == displayed, "Rapid theme reversal retargets displayed pixels continuously");
-            Wait(430); Require(Resource("WindowBrush") == (Color)ColorConverter.ConvertFromString("#071120") && Backdrop() == Backdrop(), "Rapid reversal settles in the latest theme");
+            Wait(430); Require(Resource("WindowBrush") == (Color)ColorConverter.ConvertFromString("#0E1828") && Backdrop() == Backdrop(), "Rapid reversal settles in the latest theme");
             Click("ThemeButton"); Wait(65); Click("AboutButton"); Wait(430);
             Require(((FrameworkElement)window.FindName("AboutOverlay")).Visibility == Visibility.Visible
-                && !((UIElement)window.FindName("AppSurface")).IsEnabled && Resource("PanelBrush") == (Color)ColorConverter.ConvertFromString("#FFFFFF"),
+                && !((UIElement)window.FindName("AppSurface")).IsEnabled && Resource("PopupBrush") == (Color)ColorConverter.ConvertFromString("#FFFFFF"),
                 "A popup opened during theme motion stays sharp/modal and adopts the final live palette");
             Capture(root, "theme-about-light");
             Click("CloseAboutButton"); Wait(200);

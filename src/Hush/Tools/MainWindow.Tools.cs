@@ -33,7 +33,16 @@ internal sealed class ProgramRow(InstalledProgram program) : ToolRow
 
     // The Phase D row: who made it and when (or that its uninstaller is gone), its size and its share of the largest program as a bar.
     public string Meta => Program.UninstallerMissing ? "Uninstaller missing" + (Program.InstallLocation != null ? " · folder left behind" : "")
-        : string.Join(" · ", new[] { Program.Publisher, Program.Installed is { } date ? "installed " + date.ToString("d MMM yyyy") : "" }.Where(part => part.Length > 0));
+        : string.Join(" · ", new[] { Program.Publisher, Program.Installed is { } date ? "installed " + date.ToString("d MMM yyyy", System.Globalization.CultureInfo.CurrentCulture) : "", UsedText }.Where(part => part.Length > 0));
+    // Owner, November 28, 2026: when Windows last saw the program started (Tools/CareInsights.cs ProgramUsage). Empty until it has been read.
+    private DateTime? lastUsed; private bool usageRead;
+    internal DateTime? LastUsed => lastUsed;
+    internal bool UsageRead => usageRead;
+    internal void SetLastUsed(DateTime? when) { lastUsed = when; usageRead = true; Changed(nameof(Meta)); }
+    internal bool UnusedFor(TimeSpan span) => usageRead && lastUsed is { } when && DateTime.UtcNow - when > span;
+    private string UsedText => !usageRead ? "" : lastUsed is not { } when ? "no record of use" : "last used " + Ago(DateTime.UtcNow - when);
+    private static string Ago(TimeSpan span) => span.TotalDays < 1 ? "today" : span.TotalDays < 2 ? "yesterday" : span.TotalDays < 60 ? $"{(int)span.TotalDays} days ago"
+        : span.TotalDays < 730 ? $"{(int)(span.TotalDays / 30.4)} months ago" : $"{(int)(span.TotalDays / 365)} years ago";
     public string SizeLabel => Program.Bytes > 0 ? InstalledProgram.FormatBytes(Program.Bytes) : "—";
     private double share;
     internal double Share { get => share; set { share = Math.Clamp(value, 0, 1); Changed(nameof(ShareStar)); Changed(nameof(RestStar)); } }
@@ -71,7 +80,7 @@ internal sealed class BackupRow(LeftoverBackup backup)
 {
     internal LeftoverBackup Backup { get; } = backup;
     public string Name => Backup.Program;
-    public string Detail => Backup.When.ToString("d MMM yyyy, HH:mm") + $" · {Backup.Items} item{(Backup.Items == 1 ? "" : "s")}" + (Backup.Bytes > 0 ? " · " + InstalledProgram.FormatBytes(Backup.Bytes) : "") + (Backup.Restored ? " · restored" : "");
+    public string Detail => Backup.When.ToString("d MMM yyyy, HH:mm", System.Globalization.CultureInfo.CurrentCulture) + $" · {Backup.Items} item{(Backup.Items == 1 ? "" : "s")}" + (Backup.Bytes > 0 ? " · " + InstalledProgram.FormatBytes(Backup.Bytes) : "") + (Backup.Restored ? " · restored" : "");
     public string RestoreName => "Restore what was removed from " + Name;
     public string DeleteName => "Delete the backup of " + Name;
 }
@@ -98,7 +107,7 @@ internal sealed class LeftoverRow : INotifyPropertyChanged
     internal LeftoverGroupRow Group { get; }
     public bool CanCheck { get; }
     // A long path keeps its end (the part that names the program); the full path is in the tooltip.
-    public string Title => Short(Item.Kind == LeftoverKind.RunValue ? Item.Path.Replace("|", " → ") : Item.Path);
+    public string Title => Short(Item.Kind == LeftoverKind.RunValue ? Item.Path.Replace("|", " → ", StringComparison.Ordinal) : Item.Path);
     public string FullPath => Item.Path;
     private static string Short(string path)
     {
@@ -234,6 +243,7 @@ public partial class MainWindow
             ShowProgramsSort();
             ApplyProgramsView();
             LoadProgramIcons(programRows);
+            LoadProgramUsage(programRows);
             RefreshToolTiles();
             int missing = programRows.Count(row => row.Program.UninstallerMissing);
             ProgramsSummary.Text = programRows.Count == 0 ? "No installed programs were found" : $"{programRows.Count} program{(programRows.Count == 1 ? "" : "s")} installed" + (missing > 0 ? $" · {missing} with a missing uninstaller" : "");
@@ -326,6 +336,7 @@ public partial class MainWindow
     private void SetUninstallPhase(UninstallPhase phase, string? action, string? cancel, bool danger = false)
     {
         uninstallPhase = phase;
+        if (phase is not (UninstallPhase.Running or UninstallPhase.Searching or UninstallPhase.Removing) && UninstallWait.Visibility == Visibility.Visible) UninstallWait.Cancel();
         int step = phase switch { UninstallPhase.Prepare => 0, UninstallPhase.Running or UninstallPhase.WaitingForPerson => 1, UninstallPhase.Searching => 2, _ => 3 };
         for (int i = 0; i < uninstallSteps.Count; i++) { uninstallSteps[i].Lit = i <= step; uninstallSteps[i].Current = i == step; }
         UninstallActionButton.Visibility = action == null ? Visibility.Collapsed : Visibility.Visible;
@@ -377,6 +388,7 @@ public partial class MainWindow
 
     private async Task RunUninstallAsync()
     {
+        using var change = TrackChange("an uninstall");
         UninstallDepthPanel.Visibility = Visibility.Collapsed;
         uninstallCancellation = new CancellationTokenSource();
         var token = uninstallCancellation.Token;
@@ -389,7 +401,8 @@ public partial class MainWindow
             if (!forced)
             {
                 SetUninstallPhase(UninstallPhase.Running, null, "Cancel");
-                UninstallText.Text = $"Waiting for {program.Name}'s own uninstaller to finish… Its window may be behind Hush.";
+                UninstallText.Text = $"{program.Name}'s own uninstaller is running. Its window may be behind Hush. Cancel stops Hush waiting; it does not stop that uninstaller.";
+                UninstallWait.Begin($"Uninstalling {program.Name}", 60, "Its own uninstaller");
                 var run = await Programs.RunUninstallerAsync(program, token);
                 if (token.IsCancellationRequested || !uninstallOpen) return;
                 if (!run.Started) { notes.Add($"{program.Name}: {run.Problem}"); continue; }
@@ -408,7 +421,8 @@ public partial class MainWindow
                 }
             }
             SetUninstallPhase(UninstallPhase.Searching, null, "Cancel");
-            UninstallText.Text = $"Looking for what {program.Name} left behind…";
+            UninstallText.Text = $"Looking for what {program.Name} left behind. Nothing is removed until you choose.";
+            UninstallWait.Begin("Looking for leftovers", 8, "Files, folders, settings and start-up entries");
             var depth = leftoverDepth;
             var places = LeftoverPlacesFactory();
             try
@@ -450,13 +464,16 @@ public partial class MainWindow
     {
         var chosen = leftoverGroups.SelectMany(group => group.Rows).Where(row => row.Checked).Select(row => row.Item).ToList();
         if (chosen.Count == 0) return;
+        using var change = TrackChange("removing what a program left behind");
         SetUninstallPhase(UninstallPhase.Removing, null, null);
         LeftoverScroll.IsEnabled = false;
-        UninstallText.Text = "Backing up, then removing what you chose…";
+        UninstallText.Text = $"Removing {chosen.Count} item{(chosen.Count == 1 ? "" : "s")}. A backup is made first.";
+        UninstallWait.Begin("Removing what you chose", Math.Clamp(chosen.Count * 0.3, 3, 60), "Backing up", "Removing");
+        UninstallWait.MustFinish("Removing must finish once it has started, so the backup always matches what was removed.");
         string name = uninstallProgramNames;
         LeftoverReport report;
-        try { var remover = Remover(); report = await Task.Run(() => remover.Remove(name, chosen)); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { report = new(0, 0, chosen.Count, 0, null, [ex.Message]); }
+        try { var remover = Remover(); report = await Task.Run(() => remover.Remove(name, chosen)); await UninstallWait.FinishAsync(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { UninstallWait.Cancel(); report = new(0, 0, chosen.Count, 0, null, [ex.Message]); }
         LeftoverScroll.IsEnabled = true;
         LeftoverScroll.Visibility = Visibility.Collapsed;
         UninstallText.Text = report.Text + (report.Problems.Count > 0 ? "\n\n" + string.Join("\n", report.Problems.Take(4)) + (report.Problems.Count > 4 ? $"\n…and {report.Problems.Count - 4} more (see Logs\\uninstall.jsonl)." : "") : "");
@@ -500,8 +517,12 @@ public partial class MainWindow
         if ((sender as FrameworkElement)?.Tag is not BackupRow row) return;
         if (!await AskConsent($"Restore what was removed from {row.Name}?", "Hush puts the backed-up files, registry settings and start-up entries back where they were. Files that exist again are left as they are. The program itself is not reinstalled.", "Restore", "Cancel")) return;
         LeftoverReport report;
+        ProgramsStatus.Visibility = Visibility.Collapsed;
+        ProgramsWait.Begin($"Restoring what was removed from {row.Name}", 8, "Files, registry settings and start-up entries");
+        ProgramsWait.MustFinish("Putting things back must finish once it has started, so nothing is left half-restored.");
         try { var remover = Remover(); report = await Task.Run(() => remover.Restore(row.Backup.Folder)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException) { report = new(0, 0, 1, 0, null, [ex.Message]); }
+        if (report.Failed == 0) await ProgramsWait.FinishAsync(); else ProgramsWait.Cancel();
         ProgramsStatus.Text = report.Failed == 0 ? $"Restored {report.Removed} item{(report.Removed == 1 ? "" : "s")} for {row.Name}." : $"Restored {report.Removed}; {report.Failed} could not be restored: {string.Join("; ", report.Problems.Take(2))}";
         ProgramsStatus.Visibility = Visibility.Visible;
         RefreshBackups();
@@ -520,19 +541,42 @@ public partial class MainWindow
     private IStoreAppSystem? storeApps;
     private IStoreAppSystem StoreApps => storeApps ??= StoreAppSystemFactory();
     private bool storeBusy;
+    private CancellationTokenSource? storeCancellation;
     internal IReadOnlyList<StoreAppRow> StoreAppRows { get; private set; } = [];
 
     private void StoreApps_Expanded(object sender, RoutedEventArgs e) { if (ReferenceEquals(e.OriginalSource, sender) && StoreAppRows.Count == 0) _ = RefreshStoreAppsAsync(); }
     private void RefreshStoreApps_Click(object sender, RoutedEventArgs e) => _ = RefreshStoreAppsAsync();
+    private void StoreAppsCancel_Click(object sender, RoutedEventArgs e) => storeCancellation?.Cancel();
+
+    private void StoreAppsSearch_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (StoreAppsList.ItemsSource is not ListCollectionView view) return;
+        string text = StoreAppsSearch.Text.Trim();
+        view.Filter = text.Length == 0 ? null : row => row is StoreAppRow app && (app.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || app.Detail.Contains(text, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void ShredderMode_Click(object sender, RoutedEventArgs e)
+    {
+        bool wipe = ReferenceEquals(sender, ShredModeWipeButton);
+        ShredModeFilesButton.Tag = wipe ? "Off" : "On";
+        ShredModeWipeButton.Tag = wipe ? "On" : "Off";
+        ShredFilesPanel.Visibility = wipe ? Visibility.Collapsed : Visibility.Visible;
+        WipeSpacePanel.Visibility = wipe ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     internal async Task RefreshStoreAppsAsync()
     {
         if (storeBusy) return;
         storeBusy = true;
+        storeCancellation?.Dispose();
+        storeCancellation = new CancellationTokenSource();
+        var token = storeCancellation.Token;
+        StoreAppsCancelButton.Visibility = Visibility.Visible;
         try
         {
             StoreWait.Begin("Reading your Store apps", 4, "Apps installed from the Store");
-            var apps = await Task.Run(() => StoreApps.List());
+            var apps = await Task.Run(() => StoreApps.List(), token);
+            if (token.IsCancellationRequested) { StoreWait.Cancel(); StoreAppsSummary.Text = "Reading cancelled"; return; }
             _ = StoreWait.FinishAsync();
             var rows = apps.Select(app => new StoreAppRow(app)).ToList();
             var names = ListGrouping.Names(rows, row => row.App.Publisher.Length > 0 ? row.App.Publisher : "Other publishers", row => LetterRange(row.Name));
@@ -540,26 +584,34 @@ public partial class MainWindow
             StoreAppRows = rows;
             var view = new ListCollectionView(rows);
             if (rows.Any(row => row.Topic.Length > 0)) view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ToolRow.Topic)));
+            string filter = StoreAppsSearch.Text.Trim();
+            if (filter.Length > 0) view.Filter = row => row is StoreAppRow app && (app.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) || app.Detail.Contains(filter, StringComparison.OrdinalIgnoreCase));
             StoreAppsList.ItemsSource = view;
             StoreAppsSummary.Text = rows.Count == 0 ? "No Store apps you can remove were found" : $"{rows.Count} Store app{(rows.Count == 1 ? "" : "s")}";
         }
+        catch (OperationCanceledException) { StoreWait.Cancel(); StoreAppsSummary.Text = "Reading cancelled"; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or InvalidOperationException)
         { StoreWait.Cancel(); StoreAppsSummary.Text = "The Store apps can't be read right now"; }
-        finally { storeBusy = false; }
+        finally
+        {
+            storeBusy = false;
+            StoreAppsCancelButton.Visibility = Visibility.Collapsed;
+            storeCancellation?.Dispose(); storeCancellation = null;
+        }
     }
 
     private async void UninstallStoreApp_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not StoreAppRow row || storeBusy) return;
         if (!await AskConsent($"Uninstall {row.Name}?", $"{row.Name} is removed for your account, with its data. You can install it again from the Microsoft Store.", "Uninstall", "Cancel")) return;
-        await StoreAction(row, "Uninstalled", () => StoreApps.UninstallAsync(row.App), refresh: true);
+        await StoreAction(row, "Uninstalled", () => StoreApps.UninstallAsync(row.App), refresh: true, working: ($"Uninstalling {row.Name}", "Windows removes the app and its data"));
     }
 
     private async void ResetStoreApp_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not StoreAppRow row || storeBusy) return;
         if (!await AskConsent($"Reset {row.Name}?", $"{row.Name} goes back to how it was when you installed it. Its settings, sign-ins and data are cleared; the app stays installed.", "Reset", "Cancel")) return;
-        await StoreAction(row, "Reset", () => StoreApps.ResetAsync(row.App), refresh: false);
+        await StoreAction(row, "Reset", () => StoreApps.ResetAsync(row.App), refresh: false, working: ($"Resetting {row.Name}", "Windows clears the app's settings and data"));
     }
 
     private async void EndStoreApp_Click(object sender, RoutedEventArgs e)
@@ -569,11 +621,19 @@ public partial class MainWindow
         await StoreAction(row, "Ended", () => Task.Run(() => StoreApps.End(row.App)), refresh: false);
     }
 
-    private async Task StoreAction(StoreAppRow row, string done, Func<Task<string?>> action, bool refresh)
+    // Uninstall and Reset are one Windows operation each: they show the shared steps and must finish (Phase 4A). End is immediate and shows none.
+    private async Task StoreAction(StoreAppRow row, string done, Func<Task<string?>> action, bool refresh, (string Title, string Step)? working = null)
     {
         storeBusy = true;
+        if (working is var (title, step))
+        {
+            StoreAppsStatus.Visibility = Visibility.Collapsed;
+            StoreWait.Begin(title, 10, step);
+            StoreWait.MustFinish("Windows does this in one step, so it must finish once it has started.");
+        }
         string? problem;
         try { problem = await action(); } finally { storeBusy = false; }
+        if (working != null) { if (problem == null) await StoreWait.FinishAsync(); else StoreWait.Cancel(); }
         StoreAppsStatus.Text = problem == null ? $"{done} {row.Name}." : $"{row.Name}: {problem}";
         StoreAppsStatus.Visibility = Visibility.Visible;
         if (refresh && problem == null) await RefreshStoreAppsAsync();
@@ -634,7 +694,7 @@ public partial class MainWindow
             // One icon tab per browser (owner, November 20, 2026: the Software Updates layout), in the order the browsers were found.
             extensionTabs = rows.Select(row => row.Extension.Browser).Distinct()
                 .Select(browser => new TweaksTab(browser, browser) { IconGeometry = UpdateIcons.Of(ProgramKinds.Browsers), CountIsWaiting = false,
-                    Count = rows.Count(row => row.Extension.Browser == browser).ToString() }).ToList();
+                    Count = rows.Count(row => row.Extension.Browser == browser).ToString(System.Globalization.CultureInfo.CurrentCulture) }).ToList();
             ExtensionBrowserTabs.ItemsSource = extensionTabs;
             ExtensionTabsBar.Visibility = extensionTabs.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             if (!extensionTabs.Any(tab => tab.Key == openExtensionTab)) openExtensionTab = extensionTabs.FirstOrDefault()?.Key ?? "";
@@ -732,25 +792,28 @@ public partial class MainWindow
     private IProgress<double> ShredProgress()
     {
         double last = -1;
-        return new Progress<double>(value => { if (value - last < 0.01 && value < 1) return; last = value; ShredStatus.Text = $"{shredWorkName}… {value:P0}"; });
+        return new Progress<double>(value => { if (value - last < 0.01 && value < 1) return; last = value; ShredWait.Now(0, $"{value:P0} done"); });
     }
 
     private string shredWorkName = "";
     private async Task RunShredWork(string name, Func<CancellationToken, string> work)
     {
+        using var change = TrackChange(name.ToLowerInvariant());
         shredWorkName = name;
         shredCancellation = new CancellationTokenSource();
         var token = shredCancellation.Token;
         ShredButton.IsEnabled = false;
-        ShredCancelButton.Visibility = Visibility.Visible;
-        ShredStatus.Text = name + "…"; ShredStatus.Visibility = Visibility.Visible;
+        ShredStatus.Visibility = Visibility.Collapsed;
+        // Safe to stop between files and between written blocks (Phase 4A): what was done stays done, the rest is left as it was.
+        ShredWait.Begin(name, 20, name == "Shredding" ? "Overwriting and deleting each file" : "Filling the free space, then removing the fill");
+        ShredWait.AllowCancel(() => shredCancellation?.Cancel());
         string result;
-        try { result = await Task.Run(() => work(token)); }
-        catch (OperationCanceledException) { result = "Stopped. What was already done stays done."; }
+        try { result = await Task.Run(() => work(token)); if (token.IsCancellationRequested) result = "Stopped. " + result + " The rest was left as it was."; }
+        catch (OperationCanceledException) { result = "Stopped. What was already done stays done; the rest was left as it was."; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { result = ex.Message; }
+        if (token.IsCancellationRequested) ShredWait.Cancel(); else await ShredWait.FinishAsync();
         shredCancellation = null;
-        ShredCancelButton.Visibility = Visibility.Collapsed;
-        ShredStatus.Text = result;
+        ShredStatus.Text = result; ShredStatus.Visibility = Visibility.Visible;
         ShredButton.IsEnabled = shredItems.Count > 0;
     }
 

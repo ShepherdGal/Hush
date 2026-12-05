@@ -44,6 +44,11 @@ internal sealed class RegistryTraces(RegistryKey root, string prefix = "", Regis
         new("cid-size", "ExplorerHistory", "Programs that used the Open dialog", Explorer + @"ComDlg32\CIDSizeMRU", TraceOp.ClearValues),
         new("regedit-last", "ExplorerHistory", "Registry Editor's last key", Applets + "Regedit", TraceOp.ClearValues, ["LastKey"]),
         new("mmc", "ExplorerHistory", "Management Console recent consoles", @"Software\Microsoft\Microsoft Management Console\Recent File List", TraceOp.ClearValues),
+        // Owner, November 28, 2026: more history lists from the comparison research.
+        new("rdp-recent", "ExplorerHistory", "Remote Desktop recent computers", @"Software\Microsoft\Terminal Server Client\Default", TraceOp.ClearValues),
+        new("rdp-servers", "ExplorerHistory", "Remote Desktop remembered user names", @"Software\Microsoft\Terminal Server Client\Servers", TraceOp.ClearTree),
+        new("map-drive", "ExplorerHistory", "Map Network Drive history", Explorer + "Map Network Drive MRU", TraceOp.ClearValues),
+        new("typed-urls", "ExplorerHistory", "Web addresses typed in File Explorer", @"Software\Microsoft\Internet Explorer\TypedURLs", TraceOp.ClearValues),
         new("paint", "AppRecentLists", "Paint", Applets + @"Paint\Recent File List", TraceOp.ClearValues),
         new("wordpad", "AppRecentLists", "WordPad", Applets + @"Wordpad\Recent File List", TraceOp.ClearValues),
         new("wmp-files", "AppRecentLists", "Windows Media Player", @"Software\Microsoft\MediaPlayer\Player\RecentFileList", TraceOp.ClearValues),
@@ -249,7 +254,7 @@ internal sealed class RegistryTraces(RegistryKey root, string prefix = "", Regis
     private static string? SoundFile(string value)
     {
         string trimmed = value.Trim().Trim('"');
-        return trimmed.Length == 0 || trimmed.Contains('%') || !Path.IsPathFullyQualified(trimmed) ? null : trimmed;
+        return trimmed.Length == 0 || trimmed.Contains('%', StringComparison.Ordinal) || !Path.IsPathFullyQualified(trimmed) ? null : trimmed;
     }
 
     private static string? ComServer(RegistryKey classKey)
@@ -306,7 +311,7 @@ internal sealed class RegistryTraces(RegistryKey root, string prefix = "", Regis
         try
         {
             string path = value.Trim().Trim('"');
-            if (path.Contains('%') || !Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal)) return false;
+            if (path.Contains('%', StringComparison.Ordinal) || !Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal)) return false;
             path = Path.GetFullPath(path);
             string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\') + "\\";
             if (path.StartsWith(windows, StringComparison.OrdinalIgnoreCase)) return false;
@@ -332,7 +337,7 @@ internal sealed class RegistryTraces(RegistryKey root, string prefix = "", Regis
     {
         var rule = All.FirstOrDefault(candidate => RootPrefix + candidate.Id == item.Root) ?? throw new IOException("Not an approved registry entry.");
         string keyPath = item.RegistryKeyPath ?? throw new IOException("Not an approved registry entry.");
-        if (item.RegistrySnapshot == null || keyPath.IndexOfAny(['\r', '\n', '[', ']']) >= 0 || keyPath.Contains(@"\\") || keyPath.Contains(".."))
+        if (item.RegistrySnapshot == null || keyPath.IndexOfAny(['\r', '\n', '[', ']']) >= 0 || keyPath.Contains(@"\\", StringComparison.Ordinal) || keyPath.Contains("..", StringComparison.Ordinal))
             throw new IOException("Not an approved registry entry.");
         // The place must be exactly the rule's list, or (for an issue) a key or value the rule's own search can produce.
         bool shapeOk = rule.Op switch
@@ -345,7 +350,7 @@ internal sealed class RegistryTraces(RegistryKey root, string prefix = "", Regis
             TraceOp.DeleteKey when rule.Id == "file-types" => item.RegistryValue == null && keyPath.StartsWith(rule.KeyPath + @"\", StringComparison.Ordinal) && IsExtension(keyPath[(rule.KeyPath.Length + 1)..]),
             TraceOp.DeleteKey when rule.Id.StartsWith("uninstall", StringComparison.Ordinal) => item.RegistryValue == null && OneLevelBelow(keyPath, rule.KeyPath),
             TraceOp.DeleteKey when rule.Id.StartsWith("context-menu", StringComparison.Ordinal) => item.RegistryValue == null && keyPath.StartsWith(rule.KeyPath + @"\", StringComparison.Ordinal)
-                && MenuBases.Any(menuBase => keyPath.StartsWith(rule.KeyPath + @"\" + menuBase + @"\shell\", StringComparison.Ordinal) && keyPath[(rule.KeyPath.Length + menuBase.Length + 8)..] is { Length: > 0 } verb && !verb.Contains('\\')),
+                && MenuBases.Any(menuBase => keyPath.StartsWith(rule.KeyPath + @"\" + menuBase + @"\shell\", StringComparison.Ordinal) && keyPath[(rule.KeyPath.Length + menuBase.Length + 8)..] is { Length: > 0 } verb && !verb.Contains('\\', StringComparison.Ordinal)),
             TraceOp.DeleteKey when rule.Id == "empty-keys" => item.RegistryValue == null && OneLevelBelow(keyPath, rule.KeyPath) && EmptyCandidate(keyPath[(rule.KeyPath.Length + 1)..]),
             TraceOp.DeleteValue when rule.Id is "shared-dlls" or "installer-folders" => keyPath == rule.KeyPath && item.RegistryValue is { Length: > 3 } path && CertainlyMissing(path.TrimEnd('\\'), folderToo: false),
             TraceOp.DeleteValue when rule.Id.StartsWith("run-missing", StringComparison.Ordinal) => keyPath == rule.KeyPath && item.RegistryValue is { Length: > 0 } value && !value.Equals(RunKeyStartup.ValueName, StringComparison.OrdinalIgnoreCase),
@@ -418,7 +423,7 @@ internal sealed class RegistryTraces(RegistryKey root, string prefix = "", Regis
         }
     }
 
-    private static bool OneLevelBelow(string keyPath, string parent) => keyPath.StartsWith(parent + @"\", StringComparison.Ordinal) && keyPath[(parent.Length + 1)..] is { Length: > 0 } rest && !rest.Contains('\\');
+    private static bool OneLevelBelow(string keyPath, string parent) => keyPath.StartsWith(parent + @"\", StringComparison.Ordinal) && keyPath[(parent.Length + 1)..] is { Length: > 0 } rest && !rest.Contains('\\', StringComparison.Ordinal);
 
     private static T Using<T>(RegistryKey key, Func<RegistryKey, T> use) { using (key) return use(key); }
 
@@ -469,7 +474,7 @@ internal sealed class RegistryTraces(RegistryKey root, string prefix = "", Regis
             RegistryValueKind.String => "\"" + Escape((string)value!) + "\"",
             RegistryValueKind.ExpandString => "hex(2):" + Hex(Encoding.Unicode.GetBytes((string)value! + "\0")),
             RegistryValueKind.MultiString => "hex(7):" + Hex(Encoding.Unicode.GetBytes(string.Join('\0', (string[])value!) + "\0\0")),
-            RegistryValueKind.DWord => "dword:" + unchecked((uint)(int)value!).ToString("x8"),
+            RegistryValueKind.DWord => "dword:" + unchecked((uint)(int)value!).ToString("x8", System.Globalization.CultureInfo.InvariantCulture),
             RegistryValueKind.QWord => "hex(b):" + Hex(BitConverter.GetBytes((long)value!)),
             RegistryValueKind.Binary => "hex:" + Hex((byte[])value!),
             RegistryValueKind.None => "hex(0):" + Hex(value as byte[] ?? []),
@@ -480,9 +485,9 @@ internal sealed class RegistryTraces(RegistryKey root, string prefix = "", Regis
 
     private static string Escape(string value)
     {
-        if (value.Contains('\r') || value.Contains('\n') || value.Contains('\0')) throw new IOException("Unusual registry value; left untouched.");
-        return value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        if (value.Contains('\r', StringComparison.Ordinal) || value.Contains('\n', StringComparison.Ordinal) || value.Contains('\0', StringComparison.Ordinal)) throw new IOException("Unusual registry value; left untouched.");
+        return value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
     }
-    private static string Hex(byte[] bytes) => string.Join(',', bytes.Select(b => b.ToString("x2")));
+    private static string Hex(byte[] bytes) => string.Join(',', bytes.Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
     private static bool Ignorable(Exception ex) => ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or InvalidOperationException;
 }

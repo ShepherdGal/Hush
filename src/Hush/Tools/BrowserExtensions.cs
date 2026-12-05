@@ -146,7 +146,7 @@ internal sealed class BrowserExtensionFinder(IReadOnlyList<BrowserRoot> roots)
             using var json = JsonDocument.Parse(File.ReadAllText(file));
             if (!json.RootElement.TryGetProperty("addons", out var addons)) continue;
             string profileName = Path.GetFileName(profile);
-            int dot = profileName.IndexOf('.');
+            int dot = profileName.IndexOf('.', StringComparison.Ordinal);
             if (dot >= 0) profileName = profileName[(dot + 1)..];
             foreach (var addon in addons.EnumerateArray())
             {
@@ -174,7 +174,7 @@ internal sealed class BrowserExtensionFinder(IReadOnlyList<BrowserRoot> roots)
         if (!LeftoverPlaces.IsInside(location, extension.ProfilePath)) return "Its file is outside the browser profile, so Hush leaves it alone.";
         try
         {
-            string backup = Path.Combine(backupRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss") + " " + extension.Browser);
+            string backup = Path.Combine(backupRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + " " + extension.Browser);
             Directory.CreateDirectory(backup);
             if (File.Exists(location)) { File.Copy(location, Path.Combine(backup, Path.GetFileName(location))); File.Delete(location); }
             else if (Directory.Exists(location)) { Directory.Move(location, Path.Combine(backup, Path.GetFileName(location))); }

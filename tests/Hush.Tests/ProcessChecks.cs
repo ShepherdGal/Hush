@@ -192,6 +192,10 @@ internal static class ProcessChecks
                 && File.ReadAllText(Path.Combine(logs, "process-ends.jsonl")).Contains("\"kind\":\"LeftBehind\""),
                 "End all ends only the leftovers, logs them, and never a program that still works without a window");
             // A program without a window ends only on its own, with a warning that fits it.
+            // The rows live in closed topics, which are built only when opened (Phase 3, AccordionBody): open them, then find the row's End button.
+            Pump(() => Descendants<System.Windows.Controls.Primitives.ToggleButton>((ItemsControl)window.FindName("BackgroundProcessList")).Any(header => header.Uid == "topic"), "the topics");
+            foreach (var header in Descendants<System.Windows.Controls.Primitives.ToggleButton>((ItemsControl)window.FindName("BackgroundProcessList")).Where(header => header.Uid == "topic").ToList()) header.IsChecked = true;
+            Pump(() => Descendants<Button>((ItemsControl)window.FindName("BackgroundProcessList")).Any(button => button.Tag is ProcessRow), "the opened topic's rows");
             var trayEnd = Descendants<Button>((ItemsControl)window.FindName("BackgroundProcessList")).FirstOrDefault(button => button.Tag is ProcessRow);
             UiLayoutChecks.Require(trayEnd != null, "The program without a window has its own End button");
             trayEnd!.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); UiLayoutChecks.Wait(350);

@@ -69,7 +69,9 @@ public partial class MainWindow
         if (plan != null) body.Append(" A restore point is made first for the Windows settings.");
         if (!admin) body.Append("\n\nThis needs administrator rights. Hush restarts with Windows' own permission prompt and comes back to this page with the same choices; nothing has been changed yet.");
 
-        bool agreed = await AskConsent($"Apply {total} change{(total == 1 ? "" : "s")}?", body.ToString().TrimEnd(), admin ? "Apply changes" : "Restart as administrator", "Cancel");
+        bool agreed = admin
+            ? await AskConsentThenWork($"Apply {total} change{(total == 1 ? "" : "s")}?", body.ToString().TrimEnd(), "Apply changes", "Cancel")
+            : await AskConsent($"Apply {total} change{(total == 1 ? "" : "s")}?", body.ToString().TrimEnd(), "Restart as administrator", "Cancel");
         if (!agreed) return;
         if (!admin)
         {
@@ -86,11 +88,27 @@ public partial class MainWindow
     private async Task ApplyEverythingAsync(AdjustmentPlan? plan, List<ServiceChoice> services, List<TaskChoice> tasks, List<StartupItemChoice> startup, List<TweakChoice>? tweaks = null)
     {
         string restoreNote = "";
+        // Phase 4A: the steps show in the popup the person just confirmed (or open it when resumed after an administrator restart); changing Windows must finish.
+        var stepNames = new List<string>();
+        if (plan != null) { stepNames.Add("Making a restore point"); stepNames.Add("Windows settings"); }
+        if (services.Count > 0) stepNames.Add("Services");
+        if (tasks.Count > 0) stepNames.Add("Scheduled tasks");
+        if (startup.Count > 0) stepNames.Add("Startup items");
+        if ((tweaks?.Count ?? 0) > 0) stepNames.Add("Windows tweaks");
+        bool inPopup = consentWorking;
+        void Step(string name) { if (inPopup) ConsentWait.Now(Math.Max(0, stepNames.IndexOf(name))); }
+        if (inPopup)
+        {
+            ConsentWait.Begin("Applying your changes", 6 + stepNames.Count * 4 + (plan != null ? 20 : 0), [.. stepNames]);
+            ConsentWait.MustFinish("Changing Windows must finish once it has started.");
+        }
         if (plan != null)
         {
+            Step("Making a restore point");
             string? error = await Task.Run(() => RestorePoints.Create("Hush: before changing Windows settings"));
             if (error != null)
             {
+                if (inPopup) { await EndConsentWorkAsync(); inPopup = false; }
                 bool carryOn = await AskConsent("No restore point", error + "\n\nNothing has been changed yet. Continue without a restore point?", "Continue without one", "Cancel");
                 if (!carryOn) return;
                 restoreNote = "No restore point was made (you chose to continue without one).";
@@ -109,21 +127,30 @@ public partial class MainWindow
             {
                 try
                 {
+                    Step("Windows settings");
                     await Task.Run(() => windowsSettings.Execute(plan));
                     report.Add($"Windows settings: {plan.Changes.Count} applied and verified. {restoreNote}".TrimEnd());
                 }
                 catch (Exception) { problems = true; report.Add("Windows settings could not be completed. Review the refreshed state; any saved history is kept for recovery."); }
             }
+            if (services.Count > 0) Step("Services");
             if (services.Count > 0) servicesText = await RunGroupAsync(report, () => ChangeGroup(services.Where(choice => !choice.WasOff).Select(choice => choice.Name).ToList(), services.Where(choice => choice.WasOff).Select(choice => choice.Name).ToList(),
                 names => serviceTuning.Apply(names).Text(false), names => serviceTuning.Undo(names).Text(true)));
+            if (tasks.Count > 0) Step("Scheduled tasks");
             if (tasks.Count > 0) tasksText = await RunGroupAsync(report, () => ChangeGroup(tasks.Where(choice => !choice.WasOff).Select(choice => choice.Path).ToList(), tasks.Where(choice => choice.WasOff).Select(choice => choice.Path).ToList(),
                 names => taskTuning.Apply(names).Text(false), names => taskTuning.Undo(names).Text(true)));
+            if (startup.Count > 0) Step("Startup items");
             if (startup.Count > 0) startupText = await RunGroupAsync(report, () => ChangeGroup(startup.Where(choice => !choice.WasOff).Select(choice => choice.Id).ToList(), startup.Where(choice => choice.WasOff).Select(choice => choice.Id).ToList(),
                 ids => startupTuning.Change(ids, off: true).Text(on: false), ids => startupTuning.Change(ids, off: false).Text(on: true)));
+            if (tweaks.Count > 0) Step("Windows tweaks");
             if (tweaks.Count > 0) tweaksText = await RunGroupAsync(report, () => ChangeGroup(tweaks.Where(choice => !choice.WasOff).Select(choice => choice.Id).ToList(), tweaks.Where(choice => choice.WasOff).Select(choice => choice.Id).ToList(),
                 ids => Tweaks.Change(ids, on: true).Text(on: true), ids => Tweaks.Change(ids, on: false).Text(on: false)));
         }
-        finally { windowsSettingsBusy = servicesBusy = tasksBusy = startupBusy = tweaksBusy = false; }
+        finally
+        {
+            windowsSettingsBusy = servicesBusy = tasksBusy = startupBusy = tweaksBusy = false;
+            if (inPopup) { await ConsentWait.FinishAsync(); await EndConsentWorkAsync(); }
+        }
         problems |= report.Any(line => line.Contains("could not", StringComparison.OrdinalIgnoreCase) || line.Contains("did not", StringComparison.OrdinalIgnoreCase));
         if (plan != null) LoadWindowsSettings();
         RefreshWindowsUpdateState();

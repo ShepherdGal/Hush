@@ -274,12 +274,11 @@ internal static class TaskChecks
             card.IsExpanded = true;
             UiLayoutChecks.PumpUntil(() => window.TaskChoices.Count > 0);
             UiLayoutChecks.Layout(root, new Size(920, 820));
-            check(Text("TasksSummary").StartsWith("5 of ") && Text("TasksSummary").Contains(" enabled") && window.TaskChoices.Any(choice => choice.Title == "Program data collector") && ((TextBlock)window.FindName("TasksHint")).Text.Contains("Review changes"),
+            check(Text("TasksSummary").StartsWith("5 of ") && Text("TasksSummary").Contains(" enabled") && window.TaskChoices.Any(choice => choice.Title == "Program data collector") && ((TextBlock)window.FindName("TasksHint")).Text.Contains("after you review"),
                 "The Scheduled tasks card reads the PC and says how many tasks can be turned off (no speed claim)");
             // Layout: the two columns stay three cards each and end together; the new card sits full width under them, before Privacy & telemetry.
             var leftColumn = (FrameworkElement)window.FindName("SettingsLeftColumn"); var rightColumn = (FrameworkElement)window.FindName("SettingsRightColumn");
             var privacy = (FrameworkElement)window.FindName("SettingsPrivacySection");
-            Rect Bounds(FrameworkElement e) => e.TransformToAncestor(root).TransformBounds(new Rect(e.RenderSize));
             // Phase D (owner, November 20, 2026): Scheduled tasks is the Tweaks page's Tasks tab, alone in its card; Settings keeps its own two columns.
             UiLayoutChecks.Layout(root, new Size(920, 820));
             check(card.IsVisible && card.IsDescendantOf((DependencyObject)window.FindName("TweaksCard")) && window.OpenTweaksTab == "Tasks" && !privacy.IsVisible

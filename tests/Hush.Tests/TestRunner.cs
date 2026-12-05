@@ -44,6 +44,18 @@ internal static class TestRunner
         Hush.MainWindow.RegistryCompactorFactory = _ => new SystemCareChecks.FakeCompactor();
         Hush.MainWindow.DiskDrivesFactory = () => [];
         Hush.MainWindow.RecycleForTests = _ => false;
+        Hush.MainWindow.SpaceMapFactory = () => new StorageToolsChecks.FakeSpaceMap();
+        Hush.MainWindow.DriveOptimizeFactory = () => new StorageToolsChecks.FakeDriveOptimize();
+        Hush.MainWindow.SystemHealthFactory = () => new RepairToolsChecks.FakeSystemHealth();
+        Hush.MainWindow.NetworkToolsFactory = () => new RepairToolsChecks.FakeNetworkTools();
+        Hush.MainWindow.MemoryInspectorFactory = () => new PerformanceToolsChecks.FakeMemoryInspector();
+        Hush.MainWindow.GpuToolsFactory = () => new PerformanceToolsChecks.FakeGpuTools();
+        Hush.MainWindow.PowerToolsFactory = () => new PerformanceToolsChecks.FakePowerTools();
+        Hush.MainWindow.ContextMenuFactory = () => new PhaseDChecks.FakeContextMenu();
+        Hush.MainWindow.StartupImpactFactory = () => new PhaseDChecks.FakeStartupImpact();
+        Hush.MainWindow.UsageSystemFactory = () => new CareToolsChecks.FakeUsage();   // never measures this PC's processes
+        Hush.ProgramUsage.UserAssist = () => []; Hush.ProgramUsage.Prefetch = () => [];   // Last used reads no real history in tests
+        Hush.SlowStarts.Reader = () => ([], null);
         try
         {
             if (args.Length == 0) checks();
@@ -61,7 +73,7 @@ internal static class TestRunner
             else if (args is ["--benchmark"]) return PerformanceChecks.Run();
             else if (args is ["--stress-scan"]) return ScaleChecks.Stress(250000);
             else if (args is ["--stress-scan", var count]) return ScaleChecks.Stress(int.Parse(count));
-            else if (args is ["--scan-report"]) return PerformanceChecks.ScanReport();
+            else if (args is ["--scan-report", .. var reportFlags]) return PerformanceChecks.ScanReport(reportFlags);
             else if (args is ["--windows-report"]) return PerformanceChecks.WindowsReport();
             else if (args is ["--target-report"]) return PerformanceChecks.TargetReport();
             else if (args is ["--process-report"]) return PerformanceChecks.ProcessReport();
@@ -71,9 +83,12 @@ internal static class TestRunner
             else if (args is ["--startup-report"]) return PerformanceChecks.StartupReport();
             else if (args is ["--task-report"]) return PerformanceChecks.TaskReport();
             else if (args is ["--ui-perf"]) { Hush.Motion.SkipPageFadeOutForTests = false; return UiPerf.Run(); }   // Perf measures the real page change (fade-out + fade-in)
+            else if (args is ["--ui-perf", "--weak"]) return UiPerf.RunWeak();   // the number that counts: 2 cores, software rendering, the product's run-time settings
             else if (args is ["--preview-cleaning", var folder]) return UiPerf.PreviewCleaning(folder);
             else if (args is ["--cue-bench"]) return UiPerf.CueBench();
             else if (args is ["--preview-more", var moreFolder]) return UiPerf.PreviewMore(moreFolder);
+            else if (args is ["--preview-update-check", var checkFolder]) return WaitPreview.UpdateCheck(checkFolder);   // the real, read-only update check
+            else if (args is ["--preview-waits", var waitsFolder]) return WaitPreview.Run(waitsFolder);   // Phase 4A: every new wait in place, both themes, 920/800 wide, 75/100/120 %
             else throw new ArgumentException("Unknown test arguments.");
             return 0;
         }

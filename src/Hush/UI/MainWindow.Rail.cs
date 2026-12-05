@@ -19,6 +19,17 @@ public partial class MainWindow
 
     private static Geometry Frozen(string data) { var geometry = Geometry.Parse(data); geometry.Freeze(); return geometry; }
 
+    // Shows an Overview's suggestions, rebuilding the rows only when what they say changed: the counts behind them update many times while the
+    // lists are read (every quiet read, every switch), and rebuilding the rows each time re-made their buttons for nothing.
+    private static void ShowSuggestions(System.Windows.Controls.ItemsControl list, IReadOnlyList<Suggestion> next)
+    {
+        if (list.ItemsSource is IReadOnlyList<Suggestion> shown && shown.Count == next.Count
+            && shown.Zip(next).All(pair => pair.First.Key == pair.Second.Key && pair.First.Title == pair.Second.Title
+                && pair.First.Line == pair.Second.Line && pair.First.Action == pair.Second.Action))
+            return;
+        list.ItemsSource = next;
+    }
+
     // An icon drawn on the 24 px grid (UpdateIcons) moved onto the rail's 20 px grid; the pen is not scaled, so strokes stay as thin as the Settings index's.
     internal static Geometry RailGlyph(Geometry? onTwentyFour)
     {
@@ -33,7 +44,12 @@ public partial class MainWindow
     private void Rail_Select(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not TweaksTab entry) return;
-        if (toolRail.Contains(entry)) { ShowTool(entry.Key); Motion.Reveal(ToolFocusCard); }
+        if (toolRail.Contains(entry))
+        {
+            string target = entry.Key == "Overview" ? "Overview" : DefaultToolForCategory(entry.Key);
+            ShowTool(target);
+            Motion.Reveal(ToolFocusCard);
+        }
         else { ShowTweaksTab(entry.Key); Motion.Reveal(TweaksCard); }
     }
 

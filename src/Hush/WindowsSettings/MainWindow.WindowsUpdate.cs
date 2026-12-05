@@ -166,11 +166,14 @@ public partial class MainWindow
             else
             {
                 string restoreNote = "";
+                ShowWindowsApplyWait(off ? "Turning off Windows Update" : "Turning Windows Update back on", off ? 30 : 12,
+                    off ? ["Making a restore point", "Update policies, services and tasks"] : ["Update policies, services and tasks"]);
                 if (off)
                 {
                     var (error, note) = await EnsureRestorePointAsync();
                     if (error != null)
                     {
+                        await EndWindowsApplyWait(false);
                         // The popup STAYS OPEN: the person sees why, the restore point box is unticked, and the same button then continues without one
                         // (or Cancel leaves everything as it was). It used to close and tell them to untick a box they could no longer reach.
                         updateAction = action;
@@ -183,12 +186,14 @@ public partial class MainWindow
                         return;
                     }
                     restoreNote = note;
+                    WindowsApplyWait.Now(1);
                 }
                 message = restoreNote + await RunUpdateSwitchAsync(off);
                 done = true;
             }
         }
         catch (Exception) { message = "Windows Update could not be changed. Nothing further was done."; }
+        await EndWindowsApplyWait(done);
         windowsSettingsBusy = false;
         ConfirmWindowsSettingsButton.IsEnabled = CancelWindowsSettingsButton.IsEnabled = true;
         RefreshWindowsUpdateState();

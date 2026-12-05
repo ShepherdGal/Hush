@@ -2,55 +2,78 @@ using System.Windows.Media;
 
 namespace Hush;
 
-// The choices for the main (accent) color (Settings > Appearance, owner request November 11, 2026). The first one is the blue of the app icon and the default;
-// the older teal stays as the second. A short fixed list instead of a free color picker, so every choice stays readable and none can be mistaken for the three
-// risk colors: no red, pink or coral (the Clean red is the only red), no amber (Review) and no green (Safe).
-// Each swatch has a Dark shade (its own color) and a Light shade: the same color darkened by a small amount, just enough to read on the light surfaces (pale
-// cyan or silver on a white-ish panel would vanish), with its own hover shade. The default blue keeps the soft blue the Light theme always had.
-public sealed record AccentSwatch(string Id, string Name, string Color, string Hover, string LightColor, string LightHover)
+// Colorful theme options (Settings > Appearance > Main color; owner, November 25, 2026).
+// The default is Hush blue (#8DB8F2 Night / #2F6BC2 Light); Hush Cyan, Sea Teal, Soft Indigo, Calm Violet and Slate Silver stay as colorful choices.
+// Each swatch drives the whole Evening (Night) & Morning (Light) palette harmoniously: card tint, soft edge, top-center glow, primary button vertical gradient,
+// bottom-only underglow, switches and selection bars — while keeping every choice readable and clear of the three risk colors (green Safe, amber Review, the one Clean red).
+public sealed record AccentSwatch(
+    string Id, string Name,
+    string Color, string Hover, string LightColor, string LightHover,
+    string DarkGlow, string LightGlow,
+    string DarkEdge, string LightTint,
+    string DarkPrimaryTop, string DarkPrimaryBottom,
+    string LightPrimaryTop, string LightPrimaryBottom,
+    string LightUnderglow)
 {
     public Color ColorValue => (Color)ColorConverter.ConvertFromString(Color);
     public Color LightColorValue => (Color)ColorConverter.ConvertFromString(LightColor);
     public string For(bool light) => light ? LightColor : Color;
     public string HoverFor(bool light) => light ? LightHover : Hover;
+    public string GlowFor(bool light) => light ? LightGlow : DarkGlow;
+    public string TintHex(bool light) => (light ? LightTint : Color).TrimStart('#');
+    public string EdgeHex(bool light) => (light ? LightTint : DarkEdge).TrimStart('#');
+    public string PrimaryTop(bool light) => light ? LightPrimaryTop : DarkPrimaryTop;
+    public string PrimaryBottom(bool light) => light ? LightPrimaryBottom : DarkPrimaryBottom;
+    public string UnderglowHex(bool light) => (light ? LightUnderglow : Color).TrimStart('#');
 }
 
 public static class AccentPalette
 {
-    public const string DefaultId = "hush-blue";
-    // The surfaces the Light shade must be readable on: the window, and the raised surface switches and chips sit on (ThemePalette, Light).
-    internal const string LightWindow = "#EFF1F5", LightRaised = "#E4E8F0";
-    // The contrast a Light shade reaches on the Light window (the soft blue it replaces measures about 3.9:1 there).
-    internal const double LightContrast = 4.0;
+    public const string DefaultId = "default-blue";
+    // The surfaces the Light (Morning) shade must be readable on: the window (#EEF3FA) and soft-tinted cards/raised surfaces.
+    internal const string LightWindow = "#EEF3FA", LightRaised = "#E2EBF7";
+    internal const double LightContrast = 4.5;
 
     public static readonly IReadOnlyList<AccentSwatch> All =
     [
-        Make("hush-blue", "Hush blue (the icon)", "#3FC3EE", "#8EDDF7", "#4C7BC8", "#3A66AE"),
-        Make("hush-teal", "Teal", "#38CFC8", "#7FE3DD"),
-        Make("indigo", "Indigo", "#7F9CFF", "#A9BDFF"),
-        Make("violet", "Violet", "#A78BFA", "#C4B0FD"),
-        Make("orchid", "Orchid", "#D58CF0", "#E4B4F7"),
-        Make("silver", "Silver", "#AEB9C9", "#D0D8E4"),
+        // Exact Evening & Morning reference blue (shepherd-premium-ui Tokens.axaml, 2026-11-25)
+        new("default-blue", "Hush blue",
+            "#8DB8F2", "#A6C8F5", "#2F6BC2", "#255CAD",
+            "#18294A", "#D2E1F5",
+            "#A0BEE6", "#2E68BE",
+            "#9CC3F5", "#7FA9E6",
+            "#5B93E3", "#2F6BC2",
+            "#5CA5FF"),
+        // Hush's classic icon cyan (kept so existing preferences with "hush-blue" continue seamlessly)
+        Make("hush-blue", "Hush cyan", "#3FC3EE", "#8EDDF7", darkGlow: "#0F2C3D", lightGlow: "#CBEBF7", darkEdge: "#7DD4F4", lightUnderglow: "#38C3F2"),
+        Make("hush-teal", "Sea teal", "#38CFC8", "#7FE3DD", darkGlow: "#0F2D33", lightGlow: "#CAECEA", darkEdge: "#78E0DA", lightUnderglow: "#30C8C0"),
+        Make("indigo", "Soft indigo", "#879BFF", "#AEBDFD", darkGlow: "#1B2248", lightGlow: "#D8DDF8", darkEdge: "#A4B2FF", lightUnderglow: "#7288FF"),
+        Make("violet", "Calm violet", "#A78BFA", "#C4B0FD", darkGlow: "#221D42", lightGlow: "#E3DAF8", darkEdge: "#C2AEFC", lightUnderglow: "#9C78FF"),
+        Make("orchid", "Soft orchid", "#D58CF0", "#E4B4F7", darkGlow: "#2A1B3F", lightGlow: "#EEDAF6", darkEdge: "#DFB0F5", lightUnderglow: "#C875EB"),
+        Make("silver", "Slate silver", "#AEB9C9", "#D0D8E4", darkGlow: "#1A2332", lightGlow: "#DCE3EE", darkEdge: "#BEC8D6", lightUnderglow: "#768EAE"),
     ];
 
-    // Anything unknown (an old or edited settings file) reads as the default.
+    // An unknown id (also the old id this colour had in the unreleased November 25, 2026 build) falls back to the first colour, which is this one.
     public static AccentSwatch Find(string? id) => All.FirstOrDefault(swatch => swatch.Id == id) ?? All[0];
     public static string Normalize(string? id) => Find(id).Id;
 
-    private static AccentSwatch Make(string id, string name, string dark, string darkHover, string? light = null, string? lightHover = null)
+    private static AccentSwatch Make(string id, string name, string dark, string darkHover, string darkGlow, string lightGlow, string darkEdge, string lightUnderglow, string? light = null, string? lightHover = null)
     {
         light ??= DarkenForLight(dark);
         lightHover ??= Shade(light, -0.07);
-        return new AccentSwatch(id, name, dark, darkHover, light, lightHover);
+        string darkTop = Shade(dark, +0.07);
+        string darkBot = Shade(dark, -0.04);
+        string lightTop = Shade(light, +0.11);
+        return new AccentSwatch(id, name, dark, darkHover, light, lightHover, darkGlow, lightGlow, darkEdge, light, darkTop, darkBot, lightTop, light, lightUnderglow);
     }
 
-    // The same hue, darkened in small steps (a little less saturated, since a darkened vivid color looks loud) until it reaches LightContrast on the Light window.
+    // The same hue, darkened in small steps until it reaches LightContrast on the Morning window.
     internal static string DarkenForLight(string dark)
     {
         var (h, s, l) = ToHsl(dark);
-        for (int step = 0; step < 60; step++)
+        for (int step = 0; step < 70; step++)
         {
-            string candidate = FromHsl(h, s * (0.8 + 0.004 * step), l - 0.01 * step);
+            string candidate = FromHsl(h, Math.Min(1, s * (0.85 + 0.003 * step)), l - 0.01 * step);
             if (Contrast(candidate, LightWindow) >= LightContrast) return candidate;
         }
         return FromHsl(h, s, 0.25);

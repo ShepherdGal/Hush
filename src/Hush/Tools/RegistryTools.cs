@@ -29,7 +29,7 @@ internal sealed class RegistryBackupService(string folder, IReadOnlyList<Registr
     internal RegistryBackup Create(string label)
     {
         Directory.CreateDirectory(folder);
-        string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+        string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
         string work = Path.Combine(folder, stamp + ".partial");
         Directory.CreateDirectory(work);
         try
@@ -102,17 +102,7 @@ internal sealed class RegistryBackupService(string folder, IReadOnlyList<Registr
     private void Prune() { foreach (var old in List().Skip(Keep)) try { File.Delete(old.File); } catch (IOException) { } }
 
     // reg.exe exports and imports exactly what Registry Editor does; it runs hidden and is never used for cleaning.
-    internal static int RegTool(string verb, string arguments)
-    {
-        var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "reg.exe"), verb + " " + arguments)
-        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        using var process = Process.Start(start);
-        if (process == null) return -1;
-        var output = process.StandardOutput.ReadToEndAsync(); var error = process.StandardError.ReadToEndAsync();
-        bool exited = process.WaitForExit(600_000);
-        if (!exited) { try { process.Kill(); } catch (InvalidOperationException) { } return -1; }
-        return process.ExitCode;
-    }
+    internal static int RegTool(string verb, string arguments) => ToolRunner.Reg(verb, arguments, TimeSpan.FromMinutes(10));
 }
 
 // Registry search: finds a text in key names, value names and text data under this account's registry and the all-users software part. Bounded (2,000 finds,
@@ -177,10 +167,18 @@ internal static class RegistrySearch
         }
         foreach (string root in roots)
         {
-            using var key = RegistryPaths.Open(root) ?? (RegistryPaths.Split(root) is { SubKey: "" } split ? RegistryKey.OpenBaseKey(split.Hive, RegistryView.Registry64) : null);
+            using var key = OpenRoot(root);
             if (key != null) Walk(key, root, 0);
         }
         return finds;
+    }
+
+    // A search root: a key path, or a whole hive (64-bit view). The caller closes it.
+    private static RegistryKey? OpenRoot(string root)
+    {
+        var key = RegistryPaths.Open(root);
+        if (key != null) return key;
+        return RegistryPaths.Split(root) is { SubKey: "" } split ? RegistryKey.OpenBaseKey(split.Hive, RegistryView.Registry64) : null;
     }
 
     private static string Preview(RegistryKey key, string name)
@@ -191,8 +189,8 @@ internal static class RegistrySearch
             {
                 string s => s.Length > 200 ? s[..200] + "…" : s,
                 string[] many => string.Join(" · ", many).Length > 200 ? string.Join(" · ", many)[..200] + "…" : string.Join(" · ", many),
-                int number => number.ToString(),
-                long number => number.ToString(),
+                int number => number.ToString(System.Globalization.CultureInfo.CurrentCulture),
+                long number => number.ToString(System.Globalization.CultureInfo.CurrentCulture),
                 byte[] bytes => $"{bytes.Length} bytes",
                 _ => ""
             };
@@ -201,7 +199,8 @@ internal static class RegistrySearch
     }
 
     // Exports each find, then deletes it (a key with everything under it, or one value). Returns the counts and problems.
-    internal static (int Deleted, List<string> Problems) Delete(IReadOnlyList<RegistryFind> finds, string backupFolder, bool elevated, Func<string, string, int>? regTool = null)
+    // Stops between entries when `token` is cancelled (Phase 4A): every entry is either exported and deleted, or left exactly as it was.
+    internal static (int Deleted, List<string> Problems) Delete(IReadOnlyList<RegistryFind> finds, string backupFolder, bool elevated, Func<string, string, int>? regTool = null, CancellationToken token = default, ICollection<RegistryFind>? handled = null)
     {
         var reg = regTool ?? RegistryBackupService.RegTool;
         var problems = new List<string>();
@@ -209,6 +208,8 @@ internal static class RegistrySearch
         Directory.CreateDirectory(backupFolder);
         foreach (var find in finds)
         {
+            if (token.IsCancellationRequested) break;
+            handled?.Add(find);
             if (find.Protected) { problems.Add(find.Path + ": Windows needs it; left alone"); continue; }
             if (find.AllUsers && !elevated) { problems.Add(find.Path + ": needs administrator mode"); continue; }
             try
@@ -238,17 +239,17 @@ internal static class RegistrySearch
     private static string ValueExport(RegistryKey key, string keyPath, string name)
     {
         string hive = keyPath.StartsWith("HKLM", StringComparison.OrdinalIgnoreCase) ? "HKEY_LOCAL_MACHINE" : "HKEY_CURRENT_USER";
-        string sub = keyPath[(keyPath.IndexOf('\\') + 1)..];
-        string label = name.Length == 0 ? "@" : "\"" + name.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
-        string Hex(byte[] bytes) => string.Join(',', bytes.Select(b => b.ToString("x2")));
+        string sub = keyPath[(keyPath.IndexOf('\\', StringComparison.Ordinal) + 1)..];
+        string label = name.Length == 0 ? "@" : "\"" + name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+        string Hex(byte[] bytes) => string.Join(',', bytes.Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
         object? value = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
         string encoded = key.GetValueKind(name) switch
         {
-            RegistryValueKind.String when value is string s && s.IndexOfAny(['\r', '\n']) < 0 => "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"",
+            RegistryValueKind.String when value is string s && s.IndexOfAny(['\r', '\n']) < 0 => "\"" + s.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"",
             RegistryValueKind.String => "hex(1):" + Hex(Encoding.Unicode.GetBytes((string)value! + "\0")),
             RegistryValueKind.ExpandString => "hex(2):" + Hex(Encoding.Unicode.GetBytes((string)value! + "\0")),
             RegistryValueKind.MultiString => "hex(7):" + Hex(Encoding.Unicode.GetBytes(string.Join('\0', (string[])value!) + "\0\0")),
-            RegistryValueKind.DWord => "dword:" + unchecked((uint)(int)value!).ToString("x8"),
+            RegistryValueKind.DWord => "dword:" + unchecked((uint)(int)value!).ToString("x8", System.Globalization.CultureInfo.InvariantCulture),
             RegistryValueKind.QWord => "hex(b):" + Hex(BitConverter.GetBytes((long)value!)),
             RegistryValueKind.Binary => "hex:" + Hex((byte[])value!),
             _ => "hex(0):" + Hex(value as byte[] ?? [])

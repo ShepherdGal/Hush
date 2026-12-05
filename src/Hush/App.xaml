@@ -1,51 +1,76 @@
 <Application x:Class="Hush.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Hush" xmlns:sys="clr-namespace:System;assembly=System.Runtime">
   <Application.Resources>
+    <ResourceDictionary>
+    <ResourceDictionary.MergedDictionaries>
+      <!-- The theme (Evening / Morning) and main color: every brush MainWindow.ApplyTheme sets lives in this one dictionary, and ApplyTheme replaces
+           the whole dictionary at once, so WPF updates the window in ONE pass instead of one pass per brush (52 passes cost about 100 ms and 52 MB
+           per theme switch; Phase 3, December 4, 2026). A key set by ApplyTheme must be defined here, never in the dictionary below. -->
+      <ResourceDictionary>
+          <SolidColorBrush x:Key="WindowBrush" Color="#0E1828"/>
+          <SolidColorBrush x:Key="PanelBrush" Color="#128DB8F2"/>
+          <SolidColorBrush x:Key="RaisedBrush" Color="#19263B"/>
+          <SolidColorBrush x:Key="BorderBrush" Color="#38A0BEE6"/>
+          <SolidColorBrush x:Key="LineBrush" Color="#38A0BEE6"/>
+          <!-- Floating-fading horizontal 1-DIP card divider (UI spec 2026-11-25): fades to zero-alpha copy of LineBrush at both ends. -->
+          <LinearGradientBrush x:Key="RowDividerBrush" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#00A0BEE6" Offset="0"/><GradientStop Color="#38A0BEE6" Offset="0.3"/><GradientStop Color="#38A0BEE6" Offset="0.7"/><GradientStop Color="#00A0BEE6" Offset="1"/></LinearGradientBrush>
+          <SolidColorBrush x:Key="TextBrush" Color="#D8E2F0"/>
+          <SolidColorBrush x:Key="MutedBrush" Color="#9DB0C8"/>
+          <SolidColorBrush x:Key="FaintBrush" Color="#6F84A0"/>
+          <SolidColorBrush x:Key="HeadingBrush" Color="#E9F0FA"/>
+          <Color x:Key="PrimaryAccentColor">#8DB8F2</Color>
+          <SolidColorBrush x:Key="TealBrush" Color="{DynamicResource PrimaryAccentColor}"/>
+          <SolidColorBrush x:Key="TealTextBrush" Color="#8DB8F2"/>
+          <!-- Hover state of the primary accent: lighter in Night (Evening), darker in Light (Morning). Set per theme in ApplyTheme. -->
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#A6C8F5"/>
+          <SolidColorBrush x:Key="ActionFillBrush" Color="#19263B"/>
+          <SolidColorBrush x:Key="ModalShadeBrush" Color="#9E060B14"/>
+          <SolidColorBrush x:Key="SafetyGreenBrush" Color="#8DB8F2"/>
+          <!-- Evening / Morning status green (SafetyPalette.Good); themed in MainWindow.ApplyTheme. -->
+          <SolidColorBrush x:Key="GoodBrush" Color="#62C47F"/>
+          <!-- Evening / Morning warning amber (SafetyPalette.Review). -->
+          <SolidColorBrush x:Key="MeterWarnBrush" Color="#F2C26B"/>
+          <!-- Soft tint chips as brushes (never per-row opacity layers). -->
+          <SolidColorBrush x:Key="GoodSoftBrush" Color="#2462C47F"/>
+          <SolidColorBrush x:Key="WarnSoftBrush" Color="#24F2C26B"/>
+          <SolidColorBrush x:Key="CleanFillBrush" Color="#08FF795C"/>
+          <SolidColorBrush x:Key="AccentFillBrush" Color="#088DB8F2"/>
+          <SolidColorBrush x:Key="CleanTextBrush" Color="#FF795C"/>
+          <!-- Evening & Morning surfaces (UI spec, 2026-11-25): flat base + top-centre radial glow, transparent accent-tinted cards, soft hairlines. -->
+          <LinearGradientBrush x:Key="WindowGradientBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#0E1828" Offset="0"/><GradientStop Color="#0E1828" Offset="1"/></LinearGradientBrush>
+          <RadialGradientBrush x:Key="WindowGlowBrush" Center="0.5,0" GradientOrigin="0.5,0" RadiusX="0.7" RadiusY="0.6"><GradientStop Color="#FF18294A" Offset="0"/><GradientStop Color="#D618294A" Offset="0.25"/><GradientStop Color="#7B18294A" Offset="0.5"/><GradientStop Color="#2B18294A" Offset="0.75"/><GradientStop Color="#0018294A" Offset="1"/></RadialGradientBrush>
+          <LinearGradientBrush x:Key="HeaderBandBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#0C8DB8F2" Offset="0"/><GradientStop Color="#008DB8F2" Offset="1"/></LinearGradientBrush>
+          <SolidColorBrush x:Key="HeaderBandEdgeBrush" Color="#24A0BEE6"/>
+          <SolidColorBrush x:Key="GlassBrush" Color="#208DB8F2"/>
+          <SolidColorBrush x:Key="GlassEdgeBrush" Color="#38A0BEE6"/>
+          <SolidColorBrush x:Key="SelBorderBrush" Color="#47A0BEE6"/>
+          <SolidColorBrush x:Key="PopupBrush" Color="#14213A"/>
+          <SolidColorBrush x:Key="GaugePlateBrush" Color="#122036"/>
+          <SolidColorBrush x:Key="AccentSelectedBrush" Color="#31A0BEE6"/>
+          <SolidColorBrush x:Key="AccentSelectedEdgeBrush" Color="#52A0BEE6"/>
+          <SolidColorBrush x:Key="SoftAccentBrush" Color="#148DB8F2"/>
+          <!-- Primary ("B Soft") & Quiet ("A Flat") button tokens + locked frosted-glass switch tokens (2026-11-25). -->
+          <LinearGradientBrush x:Key="PrimaryFillBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#9CC3F5" Offset="0"/><GradientStop Color="#7FA9E6" Offset="1"/></LinearGradientBrush>
+          <SolidColorBrush x:Key="PrimaryInkBrush" Color="#0B1726"/>
+          <SolidColorBrush x:Key="PrimaryEdgeBrush" Color="#59FFFFFF"/>
+          <SolidColorBrush x:Key="PrimaryTopHighlightBrush" Color="#66FFFFFF"/>
+          <RadialGradientBrush x:Key="PrimaryUnderglowBrush" Center="0.5,0.12" GradientOrigin="0.5,0.12" RadiusX="0.5" RadiusY="0.85"><GradientStop Color="#888DB8F2" Offset="0"/><GradientStop Color="#328DB8F2" Offset="0.5"/><GradientStop Color="#008DB8F2" Offset="1"/></RadialGradientBrush>
+          <SolidColorBrush x:Key="QuietFillBrush" Color="#1A8DB8F2"/>
+          <SolidColorBrush x:Key="QuietEdgeBrush" Color="#4DA0BEE6"/>
+          <SolidColorBrush x:Key="QuietHoverBrush" Color="#2E8DB8F2"/>
+          <SolidColorBrush x:Key="SwitchTrackBrush" Color="#1AFFFFFF"/>
+          <SolidColorBrush x:Key="SwitchTrackEdgeBrush" Color="#1FFFFFFF"/>
+          <SolidColorBrush x:Key="SwitchKnobBrush" Color="#38FFFFFF"/>
+          <SolidColorBrush x:Key="SwitchKnobEdgeBrush" Color="#59FFFFFF"/>
+          <LinearGradientBrush x:Key="SwitchOnBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#9CC3F5" Offset="0"/><GradientStop Color="#7FA9E6" Offset="1"/></LinearGradientBrush>
+          <SolidColorBrush x:Key="SwitchOnEdgeBrush" Color="#59FFFFFF"/>
+          <SolidColorBrush x:Key="SwitchOnKnobBrush" Color="#8CFFFFFF"/>
+          <SolidColorBrush x:Key="SwitchOnKnobEdgeBrush" Color="#BFFFFFFF"/>
+      </ResourceDictionary>
+    </ResourceDictionary.MergedDictionaries>
     <sys:Double x:Key="SupportFontSize">15</sys:Double>
     <sys:Double x:Key="BodyFontSize">16</sys:Double>
     <sys:Double x:Key="ActionFontSize">16</sys:Double>
     <sys:Double x:Key="CompactFontSize">15</sys:Double>
-    <SolidColorBrush x:Key="WindowBrush" Color="#101319"/>
-    <SolidColorBrush x:Key="PanelBrush" Color="#1B202A"/>
-    <SolidColorBrush x:Key="RaisedBrush" Color="#232936"/>
-    <SolidColorBrush x:Key="BorderBrush" Color="#2B3240"/>
-    <SolidColorBrush x:Key="TextBrush" Color="#C6CFDC"/>
-    <SolidColorBrush x:Key="MutedBrush" Color="#9BA8BA"/>
-    <SolidColorBrush x:Key="FaintBrush" Color="#8794A8"/>
-    <SolidColorBrush x:Key="HeadingBrush" Color="#D8DFE9"/>
-    <Color x:Key="PrimaryAccentColor">#3FC3EE</Color>
-    <SolidColorBrush x:Key="TealBrush" Color="{DynamicResource PrimaryAccentColor}"/>
-    <SolidColorBrush x:Key="TealTextBrush" Color="#3FC3EE"/>
-    <!-- Hover state of the one primary Cyan: lighter in Dark, deeper in Light. Set per theme in ApplyTheme. -->
-    <SolidColorBrush x:Key="AccentHoverBrush" Color="#8EDDF7"/>
-    <SolidColorBrush x:Key="ActionFillBrush" Color="#252C38"/>
-    <SolidColorBrush x:Key="ModalShadeBrush" Color="#A00C1016"/>
-    <SolidColorBrush x:Key="SafetyGreenBrush" Color="#3FC3EE"/>
-    <!-- The calm green for good news and Safe items (SafetyPalette.Good); themed in MainWindow.ApplyTheme. -->
-    <SolidColorBrush x:Key="GoodBrush" Color="#5CC98F"/>
-    <!-- Resource meters turn Review-orange (never red) when a reading is high. -->
-    <SolidColorBrush x:Key="MeterWarnBrush" Color="#FFA24D"/>
-    <!-- The chips of the Tweaks rows: a 14 % tint of green and amber as a brush, not an opacity (an opacity is a drawing layer per row on every frame). -->
-    <SolidColorBrush x:Key="GoodSoftBrush" Color="#245CC98F"/>
-    <SolidColorBrush x:Key="WarnSoftBrush" Color="#24FFA24D"/>
-    <SolidColorBrush x:Key="CleanFillBrush" Color="#08FF795C"/>
-    <!-- Nearly transparent fill of the accent outline button (scan complete); themed in MainWindow.ApplyTheme. -->
-    <SolidColorBrush x:Key="AccentFillBrush" Color="#083FC3EE"/>
-    <SolidColorBrush x:Key="CleanTextBrush" Color="#FF795C"/>
-    <!-- Frost + Prism shell (Phase D, owner-approved November 19, 2026; the design notes "Next look"). Themed in MainWindow.ApplyTheme.
-         Glass is FLAT like the cards (owner: no gradient, no top highlight); "selected" is the one highlight of the top bar (tab, mode, theme). -->
-    <LinearGradientBrush x:Key="WindowGradientBrush" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#04090F" Offset="0"/><GradientStop Color="#0D1F36" Offset="1"/></LinearGradientBrush>
-    <RadialGradientBrush x:Key="WindowGlowBrush" Center="0,0" GradientOrigin="0,0" RadiusX="0.6" RadiusY="0.6"><GradientStop Color="#1A3FC3EE" Offset="0"/><GradientStop Color="#003FC3EE" Offset="1"/></RadialGradientBrush>
-    <LinearGradientBrush x:Key="HeaderBandBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#14AAD7FF" Offset="0"/><GradientStop Color="#05AAD7FF" Offset="1"/></LinearGradientBrush>
-    <SolidColorBrush x:Key="HeaderBandEdgeBrush" Color="#12FFFFFF"/>
-    <SolidColorBrush x:Key="GlassBrush" Color="#0DFFFFFF"/>
-    <SolidColorBrush x:Key="GlassEdgeBrush" Color="#17FFFFFF"/>
-    <!-- The window gradient where the Home gauge sits (about 40 % along it): the soft plate under the gauge digits is painted in it, so it never shows as a disc. -->
-    <!-- The popup surface (Phase D): a touch above the panels in Dark, white in Light. -->
-    <SolidColorBrush x:Key="PopupBrush" Color="#0F1A2C"/>
-    <SolidColorBrush x:Key="GaugePlateBrush" Color="#08131F"/>
-    <SolidColorBrush x:Key="AccentSelectedBrush" Color="#2E3FC3EE"/>
-    <SolidColorBrush x:Key="AccentSelectedEdgeBrush" Color="#733FC3EE"/>
-    <SolidColorBrush x:Key="SoftAccentBrush" Color="#143FC3EE"/>
     <Style TargetType="Window">
       <Setter Property="FontFamily" Value="Inter, Segoe UI"/>
       <Setter Property="FontSize" Value="{DynamicResource BodyFontSize}"/>
@@ -56,26 +81,25 @@
       <Setter Property="TextOptions.TextRenderingMode" Value="Grayscale"/>
       <Setter Property="UseLayoutRounding" Value="True"/>
     </Style>
-    <!-- Typography rules (locked by TypographyChecks). Page titles (Review files, Settings) are one style: 29, Medium 500, upright.
-         Popup titles are 28 Regular; Settings card titles 18 Medium in the accent. Italic is reserved for the home heading (the Hush logo is upright since 0.9). -->
+    <!-- Typography rules (locked by TypographyChecks; updated for Evening/Morning, November 25, 2026): PageTitle is airy 32 Light upright,
+         PopupTitle 22 Medium, CardTitle 19 SemiBold in HeadingBrush (accent reserved for interactive controls). Italic is reserved for the Home heading. -->
     <Style x:Key="PageTitle" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="29"/>
-      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="FontSize" Value="32"/>
+      <Setter Property="FontWeight" Value="Light"/>
       <Setter Property="FontStyle" Value="Normal"/>
       <Setter Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
     </Style>
     <Style x:Key="PopupTitle" TargetType="TextBlock">
-      <!-- Phase D (approved popup mockups): 22 Medium. -->
       <Setter Property="FontSize" Value="22"/>
       <Setter Property="FontWeight" Value="Medium"/>
       <Setter Property="FontStyle" Value="Normal"/>
       <Setter Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
     </Style>
     <Style x:Key="CardTitle" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="18"/>
-      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="FontSize" Value="19"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="FontStyle" Value="Normal"/>
-      <Setter Property="Foreground" Value="{DynamicResource TealTextBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
     </Style>
     <Style TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource TealTextBrush}"/>
@@ -85,7 +109,7 @@
       <Setter Property="local:Motion.Glow" Value="0.08"/>
       <Setter Property="BorderThickness" Value="0"/>
       <Setter Property="BorderBrush" Value="Transparent"/>
-      <Setter Property="Padding" Value="14,9"/>
+      <Setter Property="Padding" Value="16,0"/>
       <Setter Property="Height" Value="44"/>
       <Setter Property="FontSize" Value="{DynamicResource ActionFontSize}"/>
       <Setter Property="HorizontalContentAlignment" Value="Center"/>
@@ -259,6 +283,21 @@
       <Setter Property="local:Motion.Glow" Value="0.13"/>
       <Setter Property="local:Motion.OuterGlow" Value="True"/>
     </Style>
+    <!-- Primary & Quiet buttons unified with AccentOutlineButton (owner direction, 2026-11-26): exact Boost look, hover glow, and click motion. -->
+    <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource AccentOutlineButton}">
+      <Setter Property="Height" Value="40"/>
+      <Setter Property="Padding" Value="20,0"/>
+      <Setter Property="FontSize" Value="{DynamicResource SupportFontSize}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="QuietButton" TargetType="Button" BasedOn="{StaticResource AccentOutlineButton}">
+      <Setter Property="Height" Value="38"/>
+      <Setter Property="Padding" Value="16,0"/>
+      <Setter Property="FontSize" Value="{DynamicResource SupportFontSize}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
     <!-- Popups (Phase D, the approved mockups): one card look (22 corners, popup fill, glass edge, 28 padding) over a plate that carries the shadow (the shadow
          lives in MainWindow.xaml on that plate, so no text is ever drawn through an effect), and one button row: the action as a 40 high pill at the left, the way
          out as a quiet text button right beside it. -->
@@ -303,7 +342,7 @@
       <Setter Property="CornerRadius" Value="22"/>
       <Setter Property="IsHitTestVisible" Value="False"/>
     </Style>
-    <Style x:Key="PopupAction" TargetType="Button" BasedOn="{StaticResource AccentOutlineButton}">
+    <Style x:Key="PopupAction" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
       <Setter Property="Height" Value="40"/>
       <Setter Property="Padding" Value="24,0"/>
       <Setter Property="FontSize" Value="{DynamicResource SupportFontSize}"/>
@@ -331,6 +370,7 @@
       <Setter Property="HorizontalAlignment" Value="Left"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
+    <Style x:Key="ChoicePill" TargetType="Border" BasedOn="{StaticResource SortPill}"/>
     <!-- One choice of a small segmented pill (the uninstall search depth, the sort pills): Tag On = chosen (the accent selected look). -->
     <Style x:Key="SegmentChoice" TargetType="Button" BasedOn="{StaticResource TextButton}">
       <Setter Property="Height" Value="32"/>
@@ -486,41 +526,47 @@
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
-    <!-- On/off switch for settings rows: still a CheckBox (same bindings and automation), 44 x 24 DIP pill.
-         Off: neutral ring and muted knob. On: the Tag accent fills the pill and the knob takes the window color.
-         The knob slides and colors ease with the shared 280 ms timing; hover only fades a neutral ring. -->
+    <Style x:Key="SwitchFocusVisual">
+      <Setter Property="Control.Template"><Setter.Value>
+        <ControlTemplate>
+          <Border Margin="-4" CornerRadius="17" BorderThickness="2" BorderBrush="{DynamicResource TealTextBrush}" IsHitTestVisible="False"/>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <!-- On/off switch (46 x 26 full-round pill with frosted-glass knob, 380 ms smooth glide). -->
     <Style x:Key="SwitchCheckBox" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+      <Setter Property="Tag" Value="{DynamicResource SwitchOnBrush}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource SwitchFocusVisual}"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="CheckBox">
-          <Grid x:Name="Root" Width="44" Height="24" Background="Transparent" UseLayoutRounding="False" SnapsToDevicePixels="False">
-            <Border x:Name="Surface" CornerRadius="12" Background="{DynamicResource WindowBrush}"/>
-            <Border x:Name="Outline" CornerRadius="12" BorderThickness="1.5" BorderBrush="{DynamicResource FaintBrush}"/>
-            <Border x:Name="HoverRing" CornerRadius="12" BorderThickness="1.5" BorderBrush="{DynamicResource MutedBrush}" Opacity="0"/>
-            <Border x:Name="OnFill" CornerRadius="12" Background="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Opacity="0"/>
-            <Grid x:Name="Knob" Width="16" Height="16" HorizontalAlignment="Left" Margin="4,0,0,0">
+          <Grid x:Name="Root" Width="46" Height="26" Background="Transparent" UseLayoutRounding="True" SnapsToDevicePixels="False">
+            <Border x:Name="Surface" CornerRadius="13" Background="{DynamicResource SwitchTrackBrush}" BorderThickness="1" BorderBrush="{DynamicResource SwitchTrackEdgeBrush}"/>
+            <Border x:Name="OnFill" CornerRadius="13" Background="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" BorderThickness="1" BorderBrush="{DynamicResource SwitchOnEdgeBrush}" Opacity="0"/>
+            <Grid x:Name="Knob" Width="20" Height="20" HorizontalAlignment="Left" Margin="3,0,0,0">
               <Grid.RenderTransform><TranslateTransform x:Name="KnobShift" X="0"/></Grid.RenderTransform>
-              <Ellipse x:Name="KnobOff" Fill="{DynamicResource MutedBrush}"/>
-              <Ellipse x:Name="KnobOn" Fill="{DynamicResource WindowBrush}" Opacity="0"/>
+              <Ellipse Width="20" Height="20" Margin="0,1,0,-1" Fill="#240B1726" IsHitTestVisible="False"/>
+              <Ellipse x:Name="KnobOff" Width="20" Height="20" Fill="{DynamicResource SwitchKnobBrush}" Stroke="{DynamicResource SwitchKnobEdgeBrush}" StrokeThickness="1"/>
+              <Grid x:Name="KnobOn" Opacity="0" IsHitTestVisible="False">
+                <Ellipse Width="20" Height="20" Margin="0,1,0,-1" Fill="#380B1726"/>
+                <Ellipse Width="20" Height="20" Fill="{DynamicResource SwitchOnKnobBrush}" Stroke="{DynamicResource SwitchOnKnobEdgeBrush}" StrokeThickness="1"/>
+              </Grid>
             </Grid>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="HoverRing" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.EnterActions>
-              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="HoverRing" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.ExitActions>
-            </Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Trigger.EnterActions><BeginStoryboard><Storyboard>
-                <DoubleAnimation Storyboard.TargetName="OnFill" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
-                <DoubleAnimation Storyboard.TargetName="KnobOn" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
-                <DoubleAnimation Storyboard.TargetName="KnobShift" Storyboard.TargetProperty="X" To="20" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="Surface" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.38"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="OnFill" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.38"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="KnobOn" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.38"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="KnobShift" Storyboard.TargetProperty="X" To="20" Duration="0:0:0.38"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
               </Storyboard></BeginStoryboard></Trigger.EnterActions>
               <Trigger.ExitActions><BeginStoryboard><Storyboard>
-                <DoubleAnimation Storyboard.TargetName="OnFill" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
-                <DoubleAnimation Storyboard.TargetName="KnobOn" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
-                <DoubleAnimation Storyboard.TargetName="KnobShift" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="Surface" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.38"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="OnFill" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.38"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="KnobOn" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.38"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                <DoubleAnimation Storyboard.TargetName="KnobShift" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.38"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
               </Storyboard></BeginStoryboard></Trigger.ExitActions>
             </Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Outline" Property="BorderBrush" Value="{DynamicResource MutedBrush}"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -530,16 +576,24 @@
          reveals its switches with the shared height/opacity accordion. The chevron eases like the Review categories. -->
     <!-- Choice chip: one option of a small set (threshold, interval). Quiet pill; the chosen one takes the theme accent on a raised surface.
          The label ink eases like every other text control; hover never scales anything. -->
+    <Style x:Key="ChipFocusVisual">
+      <Setter Property="Control.Template"><Setter.Value>
+        <ControlTemplate>
+          <Border Margin="-2" CornerRadius="18" BorderThickness="2" BorderBrush="{DynamicResource TealTextBrush}" IsHitTestVisible="False"/>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
     <Style x:Key="ChoiceChip" TargetType="RadioButton">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="FontSize" Value="{DynamicResource SupportFontSize}"/>
-      <!-- The gap is the chip margin (not inside its template), so the bar measures exactly the chip when it draws the selected pill behind it. -->
-      <Setter Property="Margin" Value="0,0,6,0"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource ChipFocusVisual}"/>
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="Margin" Value="0"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="RadioButton">
-          <Border x:Name="Pill" CornerRadius="10" Padding="13,7" Background="Transparent">
-            <TextBlock x:Name="Label" Text="{TemplateBinding Content}" local:Motion.Ink="{DynamicResource MutedBrush}" HorizontalAlignment="Center"/>
+          <Border x:Name="Pill" CornerRadius="16" Padding="14,0" Background="Transparent">
+            <TextBlock x:Name="Label" Text="{TemplateBinding Content}" local:Motion.Ink="{DynamicResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Label" Property="local:Motion.Ink" Value="{DynamicResource TextBrush}"/></Trigger>
@@ -547,7 +601,6 @@
               <Setter Property="local:SegmentPanel.IsSelected" Value="True"/>  <!-- the bar (a SegmentPanel) draws the raised pill and springs it here -->
               <Setter TargetName="Label" Property="local:Motion.Ink" Value="{DynamicResource TealTextBrush}"/>
             </Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Pill" Property="Background" Value="{DynamicResource RaisedBrush}"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -597,7 +650,7 @@
         <ControlTemplate TargetType="ScrollViewer">
           <Grid>
             <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="{TemplateBinding Padding}" CanContentScroll="{TemplateBinding CanContentScroll}"/>
-            <ScrollBar x:Name="PART_VerticalScrollBar" Orientation="Vertical" HorizontalAlignment="Right" Margin="0,0,4,0" Width="10" MinWidth="0" Cursor="Arrow" Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}" Value="{TemplateBinding VerticalOffset}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+            <ScrollBar x:Name="PART_VerticalScrollBar" Orientation="Vertical" HorizontalAlignment="Right" Margin="0,14,4,14" Width="10" MinWidth="0" Cursor="Arrow" Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}" Value="{TemplateBinding VerticalOffset}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
           </Grid>
         </ControlTemplate>
       </Setter.Value></Setter>
@@ -703,5 +756,6 @@
         </EventTrigger>
       </Style.Triggers>
     </Style>
+    </ResourceDictionary>
   </Application.Resources>
 </Application>

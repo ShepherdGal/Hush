@@ -49,7 +49,7 @@ internal static class PerformanceRuleChecks
         // 6. Transparent windows: the main and setup windows, the two popups. Anything else is a new layered window (each costs a full copy per frame).
         check(Only(new Regex(@"AllowsTransparency"), "MainWindow.xaml", "Setup/SetupWindow.xaml", "UI/HelpMark.cs", "UI/WindowGlass.cs"), "Rule: AllowsTransparency only on the app windows and the two popups (each layered window costs a copy of its pixels per frame)");
         // 7. Nothing on the UI path may block: sleeps and waits belong to code that already runs on a worker (the engine, Windows tools), never in window code.
-        check(Only(new Regex(@"Thread\.Sleep|\.GetAwaiter\(\)\.GetResult\(\)|\.Wait\("), "Cleaning/CleanupEngine.cs", "Cleaning/SystemTools.cs", "SmartBoost/MemoryBooster.cs", "SmartBoost/ProcessManager.cs", "Admin/AdminMode.cs", "WindowsSettings/ServiceTuning.cs", "WindowsSettings/WindowsUpdateSwitch.cs"),
+        check(Only(new Regex(@"Thread\.Sleep|\.GetAwaiter\(\)\.GetResult\(\)|\.Wait\("), "Cleaning/CleanupEngine.cs", "Cleaning/SystemTools.cs", "SmartBoost/MemoryBooster.cs", "SmartBoost/ProcessManager.cs", "Admin/AdminMode.cs", "WindowsSettings/ServiceTuning.cs", "WindowsSettings/WindowsUpdateSwitch.cs", "Native/ToolRunner.cs"),
             "Rule: no Thread.Sleep or blocking wait in window code (only the engine and Windows-tool classes, which run on a worker)");
         // 8. The popup/help marks are built when first shown, never per row.
         check(Text(Path.Combine(source, "UI", "HelpMark.cs")).Contains("EnsurePopup()") && !new Regex(@"private readonly Popup popup = new").IsMatch(Text(Path.Combine(source, "UI", "HelpMark.cs"))),
@@ -65,8 +65,54 @@ internal static class PerformanceRuleChecks
         check(WindowGlass.Choose(["--layered"], 26200, true) == WindowLook.Layered && WindowGlass.Choose(["--LAYERED", "--glass"], 26200, true) == WindowLook.Layered
             && WindowGlass.Choose(["--glass"], 19045, true) == WindowLook.Glass && WindowGlass.Choose(["--mica"], 26200, true) == WindowLook.Glass,
             "Window look: --layered always wins, --glass forces Glass, and an unknown flag (the parked --mica) changes nothing");
-        // 10. Modal popups use the shared dark scrim.
+        // 10. Modal popups use the shared dark scrim (Evening #9E060B14).
         string app = Text(Path.Combine(source, "App.xaml"));
-        check(Regex.IsMatch(app, @"ModalShadeBrush"" Color=""#[A-F0-9]{2}0C1016"""), "Rule: popups sit on the shared ModalShadeBrush scrim");
+        check(Regex.IsMatch(app, @"ModalShadeBrush"" Color=""#[A-F0-9]{2}060B14"""), "Rule: popups sit on the shared ModalShadeBrush scrim");
+        // 11. Phase 4A (owner, December 4, 2026): anything that takes time shows eased motion, and anything that can be stopped has a Cancel. Every async method
+        // of a window must be listed in UI/LongActions.cs with its motion and its stop decision; what an entry names must exist and be used.
+        var asyncMethod = new Regex(@"async (?:void|Task(?:<[^>]+>)?) (\w+)\(");
+        var windowCode = new Dictionary<string, string>();
+        foreach (string path in files.Where(path => path.EndsWith(".cs") && Regex.IsMatch(Text(path), @"partial class MainWindow\b|class SetupWindow\b")))
+        {
+            string text = Text(path);
+            string prefix = Relative(source, path).StartsWith("Setup/SetupWindow", StringComparison.Ordinal) ? "SetupWindow." : "";
+            foreach (Match match in asyncMethod.Matches(text)) windowCode[prefix + match.Groups[1].Value] = text;
+        }
+        var listed = LongActions.All.Select(action => action.Method).ToList();
+        check(listed.Distinct().Count() == listed.Count, "Rule (4A): UI/LongActions.cs lists each action once");
+        var missing = windowCode.Keys.Where(method => !listed.Contains(method)).Order().ToList();
+        var stale = listed.Where(method => !windowCode.ContainsKey(method)).ToList();
+        check(windowCode.Count > 100 && missing.Count == 0,
+            "Rule (4A): every async action in a window is listed in UI/LongActions.cs with its motion and its stop decision" + (missing.Count > 0 ? ": not listed: " + string.Join(", ", missing) : ""));
+        check(stale.Count == 0, "Rule (4A): UI/LongActions.cs lists no action that no longer exists" + (stale.Count > 0 ? ": " + string.Join(", ", stale) : ""));
+        string windowsXaml = Text(Path.Combine(source, "MainWindow.xaml")) + Text(Path.Combine(source, "Setup", "SetupWindow.xaml"));
+        bool Named(string name) => windowsXaml.Contains($"x:Name=\"{name}\"", StringComparison.Ordinal);
+        static bool Element(string value) => Regex.IsMatch(value, "^[A-Z][A-Za-z0-9]+$");
+        string[] sharedMotions = ["gauge", "row bar", "update bar", "boost sequence", "result popup", ""];
+        string allWindowCode = string.Concat(windowCode.Values.Distinct());   // a must-finish line may be set by a shared helper in another window file
+        var problems = new List<string>();
+        foreach (var action in LongActions.All)
+        {
+            string code = windowCode.GetValueOrDefault(action.Method, "");
+            if (action.Stop is not StopChoice.Cancel && action.Why.Trim().Length == 0) problems.Add(action.Method + ": no written reason");
+            if (action.Stop is StopChoice.Cancel or StopChoice.MustFinish && action.Wait.Length == 0) problems.Add(action.Method + ": no motion");
+            if (!Element(action.Wait) && !sharedMotions.Contains(action.Wait)) problems.Add(action.Method + ": unknown motion " + action.Wait);
+            if (Element(action.Wait) && !Named(action.Wait)) problems.Add(action.Method + ": " + action.Wait + " is not in the window");
+            if (Element(action.Wait) && !code.Contains(action.Wait + ".", StringComparison.Ordinal)) problems.Add(action.Method + ": its file never uses " + action.Wait);
+            if (action.Stop == StopChoice.Cancel)
+            {
+                if (action.Cancel.Length == 0) problems.Add(action.Method + ": marked Cancel but names none");
+                else if (action.Cancel == "built-in" && !code.Contains(action.Wait + ".AllowCancel(", StringComparison.Ordinal)) problems.Add(action.Method + ": no AllowCancel on " + action.Wait);
+                else if (Element(action.Cancel) && !Named(action.Cancel)) problems.Add(action.Method + ": " + action.Cancel + " is not in the window");
+            }
+            if (action.Stop == StopChoice.MustFinish && Element(action.Wait) && !allWindowCode.Contains(action.Wait + ".MustFinish(", StringComparison.Ordinal) && !allWindowCode.Contains(action.Wait + ".Show(", StringComparison.Ordinal))
+                problems.Add(action.Method + ": must finish but never says why on screen");
+        }
+        check(problems.Count == 0, "Rule (4A): each long action shows motion and either offers Cancel or says on screen why it must finish" + (problems.Count > 0 ? ": " + string.Join("; ", problems.Take(8)) : ""));
+        // No bare "Working…" text: a status line or button that only says what is happening (ending in an ellipsis) while nothing moves. The gauge's own status
+        // line (MainWindow.xaml.cs) is the one exception: the gauge cue moves beside it.
+        var bare = new Regex(@"(?:Status|Note|Summary|Text|Content)\s*=\s*\$?""(?:Running|Measuring|Searching|Checking|Backing up|Restoring|Removing|Installing|Stopping|Ending|Trimming)[^""]*…""");
+        check(Only(bare, "MainWindow.xaml.cs", "UI/WaitSteps.cs"), "Rule (4A): no bare \"Working…\" status texts outside the gauge's own status line (use the shared WaitSteps)");
+
     }
 }

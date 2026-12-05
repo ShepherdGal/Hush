@@ -454,7 +454,7 @@ internal sealed class RealServiceSystem : IServiceSystem
         foreach (string block in Regex.Split(output, @"\r?\n\r?\n"))
         {
             var name = Regex.Match(block, @"SERVICE_NAME:\s*(\S+)"); var state = Regex.Match(block, @"STATE\s*:\s*(\d+)"); var pid = Regex.Match(block, @"PID\s*:\s*(\d+)");
-            if (name.Success && state.Success) result[name.Groups[1].Value] = (state.Groups[1].Value == "4", pid.Success ? int.Parse(pid.Groups[1].Value) : 0);
+            if (name.Success && state.Success) result[name.Groups[1].Value] = (state.Groups[1].Value == "4", pid.Success ? int.Parse(pid.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0);
         }
     }
 
@@ -510,7 +510,7 @@ internal sealed class RealServiceSystem : IServiceSystem
     {
         var (code, output) = Run("sc.exe", "query", name);
         var match = Regex.Match(output, @"STATE\s*:\s*(\d+)");
-        return code == 0 && match.Success ? int.Parse(match.Groups[1].Value) : null;
+        return code == 0 && match.Success ? int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
     }
 
     private static void Wait(string name, int state)
@@ -545,13 +545,11 @@ internal sealed class RealServiceSystem : IServiceSystem
     }
 
     // Also used by RealTaskSystem for schtasks.exe: arguments through ArgumentList, output read asynchronously, a 30 s limit and a kill on timeout.
+    // The tool is always started from System32 by its full path (the shared ToolRunner).
     internal static (int Code, string Output) Run(string file, params string[] arguments)
     {
-        var start = new ProcessStartInfo(file) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (string argument in arguments) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new IOException("Windows did not start " + file + ".");
-        var output = process.StandardOutput.ReadToEndAsync(); var errors = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(30000)) { try { process.Kill(); } catch { } throw new IOException(file + " did not answer."); }
-        return (process.ExitCode, output.GetAwaiter().GetResult() + errors.GetAwaiter().GetResult());
+        var result = ToolRunner.Run(new ToolStart { File = WindowsTool.In(file), Arguments = arguments, Limit = TimeSpan.FromSeconds(30) });
+        if (!result.Exited) throw new IOException(file + " did not answer.");
+        return (result.ExitCode, result.Output + result.Error);
     }
 }

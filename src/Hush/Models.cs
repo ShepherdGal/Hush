@@ -127,22 +127,20 @@ internal sealed record CleanupResult(int Deleted, int Skipped, long Bytes, bool 
 
 public static class SafetyPalette
 {
-    // The one primary accent per theme: in Dark the person's choice (Settings > Appearance, AccentPalette; this is the DEFAULT, the icon's blue), a softer,
-    // readable blue in Light (about 4:1 on the Light panel). The gauge, accent text, checkboxes, switches and Safe items all take this single color; never a
-    // per-control shade. The window resolves the chosen Dark swatch itself (MainWindow.AccentColor).
-    public static string Accent(bool light) => light ? "#4C7BC8" : AccentPalette.All[0].Color;
+    // The one primary accent per theme: Hush blue by default (#8DB8F2 Night / #2F6BC2 Light; Settings > Appearance offers 6 colorful choices).
+    public static string Accent(bool light) => AccentPalette.All[0].For(light);
     // The ONE red in Hush: the Clean button. Advanced items and every other red element use exactly this value (never a second red).
     // The literals below and in App.xaml are the only red-family colors allowed in the source; a test scans for any other.
     public static string Danger(bool light) => light ? "#B54428" : "#FF795C";
-    // Review is orange and Advanced is the Clean button's red, so the three risk levels read apart at a glance.
-    public static string Color(SafetyLevel level) => level switch { SafetyLevel.Safe => Good(false), SafetyLevel.Review => "#FFA24D", _ => Danger(false) };
-    // The calm green: Safe items on the Review page and positive status ("You're up to date"). Green, amber, red read as one traffic-light set.
-    public static string Good(bool light) => light ? "#2E8B57" : "#5CC98F";
-    // Safe is the calm green, Review is amber (a golden amber in Light so it stays clearly apart from the red), Advanced is the Clean red.
+    // Review is amber and Advanced is the Clean button's red, so the three risk levels read apart at a glance.
+    public static string Color(SafetyLevel level) => level switch { SafetyLevel.Safe => Good(false), SafetyLevel.Review => "#F2C26B", _ => Danger(false) };
+    // Evening / Morning status green: Safe items and positive status ("You're up to date"). Green, amber, red read as one traffic-light set.
+    public static string Good(bool light) => light ? "#1E9450" : "#62C47F";
+    // Safe is calm green, Review is Evening/Morning amber (readable on pale Morning surfaces too), Advanced is the Clean red.
     public static string Text(SafetyLevel level, bool light) => level switch
     {
         SafetyLevel.Safe => Good(light),
-        SafetyLevel.Review => light ? "#E8A02E" : "#FFA24D",
+        SafetyLevel.Review => light ? "#B77A0B" : "#F2C26B",
         _ => Danger(light)
     };
     public static string Label(SafetyLevel level) => level switch { SafetyLevel.Safe => "Safe", SafetyLevel.Review => "Review recommended", _ => "Advanced · explicit consent" };

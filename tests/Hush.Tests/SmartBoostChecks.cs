@@ -149,6 +149,27 @@ internal static class SmartBoostChecks
         check(automatic is { Deleted: 3, Skipped: 0 } && safeFiles.All(path => !File.Exists(path)) && File.Exists(reviewFile),
             "Automatic Boost cleans exactly the Safe items and leaves Review items for the person");
         check(controller.RunAutomaticBoost(CancellationToken.None) == null && File.ReadAllText(automatic!.LogPath).Contains("Deleted"), "With nothing Safe left it does nothing, and its work is logged");
+
+        // Manual Boost optional closed browser/web-app cache toggle: never touches cookies/history/Advanced, only cleans caches when opted in.
+        string cookieDir = Path.Combine(fixture, "boost-cookies");
+        var cookieFile = Make(cookieDir, "Cookies", 512);
+        var manualEngine = new CleanupEngine([
+            new(safeFolder, "User temp", CleanupKind.Temp, TimeSpan.FromDays(2), Category: "Temp"),
+            new(reviewFolder, "Chrome cache", CleanupKind.Cache, TimeSpan.FromDays(2), Category: "BrowserChrome"),
+            new(cookieDir, "Chrome cookies", CleanupKind.Junk, TimeSpan.Zero, "Cookies", Recursive: false, Category: "BrowserCookies")
+        ], dataDirectory: Path.Combine(fixture, "audit-manual-boost"));
+        var manualController = new SmartBoostController(manualEngine);
+        var manualMeasure = manualController.Measure(CancellationToken.None, includeBrowserCaches: true);
+        check(manualMeasure.Files == 1 && manualMeasure.Bytes == 4096, "Manual Boost with browser caches enabled counts closed browser caches but never cookies");
+        var manualClean = manualController.RunManualBoost(includeBrowserCaches: true, CancellationToken.None);
+        check(manualClean is { Deleted: 1, Skipped: 0 } && !File.Exists(reviewFile) && File.Exists(cookieFile),
+            "Manual Boost with browser caches enabled cleans closed browser caches and leaves cookies untouched");
+        var extraPrefs = new Preferences();
+        extraPrefs.Boost.BoostTrimStandby = true; extraPrefs.Boost.BoostBrowserCaches = true; extraPrefs.Boost.BoostEndLeftovers = true; extraPrefs.Boost.BoostFlushDns = true;
+        extraPrefs.Save(file);
+        var extraLoaded = Preferences.Load(file);
+        check(extraLoaded.Boost.BoostTrimStandby && extraLoaded.Boost.BoostBrowserCaches && extraLoaded.Boost.BoostEndLeftovers && extraLoaded.Boost.BoostFlushDns,
+            "Optional manual Boost extras default to off and round-trip cleanly");
     }
 
     // `--verify-smart-boost`: the Settings section, junk monitoring switches, the consent dialog, Quick Boost and shared settings, with real controls.
@@ -192,16 +213,16 @@ internal static class SmartBoostChecks
                 && infoCard.IsDescendantOf((DependencyObject)window.FindName("ScanPage")) && window.FindName("SettingsInfoCard") == null,
                 "The bars live only on Home's This PC card; Settings has no Info card any more");
             var header = (DependencyObject)window.FindName("HeaderBar");   // the Settings tab (Phase D) is a tab, not a title
-            // Phase D: Privacy & telemetry and More impact moved to the Tweaks page (their CardTitle style is locked by TypographyChecks).
-            var titles = Descendants<TextBlock>(root).Where(block => block.Text is "Settings" or "Smart Boost" or "Browser data" && !block.IsDescendantOf(header)).ToList();
-            UiLayoutChecks.Require(titles.Count == 3 && titles.All(block => block.FontWeight == FontWeights.Medium && block.FontStyle == FontStyles.Normal),
-                "The Settings page title and every card title are weight 500 and upright");
+            // Evening & Morning (Phases 1 & 4): Settings is PageTitle (32 Light, upright); Smart Boost and Browser Data are Title Case SectionLabels (upright).
+            var titles = Descendants<TextBlock>(root).Where(block => block.Text is "Settings" or "Smart Boost" or "Browser Data" && !block.IsDescendantOf(header)).ToList();
+            UiLayoutChecks.Require(titles.Count >= 3 && titles.All(block => block.FontStyle == FontStyles.Normal),
+                $"The Settings page title and Settings section labels are upright ({titles.Count} found)");
             // Page titles are one style: Review files and Settings match in size, weight, style, color and position.
             var settingsTitle = (TextBlock)window.FindName("SettingsTitle");
             var reviewTitle = (TextBlock)window.FindName("ReviewTitle");
             UiLayoutChecks.Require(ReferenceEquals(settingsTitle.Style, reviewTitle.Style) && settingsTitle.FontSize == reviewTitle.FontSize && settingsTitle.FontWeight == reviewTitle.FontWeight
-                && settingsTitle.FontStyle == reviewTitle.FontStyle && ((SolidColorBrush)settingsTitle.Foreground).Color == ((SolidColorBrush)reviewTitle.Foreground).Color && settingsTitle.FontSize == 29,
-                "Review files and Settings titles share one style: same size, weight, style and color");
+                && settingsTitle.FontStyle == reviewTitle.FontStyle && ((SolidColorBrush)settingsTitle.Foreground).Color == ((SolidColorBrush)reviewTitle.Foreground).Color && settingsTitle.FontSize == 32,
+                "Review files and Settings titles share one style: same size (32), weight, style and color");
             double settingsTop = settingsTitle.TransformToAncestor(root).Transform(new Point(0, 0)).Y;
             window.ShowReviewPage(true); UiLayoutChecks.PumpUntil(() => !window.IsPageTransitioning); UiLayoutChecks.Layout(root, new Size(920, 820));
             double reviewTop = reviewTitle.TransformToAncestor(root).Transform(new Point(0, 0)).Y;

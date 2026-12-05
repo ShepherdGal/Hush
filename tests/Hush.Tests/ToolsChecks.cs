@@ -197,7 +197,7 @@ internal static class ToolsChecks
             // at most three things worth a look and reads nothing; the window keeps its one 920 size.
             var card = Find<Expander>("ToolsProgramsSection");
             var tiles = Find<ItemsControl>("ToolTiles");
-            check(window.ToolsHomeShown && tiles.IsVisible && tiles.Items.Count == 11 && window.ToolRail[0].Key == "Overview" && window.ToolRail[0].Open
+            check(window.ToolsHomeShown && tiles.IsVisible && tiles.Items.Count == 6 && window.ToolRail[0].Key == "Overview" && window.ToolRail[0].Open
                 && Find<FrameworkElement>("ToolsOverview").IsVisible && window.ToolSuggestions.Count is > 0 and <= 3 && !card.IsVisible
                 && window.ProgramRows.Count == 0 && window.StoreAppRows.Count == 0 && window.MaxWidth <= 921,
                 $"Tools opens on the Overview with the rail at the left ({tiles.Items.Count} entries, {window.ToolSuggestions.Count} suggestions) and reads nothing");
@@ -205,7 +205,7 @@ internal static class ToolsChecks
             programsSuggestion.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             UiLayoutChecks.PumpUntil(() => window.ProgramRows.Count == 3);
             check(Find<Grid>("ToolsPage").IsVisible && card.IsVisible && window.OpenTool == "Programs" && !Find<FrameworkElement>("ToolsOverview").IsVisible && window.MaxWidth <= 921
-                && window.ToolRail.Single(entry => entry.Open).Key == "Programs" && !Find<Expander>("ToolsStoreSection").IsVisible && window.StoreAppRows.Count == 0,
+                && window.ToolRail.Single(entry => entry.Open).Key == "Apps" && !Find<Expander>("ToolsStoreSection").IsVisible && window.StoreAppRows.Count == 0,
                 "A suggestion opens its tool in the card beside the rail (only it is read), Programs is marked, and the window stays 920 wide");
             check(Find<TextBlock>("ProgramsSummary").Text.StartsWith("3 programs installed") && window.ProgramRows.Single(r => r.Name == "Zed Editor").ActionLabel == "Remove leftovers",
                 "Opening Programs lists them; one whose uninstaller is gone offers Remove leftovers");
@@ -220,13 +220,13 @@ internal static class ToolsChecks
             Click("SortBySizeButton");
             check(window.ProgramRows.All(row => !row.HasIcon && row.TileBrush is System.Windows.Media.SolidColorBrush) && ReferenceEquals(ProgramIcons.TileFor("Zed Editor"), ProgramIcons.TileFor("Zed Editor")),
                 "A program without a readable icon gets a letter tile in a color that always follows its name");
-            // A tile shows its tool in the card; the choice is remembered for the next visit.
-            var storeEntry = UiLayoutChecks.Descendants<Button>(tiles).Single(button => (button.Tag as TweaksTab)?.Key == "Store");
-            storeEntry.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            // The 6-category pill bar swaps its category into the card, sub-tabs swap tools, and the choice is remembered for the next visit.
+            window.ShowTool("Store");
             UiLayoutChecks.PumpUntil(() => window.StoreAppRows.Count == 1);
-            check(Find<Expander>("ToolsStoreSection").IsVisible && !card.IsVisible && window.ToolRail.Single(entry => entry.Open).Key == "Store"
+            check(Find<Expander>("ToolsStoreSection").IsVisible && !card.IsVisible && window.ToolRail.Single(entry => entry.Open).Key == "Apps"
+                && window.ToolSubTabsShown.Single(sub => sub.Open).Key == "Store"
                 && Preferences.Load(Path.Combine(pc.Root, "data", "preferences.json")).LastTool == "Store",
-                "A rail entry swaps its tool into the card, the rail marks it, and the choice is remembered");
+                "A tool opens its parent category pill and sub-tab, and the choice is remembered");
             // Owner, November 21, 2026: the rail's highlight lands exactly on the entry even when the click arrives during the button's press shrink.
             var railPanel = UiLayoutChecks.Descendants<SegmentPanel>(tiles).Single();
             var registryButton = UiLayoutChecks.Descendants<Button>(tiles).Single(button => (button.Tag as TweaksTab)?.Key == "Registry");
@@ -265,15 +265,15 @@ internal static class ToolsChecks
             var overviewEntry = UiLayoutChecks.Descendants<Button>(tiles).Single(button => (button.Tag as TweaksTab)?.Key == "Overview");
             overviewEntry.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             check(window.ToolsHomeShown && Find<FrameworkElement>("ToolsOverview").IsVisible && !Find<Expander>("ToolsExtensionsSection").IsVisible && Find<TextBlock>("ToolsTitle").Text == "Tools"
-                && window.ToolRail.Single(entry => entry.Key == "Extensions").Hint == "3 extensions",
-                "The rail's Overview entry returns to the Overview, and the rail's hints say what is known (3 extensions)");
+                && window.ToolRail.Select(entry => entry.Key).SequenceEqual(["Overview", "Apps", "Storage", "Performance", "Registry", "Repair"]),
+                "The 6-category bar's Overview entry returns to the Overview");
             Click("ToolsButton");
             check(window.ToolsHomeShown, "The Tools tab while on the Overview stays there");
             window.ShowTool("Programs"); Click("ToolsButton");
             check(window.ToolsHomeShown, "The Tools tab while a tool is open returns to the Overview");
             if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string homeShots)
             {
-                UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(homeShots, "tools-home-dark.png"));
+                UiLayoutChecks.Wait(800); UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(homeShots, "tools-home-dark.png"));
                 window.ToggleTheme(); UiLayoutChecks.Wait(500); UiLayoutChecks.Layout(root, new Size(920, 820));
                 UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(homeShots, "tools-home-light.png"));
                 window.ToggleTheme(); UiLayoutChecks.Wait(500);

@@ -149,6 +149,10 @@ static void RunChecks()
         if (TestAreas.Wanted("registry-tools")) RegistryToolsChecks.RunEngine(fixture, Check);
         if (TestAreas.Wanted("updates")) SystemCareChecks.RunEngine(fixture, Check);
         if (TestAreas.Wanted("repair")) DeviceRepairChecks.RunEngine(fixture, Check);
+        if (TestAreas.Wanted("storage-tools")) StorageToolsChecks.RunEngine(fixture, Check);
+        if (TestAreas.Wanted("perf-tools")) PerformanceToolsChecks.RunEngine(fixture, Check);
+        if (TestAreas.Wanted("care")) CareToolsChecks.Run(fixture, Check);
+        if (TestAreas.Wanted("phase-d")) PhaseDChecks.RunEngine(Check);
         if (TestAreas.Wanted("tray")) TrayChecks.Run(fixture, Check);
         if (TestAreas.Wanted("silent")) SilentToolChecks.Run(fixture, Check);
         if (TestAreas.Wanted("windows-update")) WindowsUpdateChecks.RunEngine(fixture, Check);

@@ -76,6 +76,8 @@ public partial class MainWindow : Window
         var tasks = taskSystem ?? TaskSystemFactory();
         serviceTuning = new ServiceTuning(services, Path.Combine(dataFolder, "Windows settings"));
         repairServices = services;   // Device repair reads and starts the Bluetooth services through the same system
+        gameSessionFolder = Path.Combine(dataFolder, "Windows settings");   // the Game session keeps its way back beside the other Windows histories
+        Loaded += (_, _) => RestoreGameSessionIfLeft();
         taskTuning = new TaskTuning(tasks, TaskHistoryDirectory ?? Path.Combine(dataFolder, "Windows settings"));
         this.memoryBooster = memoryBooster ?? new WindowsMemoryBooster();
         this.processManager = processManager ?? new WindowsProcessManager();
@@ -553,9 +555,9 @@ public partial class MainWindow : Window
             // Remember where the scan is. Scans move through most locations in a blink, so the name is only shown (below) when one takes a while.
             // The clock restarts only when the scan moves to a different location: a huge folder keeps reporting new files, but the person still
             // deserves to see which place is taking the time (the gauge share of one location is small).
-            if (p.Location is not ("Complete" or "Preparing scan") && !string.Equals(scanLocation, p.Location.Replace("Discovering ", ""), StringComparison.OrdinalIgnoreCase))
+            if (p.Location is not ("Complete" or "Preparing scan") && !string.Equals(scanLocation, p.Location.Replace("Discovering ", "", StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase))
             {
-                scanLocation = p.Location.Replace("Discovering ", "");
+                scanLocation = p.Location.Replace("Discovering ", "", StringComparison.Ordinal);
                 scanProgressTick = Environment.TickCount64;
                 if (stillLookingShown) { stillLookingShown = false; StatusTitle.Text = "Searching files…"; }
             }
@@ -1003,9 +1005,9 @@ public partial class MainWindow : Window
             : selected == 0 ? "Nothing selected yet"
             : $"{Sizes.Format(SelectedBytes)} selected in {(selectedCategories == 1 ? "1 category" : $"{selectedCategories:N0} categories")}";
         // The total found, at the right of the title: the size large, its unit small, what it was found in under it.
-        string total = Sizes.Format(foundBytes); int space = total.LastIndexOf(" ");
+        string total = Sizes.Format(foundBytes); int space = total.LastIndexOf(' ');
         ReviewTotalValue.Text = space > 0 ? total[..space] : total; ReviewTotalUnit.Text = space > 0 ? " " + total[(space + 1)..] : "";
-        ReviewTotalDetail.Text = FoundSummary().Replace(" found · " + Sizes.Format(foundBytes), "").Insert(0, "found in ");
+        ReviewTotalDetail.Text = FoundSummary().Replace(" found · " + Sizes.Format(foundBytes), "", StringComparison.Ordinal).Insert(0, "found in ");
         // With results on screen the red Clean button is always there (dimmed until something is selected); the count and size sit in
         // ordinary text just below it (SelectionSummary). Without results the one button is a neutral Start scan / Scan again.
         bool destructive = CanClean && items.Count > 0;
@@ -1064,7 +1066,7 @@ public partial class MainWindow : Window
     internal void ApplyPrimaryAppearance(bool destructive)
     {
         PrimaryButton.MinWidth = destructive ? 156 : 0;
-        PrimaryButton.Padding = destructive ? new Thickness(18, 9, 18, 9) : new Thickness(14, 10, 14, 10);
+        PrimaryButton.Padding = destructive ? new Thickness(18, 0, 18, 0) : new Thickness(14, 0, 14, 0);
         if (destructive) PrimaryButton.SetResourceReference(BackgroundProperty, "CleanFillBrush");
         else PrimaryButton.Background = Brushes.Transparent;
         PrimaryButton.BorderThickness = new Thickness(destructive ? 1 : 0);
@@ -1099,54 +1101,93 @@ public partial class MainWindow : Window
 
     private void ApplyTheme(bool animate = false)
     {
-        void Set(string key, string color) => ThemePalette.Set(Application.Current.Resources, key, color, animate);
-        RefreshBackdropForTheme(animate);   // the dithered background follows the new colors once they have arrived
+        // Every brush is written into one fresh copy of the theme dictionary (App.xaml), which then replaces the live one in a single step: WPF walks the
+        // window once instead of once per brush (Phase 3, December 4, 2026: 52 walks held the window thread about 100 ms and made 52 MB per switch).
+        var resources = ThemePalette.BeginBatch();
+        void Set(string key, string color) => ThemePalette.Set(resources, key, color, animate);
+        RefreshBackdropForTheme(animate);   // the dithered top-centre glow follows the new colors once they have arrived
+        var swatch = AccentPalette.Find(prefs.Accent);
+        string tintHex = swatch.TintHex(light);
+        string edgeHex = swatch.EdgeHex(light);
+        string accent = swatch.For(light);
+        string accentHex = accent.TrimStart('#');
+        string glowHex = swatch.GlowFor(light).TrimStart('#');
+        string underglowHex = swatch.UnderglowHex(light);
+
+        // Evening (Night) & Morning (Light) palette (2026-11-25): flat night-blue / pale-blue base with transparent accent-tinted cards so the top glow shines through.
         string[] keys = ["WindowBrush", "PanelBrush", "RaisedBrush", "BorderBrush", "TextBrush", "MutedBrush", "FaintBrush", "HeadingBrush"];
-        // Frost + Prism palette (Phase D, owner-approved November 19, 2026; the design notes). The solid surfaces are the cards' look painted as solids
-        // (white 4.5 % over the night navy in Dark, white in Light), so the old pages sit calmly on the new window until each is rebuilt.
         string[] colors = light
-            ? ["#F5F8FD", "#FFFFFF", "#F1F4FA", "#E1E6F0", "#3A4659", "#56627A", "#7E889C", "#172033"]
-            : ["#071120", "#111B2C", "#18253A", "#22314A", "#C9D2E3", "#8E9AB3", "#6B7692", "#EEF2FA"];
+            ? ["#EEF3FA", "#11" + tintHex, "#E1EAF7", "#33" + tintHex, "#22324D", "#46597A", "#71849F", "#0F1B2E"]
+            : ["#0E1828", "#12" + tintHex, "#19263B", "#38" + edgeHex, "#D8E2F0", "#9DB0C8", "#6F84A0", "#E9F0FA"];
         for (int i = 0; i < keys.Length; i++) Set(keys[i], colors[i]);
-        Set("ModalShadeBrush", light ? "#730F172A" : "#B8020409");
-        var resources = Application.Current.Resources;
-        string accentHex = AccentColor(light).TrimStart('#');
-        ThemePalette.SetLinear(resources, "WindowGradientBrush", new Point(0, 0), new Point(1, 1), light ? ["#F5F8FD", "#E9EDF8"] : ["#04090F", "#0D1F36"], animate);
-        ThemePalette.SetRadial(resources, "WindowGlowBrush", new Point(0, 0), 0.6, [(light ? "#14" : "#1A") + accentHex, "#00" + accentHex], animate);
-        ThemePalette.SetLinear(resources, "HeaderBandBrush", new Point(0, 0), new Point(0, 1), light ? ["#B3FFFFFF", "#59FFFFFF"] : ["#14AAD7FF", "#05AAD7FF"], animate);
-        Set("HeaderBandEdgeBrush", light ? "#E1E6F0" : "#12FFFFFF");
-        Set("GlassBrush", light ? "#FFFFFFFF" : "#0DFFFFFF");
-        Set("GlassEdgeBrush", light ? "#171B2A4A" : "#17FFFFFF");
-        Set("GaugePlateBrush", light ? "#F0F4FB" : "#08131F");
-        Set("PopupBrush", light ? "#FFFFFF" : "#0F1A2C");   // the popup surface (Phase D)   // the window gradient behind the Home gauge (its soft plate)
-        Set("AccentSelectedBrush", (light ? "#24" : "#2E") + accentHex);
-        Set("AccentSelectedEdgeBrush", (light ? "#66" : "#73") + accentHex);
-        Set("SoftAccentBrush", (light ? "#12" : "#14") + accentHex);   // a soft, subtle tint of the main color (the Support card)
-        Set("SafetyGreenBrush", AccentColor(light));
+
+        Set("LineBrush", light ? "#33" + tintHex : "#38" + edgeHex);
+        string divHex = light ? tintHex : edgeHex;
+        string divMid = (light ? "#33" : "#38") + divHex;
+        ThemePalette.SetLinear(resources, "RowDividerBrush", new Point(0, 0), new Point(1, 0),
+            ["#00" + divHex, divMid, divMid, "#00" + divHex], animate);
+        Set("ModalShadeBrush", light ? "#8C0F1B2E" : "#9E060B14");
+        ThemePalette.SetLinear(resources, "WindowGradientBrush", new Point(0, 0), new Point(1, 1), light ? ["#EEF3FA", "#EEF3FA"] : ["#0E1828", "#0E1828"], animate);
+        // 5 stops matching GradientDither's bell falloff f(d) = (e^(-2.6 d^2) - e^(-2.6)) / (1 - e^(-2.6)) at d = 0, 0.25, 0.5, 0.75, 1 so the animated brush and dithered bitmap match seamlessly.
+        ThemePalette.SetRadial(resources, "WindowGlowBrush", new Point(0.5, 0), 0.70, 0.60,
+            ["#FF" + glowHex, "#D6" + glowHex, "#7B" + glowHex, "#2B" + glowHex, "#00" + glowHex], animate);
+        ThemePalette.SetLinear(resources, "HeaderBandBrush", new Point(0, 0), new Point(0, 1), light ? ["#38FFFFFF", "#00FFFFFF"] : ["#0C" + tintHex, "#00" + tintHex], animate);
+        Set("HeaderBandEdgeBrush", light ? "#24" + tintHex : "#24" + edgeHex);
+        // Pick-one bars (tab bar, segmented choices, footer bar): stronger blue tint (12.5 % Evening / 10 % Morning) with gliding pill (near-white in Morning).
+        Set("GlassBrush", light ? "#1A" + tintHex : "#20" + tintHex);
+        Set("GlassEdgeBrush", light ? "#33" + tintHex : "#38" + edgeHex);
+        Set("SelBorderBrush", light ? "#3D" + tintHex : "#47" + edgeHex);
+        Set("GaugePlateBrush", light ? "#E4EDF8" : "#122036");
+        Set("PopupBrush", light ? "#FFFFFF" : "#14213A");
+        Set("AccentSelectedBrush", light ? "#EBFFFFFF" : "#31" + edgeHex);
+        Set("AccentSelectedEdgeBrush", light ? "#40" + tintHex : "#52" + edgeHex);
+        Set("SoftAccentBrush", light ? "#14" + accentHex : "#14" + tintHex);
+
+        // Updated 2026-11-25 Buttons: B Soft primary (vertical gradient + light edge + bottom-only underglow) and A Flat quiet (flat tinted glass, no glow).
+        ThemePalette.SetLinear(resources, "PrimaryFillBrush", new Point(0, 0), new Point(0, 1), [swatch.PrimaryTop(light), swatch.PrimaryBottom(light)], animate);
+        Set("PrimaryInkBrush", light ? "#FFFFFF" : "#0B1726");
+        Set("PrimaryEdgeBrush", light ? "#8CFFFFFF" : "#59FFFFFF");
+        Set("PrimaryTopHighlightBrush", light ? "#73FFFFFF" : "#66FFFFFF");
+        ThemePalette.SetRadial(resources, "PrimaryUnderglowBrush", new Point(0.5, 0.12), 0.50, 0.85,
+            [(light ? "#C8" : "#88") + underglowHex, (light ? "#52" : "#32") + underglowHex, "#00" + underglowHex], animate);
+        Set("QuietFillBrush", light ? "#14" + tintHex : "#1A" + tintHex);
+        Set("QuietEdgeBrush", light ? "#47" + tintHex : "#4D" + edgeHex);
+        Set("QuietHoverBrush", light ? "#24" + tintHex : "#2E" + tintHex);
+
+        // Frosted-glass SwitchCheckBox tokens: translucent glass track + primary vertical gradient when ON, frosted-glass knob.
+        Set("SwitchTrackBrush", light ? "#1F" + tintHex : "#1AFFFFFF");
+        Set("SwitchTrackEdgeBrush", light ? "#3D" + tintHex : "#1FFFFFFF");
+        Set("SwitchKnobBrush", light ? "#FFFFFF" : "#38FFFFFF");
+        Set("SwitchKnobEdgeBrush", light ? "#FFFFFF" : "#59FFFFFF");
+        ThemePalette.SetLinear(resources, "SwitchOnBrush", new Point(0, 0), new Point(0, 1), [swatch.PrimaryTop(light), swatch.PrimaryBottom(light)], animate);
+        Set("SwitchOnEdgeBrush", light ? "#A6FFFFFF" : "#59FFFFFF");
+        Set("SwitchOnKnobBrush", light ? "#FFFFFF" : "#8CFFFFFF");
+        Set("SwitchOnKnobEdgeBrush", light ? "#FFFFFF" : "#BFFFFFFF");
+
+        Set("SafetyGreenBrush", accent);
         Set("GoodBrush", SafetyPalette.Good(light));
         Set("CleanTextBrush", SafetyPalette.Danger(light));
         Set("CleanFillBrush", "#08FF795C");
-        Set("AccentFillBrush", "#08" + AccentColor(light).TrimStart('#'));
-        foreach (var category in Categories) category.SetTheme(light);
-        UpdateReviewGroups();
-        ApplyThemeSwitch(animate);
-        foreach (var tab in tweaksTabs) tab.ThemeChanged();
-        foreach (var tab in updateTabs) tab.ThemeChanged();   // Software Updates' tabs keep their label and icon brush in step with the theme (the selected one stayed near-white in Light)
-        ThemeButton.ToolTip = light ? "Switch to dark theme" : "Switch to light theme";
-        ThemeButton.SetValue(System.Windows.Automation.AutomationProperties.NameProperty, light ? "Light theme. Switch to dark theme" : "Dark theme. Switch to light theme");
-        // One primary accent per theme (Cyan in Dark, soft blue in Light). The gauge, accent text, glows and Safe accents all read it,
-        // so they stay identical to each other; TealBrush/TealTextBrush ease with the theme like every other palette brush.
-        string accent = AccentColor(light);
-        Application.Current.Resources["PrimaryAccentColor"] = (Color)ColorConverter.ConvertFromString(accent);
+        Set("AccentFillBrush", "#08" + accentHex);
+        resources["PrimaryAccentColor"] = (Color)ColorConverter.ConvertFromString(accent);
         Set("TealBrush", accent);
         Set("TealTextBrush", accent);
-        Set("AccentHoverBrush", AccentPalette.Find(prefs.Accent).HoverFor(light));
+        Set("AccentHoverBrush", swatch.HoverFor(light));
         Set("MeterWarnBrush", SafetyPalette.Text(SafetyLevel.Review, light));
         Set("GoodSoftBrush", "#24" + SafetyPalette.Good(light).TrimStart('#'));
         Set("WarnSoftBrush", "#24" + SafetyPalette.Text(SafetyLevel.Review, light).TrimStart('#'));
-        Set("ActionFillBrush", light ? "#F1F4FA" : "#18253A");
+        Set("ActionFillBrush", light ? "#E1EAF7" : "#19263B");
+        ThemePalette.CommitBatch(resources);   // the one walk; everything below reads the new colors
+        foreach (var category in Categories) category.SetTheme(light);
+        UpdateReviewGroups();
+        ApplyThemeSwitch(animate);
+        // Every tab list's text color is read from the theme, so each one is told (the Tools rail and sub-tabs were missed, which left their text
+        // in the Evening colors after a switch to Morning).
+        foreach (var tab in tweaksTabs.Concat(updateTabs).Concat(toolRail).Concat(toolSubTabsByCategory.Values.SelectMany(list => list))
+            .Concat(startupTabs).Concat(extensionTabs)) tab.ThemeChanged();
+        ThemeButton.ToolTip = light ? "Switch to Evening" : "Switch to Morning";
+        ThemeButton.SetValue(System.Windows.Automation.AutomationProperties.NameProperty, light ? "Morning theme. Switch to Evening" : "Evening theme. Switch to Morning");
         if (!busy) ApplyPrimaryAppearance(CanClean && items.Count > 0);
-        // The letter glows are pictures in the main color: draw them again for the new color (only when they are on screen do they actually draw).
     }
 
     private void About_Click(object sender, RoutedEventArgs e)
@@ -1351,10 +1392,66 @@ public partial class MainWindow : Window
     internal static int CloseGraceMilliseconds = 8000, WindowsChangeCloseGraceMilliseconds = 30000;
     private bool closeRequested;
 
+    // Tool jobs that change Windows or files and should not be cut off half way (owner, November 28, 2026: "Ask first"). Read-only work is not listed:
+    // it simply stops when Hush closes. Each job holds a scope for as long as it runs.
+    private readonly List<string> runningChanges = [];
+    private bool askingToClose, stopChangesAndClose;
+    internal IReadOnlyList<string> RunningChanges => runningChanges;
+
+    internal IDisposable TrackChange(string what)
+    {
+        runningChanges.Add(what);
+        return new ChangeScope(() => runningChanges.Remove(what));
+    }
+
+    private sealed class ChangeScope(Action done) : IDisposable
+    {
+        private Action? onDone = done;
+        public void Dispose() { onDone?.Invoke(); onDone = null; }
+    }
+
+    private void CancelToolWork()
+    {
+        chipTimer?.Stop();
+        spaceMapCancel?.Cancel();
+        trimCancel?.Cancel();
+        healthCancel?.Cancel();
+        networkCancel?.Cancel();
+        ramCancel?.Cancel();
+        gpuCancel?.Cancel();
+        powerCancel?.Cancel();
+        contextMenuCancel?.Cancel();
+        updatesCancellation?.Cancel();
+        duplicateCancellation?.Cancel();
+        diskCancellation?.Cancel();
+        registryMeasureCancellation?.Cancel();
+        registrySearchCancellation?.Cancel();
+        uninstallCancellation?.Cancel();
+        storeCancellation?.Cancel();
+        shredCancellation?.Cancel();
+    }
+
     private async void Window_Closing(object? sender, CancelEventArgs e)
     {
+        // A job that changes something is running: ask before stopping it. Escape or "Keep it running" keeps Hush open.
+        if (!closing && !stopChangesAndClose && runningChanges.Count > 0)
+        {
+            e.Cancel = true;
+            if (askingToClose) return;
+            askingToClose = true;
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            bool stop = await AskConsent("Stop and close Hush?",
+                $"Hush is in the middle of {runningChanges[0]}. Stopping it now can leave it half done.\n\nKeep it running and close Hush when it has finished, or stop it and close now.",
+                "Stop and close", "Keep it running");
+            askingToClose = false;
+            if (!stop) return;
+            stopChangesAndClose = true;
+            Close();
+            return;
+        }
         ClearUpdateSession();
         StopBoostWork();
+        CancelToolWork();
         if (closing || (!busy && !windowsSettingsBusy)) return;
         e.Cancel = true;
         if (closeRequested) return; // already waiting: a second click on the close button changes nothing

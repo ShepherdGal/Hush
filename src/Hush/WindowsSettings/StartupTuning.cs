@@ -193,7 +193,7 @@ internal sealed class StartupTuning(StartupAppsService apps, ITaskSystem tasks, 
     internal static string StoreTitle(string package, string task, bool several)
     {
         string name = package.Split('_')[0];
-        name = name.Contains('.') ? name[(name.IndexOf('.') + 1)..] : name;
+        name = name.Contains('.', StringComparison.Ordinal) ? name[(name.IndexOf('.', StringComparison.Ordinal) + 1)..] : name;
         name = Regex.Replace(name, @"(?<=[a-z])(?=[A-Z])", " ");
         return several ? $"{name} · {task}" : name;
     }
@@ -389,7 +389,7 @@ internal sealed class StartupTuning(StartupAppsService apps, ITaskSystem tasks, 
         if (saved.Id.StartsWith("app|", StringComparison.Ordinal)) return saved.Original.Length == 0 || FromBase64(saved.Original) is { Length: <= 64 };
         if (saved.Id.StartsWith("task|", StringComparison.Ordinal)) return saved.Original == "enabled" && saved.Id.Length > 6 && saved.Id[5] == '\\' && IsOwnTask(saved.Id[5..]);
         if (saved.Id.StartsWith("store|", StringComparison.Ordinal))
-            return saved.Original is "0" or "1" or "2" && saved.Id[6..].Split('\\') is [var package, var task] && package.Length > 0 && task.Length > 0 && !package.Contains("..") && StoreState(package, task) is not null;
+            return saved.Original is "0" or "1" or "2" && saved.Id[6..].Split('\\') is [var package, var task] && package.Length > 0 && task.Length > 0 && !package.Contains("..", StringComparison.Ordinal) && StoreState(package, task) is not null;
         if (saved.Id.StartsWith("service|", StringComparison.Ordinal))
             return saved.Original is "automatic" or "automatic-delayed" && services.Read(saved.Id[8..]) is { } info && IsOtherProgramsService(info);
         return false;

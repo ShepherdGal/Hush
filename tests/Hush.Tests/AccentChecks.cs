@@ -17,28 +17,32 @@ internal static class AccentChecks
     internal static void Run(string fixture, Action<bool, string> check)
     {
         var all = AccentPalette.All;
-        check(all.Count >= 6 && all.Select(s => s.Id).Distinct().Count() == all.Count && all[0].Id == AccentPalette.DefaultId && all[0].Color == "#3FC3EE" && all[1].Color == "#38CFC8",
-            "The Dark theme colors start with the icon's blue (the default) and keep the old teal as the second choice");
+        // Owner, November 28, 2026 (LOCKED): exactly seven main colors in this order, Hush blue first and the default.
+        string[] lockedNames = ["Hush blue", "Hush cyan", "Sea teal", "Soft indigo", "Calm violet", "Soft orchid", "Slate silver"];
+        string[] lockedColors = ["#8DB8F2", "#3FC3EE", "#38CFC8", "#879BFF", "#A78BFA", "#D58CF0", "#AEB9C9"];
+        check(all.Count == 7 && all.Select(s => s.Name).SequenceEqual(lockedNames) && all.Select(s => s.Color).SequenceEqual(lockedColors)
+            && all.Select(s => s.Id).Distinct().Count() == 7 && all[0].Id == AccentPalette.DefaultId && all[0].LightColor == "#2F6BC2",
+            "Exactly seven main colors, in the owner's order, with Hush blue (#8DB8F2, Morning #2F6BC2) first and the default");
         check(all.All(s => !ColorRuleChecks.IsRedFamily(s.Color.TrimStart('#')) && !ColorRuleChecks.IsRedFamily(s.Hover.TrimStart('#'))),
             "No Dark theme color (or its hover shade) is red, pink or coral: the Clean red stays the only red");
         // Not too close to the three risk colors: green (Safe), amber (Review), red (Advanced), measured by hue.
         double Hue(string hex) { var c = (Color)ColorConverter.ConvertFromString(hex); var d = System.Drawing.Color.FromArgb(c.R, c.G, c.B); return d.GetHue(); }
         check(all.All(s => { double h = Hue(s.Color); return !(h >= 25 && h <= 160) && !(h >= 335 || h <= 22); }),
             "No Dark theme color sits in the green, amber or red hue range of the risk colors");
-        Color panel = (Color)ColorConverter.ConvertFromString("#111B2C"), window = (Color)ColorConverter.ConvertFromString("#071120");   // Frost palette (Phase D)
+        Color panel = (Color)ColorConverter.ConvertFromString("#172437"), window = (Color)ColorConverter.ConvertFromString("#0E1828");   // Evening palette (2026-11-25)
         check(all.All(s => Contrast(s.ColorValue, panel) >= 4.5 && Contrast(s.ColorValue, window) >= 4.5 && Contrast((Color)ColorConverter.ConvertFromString(s.Hover), panel) >= 4.5),
-            "Every Dark theme color and hover shade is readable (contrast at least 4.5:1) on the dark panel and window");
+            "Every Dark theme color and hover shade is readable (contrast at least 4.5:1) on the Evening card and window");
 
-        // Light theme: every color has a slightly darker Light shade that is readable on the light surfaces (white-ish panels would swallow the pale Dark shades).
+        // Light (Morning) theme: every color has a deeper Light shade that is readable on the Morning surfaces.
         double Ratio(string a, string b) => AccentPalette.Contrast(a, b);
-        check(all.All(s => Ratio(s.LightColor, AccentPalette.LightWindow) >= 3.6 && Ratio(s.LightColor, AccentPalette.LightRaised) >= 3.3 && Ratio(s.LightColor, "#F9FAFC") >= 3.6),
-            "Every Light shade is readable (contrast at least 3.6:1) on the light window, panel and raised surfaces: none is too pale for the Light theme");
-        check(all.All(s => Ratio(s.LightHover, AccentPalette.LightWindow) >= 4.3) && all.All(s => !ColorRuleChecks.IsRedFamily(s.LightColor.TrimStart('#')) && !ColorRuleChecks.IsRedFamily(s.LightHover.TrimStart('#'))),
-            "Light hover shades are a little darker still, and no Light shade is red");
+        check(all.All(s => Ratio(s.LightColor, AccentPalette.LightWindow) >= 4.0 && Ratio(s.LightColor, AccentPalette.LightRaised) >= 3.6 && Ratio(s.LightColor, "#FFFFFF") >= 4.5),
+            "Every Morning shade is readable on the Morning window, cards and raised surfaces");
+        check(all.All(s => Ratio(s.LightHover, AccentPalette.LightWindow) >= 4.5) && all.All(s => !ColorRuleChecks.IsRedFamily(s.LightColor.TrimStart('#')) && !ColorRuleChecks.IsRedFamily(s.LightHover.TrimStart('#'))),
+            "Morning hover shades are darker still, and no Morning shade is red");
         check(all.All(s => Luminance(s.LightColorValue) < Luminance(s.ColorValue)), "A Light shade is always the darker version of its Dark color");
         check(all.Skip(1).All(s => { double h = Hue(s.Color), l = Hue(s.LightColor); double d = Math.Abs(h - l); return Math.Min(d, 360 - d) <= 12; }),
             "A derived Light shade keeps the hue of its Dark color: it is the same color made slightly darker, not another color");
-        check(all[0].LightColor == "#4C7BC8" && SafetyPalette.Accent(true) == "#4C7BC8", "The default blue keeps the soft Light blue the Light theme always had");
+        check(all[0].LightColor == "#2F6BC2" && SafetyPalette.Accent(true) == "#2F6BC2", "The default Hush blue uses the Morning blue (#2F6BC2) in Light theme");
         check(AccentPalette.Find("nope").Id == AccentPalette.DefaultId && AccentPalette.Find(null).Id == AccentPalette.DefaultId && AccentPalette.Normalize("violet") == "violet",
             "An unknown or missing color id reads as the default");
 
@@ -67,8 +71,8 @@ internal static class AccentChecks
             var buttons = panel.Children.OfType<RadioButton>().ToList();
             check(buttons.Count == AccentPalette.All.Count && buttons[0].IsChecked == true && buttons.Count(b => b.IsChecked == true) == 1 && buttons.All(b => b.IsDescendantOf(card)),
                 "The Appearance card shows one swatch per color, with the default (the icon's blue) chosen");
-            check(Resource("TealTextBrush") == Hex("#3FC3EE") && ((Color)Application.Current.Resources["PrimaryAccentColor"]) == Hex("#3FC3EE") && Resource("AccentHoverBrush") == Hex("#8EDDF7"),
-                "A fresh Hush in the Dark theme uses the icon's blue as its main color and its own hover shade");
+            check(Resource("TealTextBrush") == Hex("#8DB8F2") && ((Color)Application.Current.Resources["PrimaryAccentColor"]) == Hex("#8DB8F2") && Resource("AccentHoverBrush") == Hex("#A6C8F5"),
+                "A fresh Hush in Night (Evening) uses Hush blue as its main color and hover shade");
 
             // Choose teal with a real click: every accent brush follows and the choice is saved.
             var teal = buttons.First(b => (string)b.Tag == "hush-teal");

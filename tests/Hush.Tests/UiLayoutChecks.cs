@@ -398,6 +398,11 @@ internal static class UiLayoutChecks
                 if (TestAreas.Wanted("registry-tools")) RegistryToolsChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("updates")) SystemCareChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("repair")) DeviceRepairChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
+                if (TestAreas.Wanted("storage-tools")) StorageToolsChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
+                if (TestAreas.Wanted("repair-tools")) RepairToolsChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
+                if (TestAreas.Wanted("perf-tools")) PerformanceToolsChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
+                if (TestAreas.Wanted("care")) CareToolsChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
+                if (TestAreas.Wanted("phase-d")) PhaseDChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("tray")) TrayChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("accent")) AccentChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("backdrop")) BackdropChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));

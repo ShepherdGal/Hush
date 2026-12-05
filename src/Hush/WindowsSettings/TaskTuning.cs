@@ -339,7 +339,7 @@ internal sealed class RealTaskSystem : ITaskSystem
 
     public TaskInfo? Read(string path)
     {
-        if (string.IsNullOrWhiteSpace(path) || !path.StartsWith('\\') || path.Contains("..") || path.Contains('/')) return null;
+        if (string.IsNullOrWhiteSpace(path) || !path.StartsWith('\\') || path.Contains("..", StringComparison.Ordinal) || path.Contains('/', StringComparison.Ordinal)) return null;
         string file = Path.GetFullPath(Path.Combine(Root, path.TrimStart('\\')));
         return file.StartsWith(Root + "\\", StringComparison.OrdinalIgnoreCase) ? Parse(file) : null;
     }

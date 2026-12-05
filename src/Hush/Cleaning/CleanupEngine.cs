@@ -18,6 +18,9 @@ internal sealed class CleanupEngine
     // Runs once, before the first registry entry of a clean is touched (owner, November 19, 2026: a full registry backup before each registry clean).
     // Null = done (or turned off); otherwise the reason it failed, and then every registry entry of that clean is left alone.
     internal Func<string?>? BeforeRegistryChanges { get; set; }
+    // Measuring hook for `Hush.Tests.exe --scan-report --timing` (Phase 2 of the work plan): told how long each location (target set) and each extra
+    // step (target null) took, in milliseconds, once it ends. Called from the scan's own threads; null in the app, so it costs nothing there.
+    internal Action<string, CleanupTarget?, double>? Timed { get; set; }
     internal static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hush");
     // Targets (and the delete-time lookup of the approved target for an item) are built on first use: the default list
     // looks at the disk, which must not slow window startup, and the lookup is never a per-file scan of the list.
@@ -32,11 +35,14 @@ internal sealed class CleanupEngine
     private readonly ISystemTools? systemTools;
     private readonly string dataDirectory;
     private readonly ProcessGate processes = new();
+    // The app's own engine scans from the two-part default list (hand-written first, discovered later); an engine made with a fixed list has none.
+    private readonly StagedTargets? staged;
 
     // A target the engine will delete from, with its wildcards parsed once instead of once per file.
     private sealed record Approved(CleanupTarget Target, string[]? Patterns);
 
-    public CleanupEngine() : this(new Lazy<IReadOnlyList<CleanupTarget>>(() => DefaultTargets(note => LogIssue(DataDirectory, note))), true, null, new ShellRecycleBin(), new WindowsSystemTools()) { }
+    public CleanupEngine() : this(new StagedTargets(note => LogIssue(DataDirectory, note))) { }
+    private CleanupEngine(StagedTargets staged) : this(new Lazy<IReadOnlyList<CleanupTarget>>(staged.All), true, null, new ShellRecycleBin(), new WindowsSystemTools()) => this.staged = staged;
     internal CleanupEngine(IReadOnlyList<CleanupTarget> targets, bool includeRegistry = false, string? dataDirectory = null, IRecycleBin? recycleBin = null, ISystemTools? systemTools = null)
         : this(new Lazy<IReadOnlyList<CleanupTarget>>(targets), includeRegistry, dataDirectory, recycleBin, systemTools) { }
     private CleanupEngine(Lazy<IReadOnlyList<CleanupTarget>> targetSource, bool includeRegistry, string? dataDirectory, IRecycleBin? recycleBin, ISystemTools? systemTools)
@@ -69,7 +75,34 @@ internal sealed class CleanupEngine
     // Locations marked DeletableOnly are system-protected: a file is listed only if this user can open it for deletion right now.
     // Folders that do not exist (application not installed) are never added, so a scan only visits what is really there.
     // rejected (optional): told about every location that was left out because it is, contains or lies inside a personal or protected folder.
+    // Built in two parts since Phase 2 (December 4, 2026): the hand-written locations (fast) and the ones app discovery finds (it walks AppData, so it takes
+    // longer). A scan starts on the first part while the second is still being found. Both parts are finished the same way (long paths, other account,
+    // root guard), so this list is exactly the one a single pass gave.
     internal static List<CleanupTarget> DefaultTargets(Action<string>? rejected = null)
+    {
+        var handWritten = HandWrittenTargets();
+        var discovered = DiscoveredTargets(handWritten);
+        var list = Finish([.. handWritten], rejected);
+        list.AddRange(Finish(discovered, rejected));
+        return list;
+    }
+
+    // The two parts, each built once per engine and only when first asked for; the app's engine scans from these.
+    private sealed class StagedTargets
+    {
+        private readonly Lazy<List<CleanupTarget>> raw = new(HandWrittenTargets);
+        private readonly Lazy<List<CleanupTarget>> handWritten, discovered;
+        internal StagedTargets(Action<string>? rejected)
+        {
+            handWritten = new(() => Finish([.. raw.Value], rejected));
+            discovered = new(() => Finish(DiscoveredTargets(raw.Value), rejected));
+        }
+        internal List<CleanupTarget> HandWritten => handWritten.Value;
+        internal List<CleanupTarget> Discovered => discovered.Value;
+        internal IReadOnlyList<CleanupTarget> All() => [.. HandWritten, .. Discovered];
+    }
+
+    private static List<CleanupTarget> HandWrittenTargets()
     {
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
@@ -169,16 +202,17 @@ internal sealed class CleanupEngine
         if (Directory.Exists(fontCache)) list.Add(new(fontCache, "Windows font cache", CleanupKind.Cache, Days(1), "*.dat", Recursive: false, Category: "FontCache", DeletableOnly: true));
         string quickLaunch = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft", "Internet Explorer", "Quick Launch");
         if (Directory.Exists(quickLaunch)) list.Add(new(quickLaunch, "Broken shortcuts", CleanupKind.Shortcut, Days(7), "*.lnk", Category: "Shortcuts"));
-        // Prefetch: Windows' own hints about which programs you start. It rebuilds them (the next launch of each program can be a little slower),
-        // so it is Review, never Safe. System-protected: listed only when this user may delete the file.
+        // Prefetch: Windows' own hints about which programs you start. Pruning entries older than 30 days removes stale apps without slowing down daily ones.
+        // Review, never Safe. System-protected: listed only when this user may delete the file.
         string prefetch = Path.Combine(windows, "Prefetch");
         if (Directory.Exists(prefetch))
-            list.Add(new(prefetch, "Prefetch files", CleanupKind.Cache, TimeSpan.Zero, "*.pf", Recursive: false, Category: "Prefetch", DeletableOnly: true));
+            list.Add(new(prefetch, "Prefetch files", CleanupKind.Cache, Days(30), "*.pf", Recursive: false, Category: "Prefetch", DeletableOnly: true));
         // Shader caches are rebuilt by the graphics driver on demand.
         AddFolders("DirectX", "DirectX cache", CleanupKind.Cache, 7, local, ["D3DSCache"]);
         AddFolders("DirectX", "DirectX cache", CleanupKind.Cache, 7, Path.Combine(local, "Microsoft"), ["DirectX Shader Cache"]);
         AddFolders("NvidiaShader", "NVIDIA shader cache", CleanupKind.Cache, 7, Path.Combine(local, "NVIDIA"), ["DXCache", "GLCache", "ComputeCache", "OptixCache"]);
         AddFolders("NvidiaShader", "NVIDIA shader cache", CleanupKind.Cache, 7, Path.Combine(local, "NVIDIA Corporation"), ["NV_Cache"]);
+        AddFolders("NvidiaShader", "NVIDIA shader cache", CleanupKind.Cache, 7, Path.Combine(roaming, "NVIDIA"), ["ComputeCache"]);
         AddFolders("NvidiaShader", "NVIDIA shader cache", CleanupKind.Cache, 7, Path.Combine(common, "NVIDIA Corporation"), ["NV_Cache"], deletableOnly: true);
         AddFolders("GpuShader", "AMD shader cache", CleanupKind.Cache, 7, Path.Combine(local, "AMD"), ["DxCache", "DxcCache", "GLCache", "VkCache"]);
         AddFolders("GpuShader", "Intel shader cache", CleanupKind.Cache, 7, Path.Combine(local, "Intel"), ["ShaderCache"]);
@@ -232,6 +266,7 @@ internal sealed class CleanupEngine
                     ["Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache", "Media Cache"], [browser.Item3]);
                 list.Add(new(profile, browser.Item2 + " history", CleanupKind.Junk, TimeSpan.Zero, chromiumHistory, [browser.Item3], false, "BrowserHistory"));
                 AddFolders("BrowserCookies", browser.Item2 + " cookies", CleanupKind.Junk, 0, profile, ["Network"], [browser.Item3], "Cookies;Cookies-journal", recursive: false);
+                list.Add(new(profile, browser.Item2 + " website icons", CleanupKind.Junk, TimeSpan.Zero, "Favicons;Favicons-journal", [browser.Item3], false, "WebsiteIcons"));
             }
         }
         foreach (var opera in new[] { "Opera Stable", "Opera GX Stable" })
@@ -244,7 +279,10 @@ internal sealed class CleanupEngine
             AddFolders("BrowserFirefox", "Firefox cache", CleanupKind.Cache, 7, profile, ["cache2", "startupCache", "thumbnails", "jumpListCache", "OfflineCache"], ["firefox"]);
         foreach (var profile in Folders(Path.Combine(roaming, "Mozilla", "Firefox", "Profiles")))
             if (Directory.Exists(profile))
+            {
                 list.Add(new(profile, "Firefox cookies", CleanupKind.Junk, TimeSpan.Zero, "cookies.sqlite;cookies.sqlite-wal;cookies.sqlite-shm", ["firefox"], false, "BrowserCookies"));
+                list.Add(new(profile, "Firefox website icons", CleanupKind.Junk, TimeSpan.Zero, "favicons.sqlite;favicons.sqlite-wal;favicons.sqlite-shm", ["firefox"], false, "WebsiteIcons"));
+            }
         // Firefox crash reports (the dump and its description) in the roaming profile, only while Firefox is closed.
         AddFolders("BrowserLogs", "Firefox crash reports", CleanupKind.Temp, 14, Path.Combine(roaming, "Mozilla", "Firefox"), ["Crash Reports"], ["firefox"], "*.dmp;*.extra;*.txt");
         // NVIDIA app: driver installers it downloaded (the installed driver is not affected).
@@ -261,6 +299,33 @@ internal sealed class CleanupEngine
         AddFolders("Cache", "Steam web cache", CleanupKind.Cache, 7, Path.Combine(local, "Steam"), ["htmlcache"], ["steam", "steamwebhelper"]);
         foreach (var web in Folders(Path.Combine(local, "EpicGamesLauncher", "Saved"), "webcache*"))
             list.Add(new(web, "Epic Games Launcher web cache", CleanupKind.Cache, Days(7), null, ["EpicGamesLauncher", "EpicWebHelper"], true, "Cache"));
+        // Microsoft WebView2 app caches (AppDiscovery skips Microsoft and Packages\Microsoft.* trees): New Teams, New Outlook and Windows Widgets.
+        void AddWebView2(string group, string ebWebView, string[] procs)
+        {
+            if (!Directory.Exists(ebWebView)) return;
+            AddFolders("Cache", group, CleanupKind.Cache, 7, ebWebView, ["GrShaderCache", "ShaderCache", "DawnCache", "GraphiteDawnCache"], procs);
+            AddFolders("Cache", group, CleanupKind.Cache, 7, Path.Combine(ebWebView, "Default"), ["Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache"], procs);
+        }
+        foreach (var pkg in Folders(Path.Combine(local, "Packages"), "MSTeams_*"))
+            AddWebView2("New Teams cache", Path.Combine(pkg, "LocalCache", "Microsoft", "MSTeams", "EBWebView"), ["ms-teams"]);
+        AddWebView2("New Outlook cache", Path.Combine(local, "Microsoft", "Olk", "EBWebView"), ["olk"]);
+        foreach (var pkg in Folders(Path.Combine(local, "Packages"), "Microsoft.OutlookForWindows_*"))
+            AddWebView2("New Outlook cache", Path.Combine(pkg, "LocalCache", "Local", "Microsoft", "Olk", "EBWebView"), ["olk"]);
+        foreach (var pkg in Folders(Path.Combine(local, "Packages"), "MicrosoftWindows.Client.WebExperience_*"))
+            AddWebView2("Windows Widgets cache", Path.Combine(pkg, "LocalState", "EBWebView"), ["Widgets", "WidgetService"]);
+        // Spotify media cache (Storage is skipped by AppDiscovery), Telegram media cache (never touches chat DBs/auth), and game launcher web caches.
+        AddFolders("Cache", "Spotify cache", CleanupKind.Cache, 7, Path.Combine(local, "Spotify"),
+            ["Storage", Path.Combine("Browser", "Cache"), Path.Combine("Browser", "Code Cache"), Path.Combine("Browser", "GPUCache")], ["Spotify"]);
+        AddFolders("Cache", "Telegram media cache", CleanupKind.Cache, 7, Path.Combine(roaming, "Telegram Desktop", "tdata", "user_data"),
+            ["cache", "media_cache"], ["Telegram"]);
+        AddFolders("Cache", "Battle.net cache", CleanupKind.Cache, 7, Path.Combine(local, "Battle.net"), ["BrowserCache", "Cache"], ["Battle.net"]);
+        AddFolders("Cache", "Battle.net cache", CleanupKind.Cache, 7, Path.Combine(roaming, "Battle.net"), ["BrowserCache"], ["Battle.net"]);
+        AddFolders("Cache", "EA App cache", CleanupKind.Cache, 7, Path.Combine(local, "Electronic Arts", "EA Desktop"),
+            [Path.Combine("CEF", "Cache"), Path.Combine("CEF", "Code Cache"), Path.Combine("CEF", "GPUCache"), "BrowserCache", "cache"], ["EADesktop", "EABackgroundService"]);
+        AddFolders("Cache", "Ubisoft Connect cache", CleanupKind.Cache, 7, Path.Combine(local, "Ubisoft Game Launcher"),
+            [Path.Combine("cache", "http2"), Path.Combine("cache", "assets")], ["upc", "UbisoftConnect"]);
+        AddFolders("Cache", "GOG Galaxy cache", CleanupKind.Cache, 7, Path.Combine(local, "GOG.com", "Galaxy"), ["webcache"], ["GalaxyClient", "GalaxyClientHelper"]);
+        AddFolders("Cache", "Riot Client cache", CleanupKind.Cache, 7, Path.Combine(local, "Riot Games", "Riot Client"), [Path.Combine("Data", "Cache")], ["RiotClientServices", "RiotClientUx"]);
         // Logs and caches of other common programs (all rebuilt or rewritten by the program itself).
         AddFolders("Cache", "Zoom logs", CleanupKind.Temp, 14, Path.Combine(roaming, "Zoom"), ["logs"], ["zoom"], "*.log;*.txt");
         AddFolders("Cache", "Epic Games Launcher logs", CleanupKind.Temp, 14, Path.Combine(local, "EpicGamesLauncher", "Saved"), ["Logs"], ["EpicGamesLauncher"], "*.log");
@@ -292,6 +357,7 @@ internal sealed class CleanupEngine
         AddFolders("DownloadsZed", "Zed downloaded tools", CleanupKind.Cache, 0, Path.Combine(local, "Zed"), ["copilot", "node"], ["Zed", "zed"]);
         AddFolders("DownloadsGitHub", "GitHub Desktop update packages", CleanupKind.Cache, 0, Path.Combine(local, "GitHubDesktop"), ["packages"], ["GitHubDesktop"]);
         AddFolders("DevCache", "npm cache", CleanupKind.Cache, 14, local, ["npm-cache"]);
+        AddFolders("DevCache", "pnpm cache", CleanupKind.Cache, 14, Path.Combine(local, "pnpm"), ["cache"]);
         AddFolders("DevCache", "pip cache", CleanupKind.Cache, 14, Path.Combine(local, "pip"), ["Cache"]);
         AddFolders("DevCache", "Yarn cache", CleanupKind.Cache, 14, Path.Combine(local, "Yarn"), ["Cache"]);
         AddFolders("DevCache", "Composer cache", CleanupKind.Cache, 14, Path.Combine(local, "Composer"), ["cache"]);
@@ -314,9 +380,18 @@ internal sealed class CleanupEngine
         AddFolders("Cache", "Squirrel installer temp", CleanupKind.Temp, 14, local, ["SquirrelTemp"]);
         list.Add(new(Path.Combine(common, "Microsoft", "EdgeUpdate", "Log"), "Edge updater logs", CleanupKind.Temp, Days(14), "*.log;*.log.*", Category: "SystemLogs", DeletableOnly: true));
         AddFolders("UsageHistory", ".NET usage logs", CleanupKind.Temp, 0, Path.Combine(local, "Microsoft"), ["CLR_v4.0\\UsageLogs", "CLR_v4.0_32\\UsageLogs"], pattern: "*.log", recursive: false);
-        // Apps without a hand-written rule: Electron/WebView2/CEF caches, Firefox-family caches, per-app logs, temp and crash dumps (see AppDiscovery).
-        // Locations the rules above already own are not added twice. The walk is bounded, so it cannot slow the first scan noticeably.
-        list.AddRange(AppDiscovery.Discover(local, roaming, Path.GetTempPath(), list.Select(target => target.Root).ToList()));
+        return list;
+    }
+
+    // Apps without a hand-written rule: Electron/WebView2/CEF caches, Firefox-family caches, per-app logs, temp and crash dumps (see AppDiscovery).
+    // Locations the hand-written rules already own are not added twice (compared with their roots as written, before Finish). The walk is bounded.
+    private static List<CleanupTarget> DiscoveredTargets(IReadOnlyList<CleanupTarget> handWritten) =>
+        AppDiscovery.Discover(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            Path.GetTempPath(), handWritten.Select(target => target.Root).ToList());
+
+    // The same last steps for both parts, in the order they always ran.
+    private static List<CleanupTarget> Finish(List<CleanupTarget> list, Action<string>? rejected)
+    {
         // Roots are written in their long form (0.9 audit): TEMP is often an 8.3 short name (C:\Users\LONGUS~1\...), and a file's real path as Windows reports it
         // at delete time is always the long one, so a short root made every delete fail the "file location changed" check. The root guard below also compares long forms.
         for (int index = 0; index < list.Count; index++)
@@ -412,7 +487,7 @@ internal sealed class CleanupEngine
     {
         try
         {
-            if (path.IndexOf('~') < 0) return path;
+            if (path.IndexOf('~', StringComparison.Ordinal) < 0) return path;
             var buffer = new char[32768];
             uint length = Native.GetLongPathName(path, buffer, (uint)buffer.Length);
             return length > 0 && length < buffer.Length ? new string(buffer, 0, (int)length) : path;
@@ -445,157 +520,463 @@ internal sealed class CleanupEngine
         return (skip, seen);
     }
 
-    // One location's results. A location runs on its own worker so that one call that never returns (a stuck network path, a security
-    // product holding a file open, a dead drive) cannot freeze the scan: the coordinator watches the heartbeat and abandons the location.
-    private sealed class TargetRun
+    // One location's results. A location runs on a worker so that one call that never returns (a stuck network path, a security product holding a
+    // file open, a dead drive) cannot freeze the scan: the coordinator watches the heartbeat and abandons the location. A run ends either Done (its
+    // results are merged) or Abandoned (they never are); both are decided under the pool's lock, so it is never both.
+    private sealed class TargetRun(int index, ScanJob job, int position)
     {
+        internal readonly int Index = index;
+        internal readonly ScanJob Job = job;
+        internal readonly int Position = position;
+        internal readonly long Started = Environment.TickCount64;
+        internal readonly Stopwatch Clock = Stopwatch.StartNew();
         internal readonly List<CleanupItem> Items = [];
-        internal int Examined, Inaccessible, Protected;
+        internal int Examined, Inaccessible, Protected, Seen;
         internal long Files, Bytes;
-        internal bool Busy;
+        internal bool Busy, Done;
         internal volatile bool Abandoned;
         private long heartbeat = Environment.TickCount64;
         internal void Beat() => Volatile.Write(ref heartbeat, Environment.TickCount64);
         internal long LastBeat => Volatile.Read(ref heartbeat);
     }
 
+    // Locations that share a duplicate guard (same root, see PlanOverlaps) form one job and are scanned in their original order by one worker, so
+    // which of them owns a file is the same as when everything ran one after another. Position is where a job continues after an abandoned location.
+    private sealed record ScanJob(int[] Indices, int Position);
+
+    // Workers that scan locations at the same time (Phase 2): half the logical processors, 2 to 4 (2 on a 4-thread i3). One on a hard disk (a drive with a
+    // seek penalty, where reading two folders at once is slower than one after another) and in low-resource scans (Smart Boost, Quick Boost). Tests may set it.
+    internal static int? ScanWorkersForTests;
+    private static readonly Lazy<bool> systemDriveSeeks = new(() => SeekPenalty(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)));
+    private static int ScanWorkers(ScanOptions options) =>
+        ScanWorkersForTests ?? (options.Background || systemDriveSeeks.Value ? 1 : Math.Clamp(Environment.ProcessorCount / 2, 2, 4));
+
+    // True when the drive holding this folder reports a seek penalty (a spinning disk), or when Windows cannot say (then the scan stays one at a time).
+    internal static bool SeekPenalty(string folder)
+    {
+        try
+        {
+            string? root = Path.GetPathRoot(Path.GetFullPath(folder));
+            if (root is not { Length: >= 2 } || root[1] != ':') return true;
+            using SafeFileHandle volume = Native.CreateFile(@"\\.\" + root[..2], 0, 3 /* read | write sharing */, IntPtr.Zero, 3 /* open existing */, 0, IntPtr.Zero);
+            if (volume.IsInvalid) return true;
+            var query = new Native.StoragePropertyQuery { PropertyId = 7 /* StorageDeviceSeekPenaltyProperty */, QueryType = 0 /* standard */ };
+            if (!Native.DeviceIoControl(volume, 0x002D1400 /* IOCTL_STORAGE_QUERY_PROPERTY */, ref query, Marshal.SizeOf<Native.StoragePropertyQuery>(),
+                    out Native.SeekPenaltyDescriptor answer, Marshal.SizeOf<Native.SeekPenaltyDescriptor>(), out _, IntPtr.Zero)) return true;
+            return answer.IncursSeekPenalty != 0;
+        }
+        catch (Exception ex) when (IsFileError(ex) || ex is DllNotFoundException or EntryPointNotFoundException) { return true; }
+    }
+
+    // How many discovered locations the last scan had: the progress estimate while discovery is still running (progress is never allowed to go back, so a
+    // poor estimate only makes the gauge pause for a moment).
+    private static int lastDiscoveredCount;
+
     internal ScanResult Scan(IProgress<ScanProgress>? progress, CancellationToken token, ScanOptions? options = null)
     {
         options ??= new();
         using var background = options.Background ? LowResourceMode.BackgroundScope() : null;
+        var scanClock = Stopwatch.StartNew();
         progress?.Report(new("Preparing scan", 0, 0, 0, 0));
-        // A normal scan leaves out the Settings-only categories (browser history and cookies); they are scanned only when Settings asks for them.
-        IReadOnlyList<CleanupTarget> active = options.Include == null
-            ? targets.Where(target => !ReviewCategory.SettingsOnly.Contains(target.Category ?? "")).ToList()
-            : targets.Where(options.Include).ToList();
-        List<CleanupItem> found = [];
-        int inaccessible = 0, busy = 0, examined = 0, stalled = 0, protectedFiles = 0;
-        long fileCount = 0, bytes = 0;
         bool countOnly = options.CountOnly;
         bool extras = !countOnly && options.Include == null;
-        int stages = Math.Max(1, active.Count + (extras && includeRegistry ? 1 : 0) + (extras && recycleBin != null ? 1 : 0) + (extras && systemTools != null ? 1 : 0));
-        var (skipRoots, seenSets) = PlanOverlaps(active);
-        // One enumeration pass per directory returns size, times and attributes, so no file is stat'ed twice.
-        // Reparse points and system files are never returned; hidden files are (the default would skip them).
-        var enumeration = new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = false, ReturnSpecialDirectories = false,
-            AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.System };
-        for (int targetIndex = 0; targetIndex < active.Count; targetIndex++)
+        // The three extra steps ask Windows itself (registry, shell, Windows' driver and installer lists). Since Phase 2 they start first and run beside
+        // the file locations; each is still guarded, so a stuck answer cannot hold the scan forever, and what it found is added only if it finished in time.
+        var steps = new List<ScanStep>();
+        if (extras && !token.IsCancellationRequested)
         {
-            if (token.IsCancellationRequested) break;
-            var target = active[targetIndex];
-            double start = (double)targetIndex / stages;
-            double end = (double)(targetIndex + 1) / stages;
-            progress?.Report(new(target.Group, examined, found.Count, bytes, start));
-            var run = new TargetRun();
-            var locationClock = Stopwatch.StartNew();
-            int baseExamined = examined, baseFound = found.Count;
-            long baseBytes = bytes;
-            var skipSet = skipRoots[targetIndex];
-            var seenSet = seenSets[targetIndex];
-            var worker = Task.Factory.StartNew(() =>
+            if (includeRegistry) steps.Add(ScanStep.Start("App registry leftovers", options.StepTimeoutMilliseconds, options.Background, list => { ScanRegistry(list, token); Traces.Scan(list, token); }));
+            if (recycleBin != null) steps.Add(ScanStep.Start("Recycle Bin", options.StepTimeoutMilliseconds, options.Background, ScanRecycleBin));
+            if (systemTools != null) steps.Add(ScanStep.Start("Windows cleanup tools", options.StepTimeoutMilliseconds * 3, options.Background, list => ScanSystemTools(list, token)));
+        }
+        // A normal scan leaves out the Settings-only categories (browser history and cookies); they are scanned only when Settings asks for them.
+        List<CleanupTarget> Pick(IEnumerable<CleanupTarget> source) => options.Include == null
+            ? source.Where(target => !ReviewCategory.SettingsOnly.Contains(target.Category ?? "")).ToList()
+            : source.Where(options.Include).ToList();
+        List<CleanupTarget> first;
+        Task<List<CleanupTarget>>? later = null;
+        if (staged != null)
+        {
+            first = Pick(staged.HandWritten);
+            Timed?.Invoke("Hand-written list ready (at)", null, scanClock.Elapsed.TotalMilliseconds);
+            var stagedTargets = staged;
+            later = Task.Factory.StartNew(() =>
             {
-                using var scope = options.Background ? LowResourceMode.BackgroundScope() : null;
-                ScanTarget(target, start, end, skipSet, seenSet, options, enumeration, progress, token, run, baseExamined, baseFound, baseBytes);
+                var discovered = Pick(stagedTargets.Discovered);
+                Timed?.Invoke("Discovered list ready (at)", null, scanClock.Elapsed.TotalMilliseconds);
+                return discovered;
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-            bool skipped = false;
-            try
-            {
-                while (!worker.Wait(150))
-                {
-                    if (token.IsCancellationRequested)
-                    {
-                        // Stop answers at once: give the worker a moment to hand back what it has, then leave it behind.
-                        if (!worker.Wait(1500)) { run.Abandoned = true; skipped = true; }
-                        break;
-                    }
-                    if (options.StallMilliseconds > 0 && Environment.TickCount64 - run.LastBeat > options.StallMilliseconds)
-                    {
-                        run.Abandoned = true; skipped = true; stalled++;
-                        LogScanIssue($"Skipped a location that stopped responding for {options.StallMilliseconds / 1000.0:0.#} s: {target.Group} ({target.Root})");
-                        break;
-                    }
-                }
-            }
-            catch (AggregateException failure) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure.InnerException ?? failure).Throw(); }
-            if (!skipped)
-            {
-                found.AddRange(run.Items); examined += run.Examined; inaccessible += run.Inaccessible; protectedFiles += run.Protected; fileCount += run.Files; bytes += run.Bytes;
-                if (run.Busy) busy++;
-            }
-            if (!token.IsCancellationRequested) progress?.Report(new(target.Group, examined, found.Count, bytes, end));
-            // A location that finished but took long is noted, so "why did it sit at one percentage?" can be answered from the log.
-            if (!skipped && locationClock.ElapsedMilliseconds >= options.SlowNoteMilliseconds)
-                LogScanIssue($"Slow location: {target.Group} ({target.Root}) took {locationClock.Elapsed.TotalSeconds:0.#} s and looked at {run.Examined:N0} entries ({run.Files:N0} listed)");
         }
-        int nextStage = active.Count;
-        // The three extra steps ask Windows itself (registry, shell, Disk Cleanup). Each is guarded so a stuck answer cannot hold the scan forever.
-        if (extras && includeRegistry && !token.IsCancellationRequested)
+        else first = Pick(targets);
+        // One list of running programs for the whole scan (Phase 2), taken the first time a location names a program (a list the engine read less than half a
+        // second ago is used as it is, as before). The clean asks again before it deletes anything.
+        var running = new Lazy<HashSet<string>?>(() => processes.Current(500), LazyThreadSafetyMode.ExecutionAndPublication);
+        int estimate = later == null ? 0 : lastDiscoveredCount > 0 ? lastDiscoveredCount : Math.Max(first.Count, 1); // first scan: about as many as hand-written
+        var pool = new ScanPool(this, options, token, progress, running, steps.Count, estimate);
+        pool.Add(first, last: later == null);
+        int discoveredCount = pool.Run(later);
+        if (later != null && discoveredCount >= 0) lastDiscoveredCount = discoveredCount;
+
+        List<CleanupItem> found = [];
+        int inaccessible = 0, busy = 0, examined = 0, stalled = pool.Stalled, protectedFiles = 0;
+        long fileCount = 0, bytes = 0;
+        // Merged in the original location order, so the list is the same one a one-at-a-time scan returned.
+        foreach (var run in pool.Runs)
         {
-            progress?.Report(new("App registry leftovers", examined, found.Count, bytes, (double)nextStage++ / stages));
-            if (!Guarded("App registry leftovers", options.StepTimeoutMilliseconds, options.Background, token, list => { ScanRegistry(list, token); Traces.Scan(list, token); }, found)) stalled++;
+            if (run is not { Done: true }) continue;
+            found.AddRange(run.Items); examined += run.Examined; inaccessible += run.Inaccessible; protectedFiles += run.Protected; fileCount += run.Files; bytes += run.Bytes;
+            if (run.Busy) busy++;
         }
-        if (extras && recycleBin != null && !token.IsCancellationRequested)
+        for (int index = 0; index < steps.Count && !token.IsCancellationRequested; index++)
         {
-            progress?.Report(new("Recycle Bin", examined, found.Count, bytes, (double)nextStage++ / stages));
-            if (!Guarded("Recycle Bin", options.StepTimeoutMilliseconds, options.Background, token, ScanRecycleBin, found)) stalled++;
-        }
-        if (extras && systemTools != null && !token.IsCancellationRequested)
-        {
-            progress?.Report(new("Windows cleanup tools", examined, found.Count, bytes, (double)nextStage++ / stages));
-            if (!Guarded("Windows cleanup tools", options.StepTimeoutMilliseconds * 3, options.Background, token, list => ScanSystemTools(list, token), found)) stalled++;
+            var step = steps[index];
+            if (!step.IsCompleted) pool.ReportStep(step.Name, examined, found.Count, bytes);
+            if (!step.Collect(token, found, LogScanIssue)) stalled++;
+            else if (!token.IsCancellationRequested) Timed?.Invoke(step.Name, null, step.Elapsed);
+            pool.StepDone();
         }
         if (!token.IsCancellationRequested) progress?.Report(new("Complete", examined, found.Count, bytes, 1,
             RegistryEntries: found.Count(item => item.Kind is CleanupKind.Registry or CleanupKind.RecycleBin or CleanupKind.SystemTool)));
         return new(found.OrderByDescending(x => x.Bytes).ToList(), inaccessible, busy, token.IsCancellationRequested, fileCount, bytes, stalled, protectedFiles);
     }
 
-    // Runs one extra scan step on its own thread with a time limit. Whatever it found is added only if it finished in time.
-    private bool Guarded(string name, int timeoutMilliseconds, bool background, CancellationToken token, Action<List<CleanupItem>> step, List<CleanupItem> found)
+    // One extra step on its own thread with a time limit, started at the beginning of the scan. Whatever it found is added only if it finished in time.
+    private sealed class ScanStep
     {
-        var result = new List<CleanupItem>();
-        var task = Task.Factory.StartNew(() =>
+        internal readonly string Name;
+        private readonly int timeoutMilliseconds;
+        private readonly Task task;
+        private readonly Stopwatch clock = Stopwatch.StartNew();
+        private readonly List<CleanupItem> result = [];
+        private double elapsed;
+        private ScanStep(string name, int timeoutMilliseconds, bool background, Action<List<CleanupItem>> step)
         {
-            using var scope = background ? LowResourceMode.BackgroundScope() : null; // low-resource scans stay at background priority here too
-            step(result);
-        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        var clock = Stopwatch.StartNew();
-        try
-        {
-            while (!task.Wait(150))
+            Name = name;
+            this.timeoutMilliseconds = timeoutMilliseconds;
+            task = Task.Factory.StartNew(() =>
             {
-                if (token.IsCancellationRequested) return true;
-                if (timeoutMilliseconds > 0 && clock.ElapsedMilliseconds > timeoutMilliseconds)
-                { LogScanIssue($"Skipped a Windows step that did not answer in time: {name}"); return false; }
+                using var scope = background ? LowResourceMode.BackgroundScope() : null; // low-resource scans stay at background priority here too
+                try { step(result); }
+                finally { elapsed = clock.Elapsed.TotalMilliseconds; }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+        internal static ScanStep Start(string name, int timeoutMilliseconds, bool background, Action<List<CleanupItem>> step) => new(name, timeoutMilliseconds, background, step);
+        internal bool IsCompleted => task.IsCompleted;
+        internal double Elapsed => elapsed; // the step's own running time (read after Collect)
+
+        // True when it finished in time (its findings are added) or the scan was stopped; false when it did not answer within its limit.
+        internal bool Collect(CancellationToken token, List<CleanupItem> found, Action<string> log)
+        {
+            try
+            {
+                while (!task.Wait(150))
+                {
+                    if (token.IsCancellationRequested) return true;
+                    if (timeoutMilliseconds > 0 && clock.ElapsedMilliseconds > timeoutMilliseconds)
+                    { log($"Skipped a Windows step that did not answer in time: {Name}"); return false; }
+                }
+            }
+            catch (AggregateException failure) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure.InnerException ?? failure).Throw(); }
+            found.AddRange(result);
+            return true;
+        }
+    }
+
+    // Phase 2 (December 4, 2026): the file locations of one scan, scanned by a few long-lived workers instead of one new thread per location, one after
+    // another. Kept exactly from the one-at-a-time scan: every location runs on a worker that the coordinator (the thread that called Scan) watches through
+    // its heartbeat and abandons after StallMilliseconds of silence (a replacement worker takes over the rest of the queue); a location's results are
+    // merged only when it finished; an abandoned worker never touches shared state again (it leaves as soon as it returns); Stop gives the running
+    // locations 1.5 s to hand back what they have, then leaves them behind; progress never moves backward.
+    private sealed class ScanPool
+    {
+        private readonly CleanupEngine engine;
+        private readonly ScanOptions options;
+        private readonly CancellationToken token;
+        private readonly IProgress<ScanProgress>? progress;
+        private readonly Lazy<HashSet<string>?> running;
+        // One enumeration pass per directory returns size, times and attributes, so no file is stat'ed twice.
+        // Reparse points and system files are never returned; hidden files are (the default would skip them).
+        private readonly EnumerationOptions enumeration = new() { RecurseSubdirectories = false, IgnoreInaccessible = false, ReturnSpecialDirectories = false,
+            AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.System };
+        private readonly object gate = new();
+        private readonly List<CleanupTarget> targets = [];
+        private readonly List<HashSet<string>?> skipSets = [], seenSets = [];
+        private readonly List<TargetRun?> runs = [];
+        private readonly LinkedList<ScanJob> queue = new();
+        private readonly List<TargetRun> inFlight = [];
+        private readonly int stepStages, maxWorkers;
+        // activeJobs: jobs a worker has taken and not finished (counted in the same lock as the queue, so "queue empty" never hides a job in hand).
+        private int estimatedLater, doneStages, liveWorkers, activeJobs, finishedExamined, finishedFound;
+        private long finishedBytes;
+        private bool moreComing, closed;
+        private Exception? failure;
+        private double lastFraction;
+        private int lastExamined, lastFound;
+        private long lastBytes;
+        private string? stepLabel;
+        private string lastLabel = "Preparing scan"; // kept while no location happens to be running (between two of them)
+        internal int Stalled;
+
+        internal ScanPool(CleanupEngine engine, ScanOptions options, CancellationToken token, IProgress<ScanProgress>? progress, Lazy<HashSet<string>?> running,
+            int stepStages, int estimatedLater)
+        {
+            this.engine = engine; this.options = options; this.token = token; this.progress = progress; this.running = running;
+            this.stepStages = stepStages; this.estimatedLater = estimatedLater;
+            moreComing = estimatedLater > 0;
+            maxWorkers = ScanWorkers(options);
+        }
+
+        // Every location's run, in the original order (null where a location never finished).
+        internal IReadOnlyList<TargetRun?> Runs => runs;
+
+        // Adds locations (the hand-written ones, later the discovered ones) and queues their jobs. Overlaps are planned within the added part; a discovered
+        // location that overlaps one already added is left out with a note (app discovery never adds such a location, so this should never happen).
+        internal void Add(List<CleanupTarget> part, bool last)
+        {
+            lock (gate)
+            {
+                if (targets.Count > 0 && part.Count > 0)
+                {
+                    var known = targets.Select(Root).OfType<string>().ToList();
+                    part = part.Where(target =>
+                    {
+                        string? root = Root(target);
+                        if (root == null || !known.Any(other => Within(root, other) || Within(other, root))) return true;
+                        engine.LogScanIssue($"Left out a discovered location that overlaps a hand-written one: {target.Group} ({target.Root})");
+                        return false;
+                    }).ToList();
+                }
+                int offset = targets.Count;
+                var (skip, seen) = PlanOverlaps(part);
+                var shared = new Dictionary<HashSet<string>, List<int>>(ReferenceEqualityComparer.Instance);
+                var jobs = new List<List<int>>();
+                for (int i = 0; i < part.Count; i++)
+                {
+                    targets.Add(part[i]); skipSets.Add(skip[i]); seenSets.Add(seen[i]); runs.Add(null);
+                    if (seen[i] == null) jobs.Add([offset + i]);
+                    else if (shared.TryGetValue(seen[i]!, out var group)) group.Add(offset + i);
+                    else { shared[seen[i]!] = group = [offset + i]; jobs.Add(group); }
+                }
+                foreach (var job in jobs) queue.AddLast(new ScanJob([.. job], 0));
+                if (last) { moreComing = false; estimatedLater = 0; }
+                Monitor.PulseAll(gate);
             }
         }
-        catch (AggregateException failure) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure.InnerException ?? failure).Throw(); }
-        found.AddRange(result);
-        return true;
+
+        private static string? Root(CleanupTarget target) { try { return Normalize(target.Root); } catch (ArgumentException) { return null; } }
+        private static bool Within(string path, string folder) =>
+            path.Equals(folder, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+        // Runs until every location finished, was abandoned or the scan was stopped. Returns how many discovered locations were added (-1: none were).
+        internal int Run(Task<List<CleanupTarget>>? later)
+        {
+            using var wake = token.Register(() => { lock (gate) Monitor.PulseAll(gate); });
+            later?.ContinueWith(_ => { lock (gate) Monitor.PulseAll(gate); }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            int discovered = -1;
+            var notes = new List<string>();
+            lock (gate) for (int count = 0; count < maxWorkers; count++) StartWorker();
+            while (true)
+            {
+                lock (gate)
+                {
+                    if (failure != null || token.IsCancellationRequested) break;
+                    if (options.StallMilliseconds > 0)
+                    {
+                        long now = Environment.TickCount64;
+                        foreach (var run in inFlight.ToList())
+                            if (now - run.LastBeat > options.StallMilliseconds)
+                            {
+                                Abandon(run, stalled: true);
+                                notes.Add($"Skipped a location that stopped responding for {options.StallMilliseconds / 1000.0:0.#} s: {targets[run.Index].Group} ({targets[run.Index].Root})");
+                            }
+                    }
+                    if (later is { IsCompleted: true })
+                    {
+                        if (later.IsFaulted) { failure = later.Exception!.InnerException ?? later.Exception; break; }
+                        var part = later.Result;
+                        later = null;
+                        Add(part, last: true); // the lock is held already (it can be taken again by the same thread)
+                        discovered = part.Count;
+                        if (liveWorkers < maxWorkers && queue.Count > 0) StartWorker();
+                    }
+                    if (later == null && queue.Count == 0 && activeJobs == 0) break;
+                    if (liveWorkers == 0 && queue.Count > 0) StartWorker(); // every worker left (abandoned): someone must take the rest
+                    if (notes.Count == 0) Monitor.Wait(gate, 150);
+                }
+                foreach (string note in notes) engine.LogScanIssue(note);
+                notes.Clear();
+            }
+            foreach (string note in notes) engine.LogScanIssue(note);
+            lock (gate)
+            {
+                closed = true;
+                Monitor.PulseAll(gate); // idle workers leave; busy ones finish only the location they are in
+                if (token.IsCancellationRequested && failure == null)
+                {
+                    // Stop answers at once: give the running locations a moment to hand back what they have, then leave them behind.
+                    long deadline = Environment.TickCount64 + 1500;
+                    while (inFlight.Count > 0 && failure == null)
+                    {
+                        long left = deadline - Environment.TickCount64;
+                        if (left <= 0) break;
+                        Monitor.Wait(gate, (int)left);
+                    }
+                }
+                foreach (var run in inFlight.ToList()) Abandon(run, stalled: false); // after a stop or a failure; empty after a normal finish
+            }
+            if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+            return discovered;
+        }
+
+        // Under the lock. The run's results are never merged; its worker leaves when (if ever) it returns, and a replacement takes the rest of its job.
+        private void Abandon(TargetRun run, bool stalled)
+        {
+            var seen = seenSets[run.Index];
+            if (seen != null) lock (seen) run.Abandoned = true; // after this the old worker can never add to the set the rest of its job shares
+            else run.Abandoned = true;
+            inFlight.Remove(run);
+            doneStages++; liveWorkers--; activeJobs--; // its worker leaves; the rest of its job goes back to the queue
+            if (stalled) Stalled++;
+            engine.Timed?.Invoke(targets[run.Index].Group, targets[run.Index], run.Clock.Elapsed.TotalMilliseconds);
+            if (closed || token.IsCancellationRequested) return;
+            if (run.Position + 1 < run.Job.Indices.Length) queue.AddFirst(run.Job with { Position = run.Position + 1 });
+            if (queue.Count > 0 || moreComing) StartWorker();
+        }
+
+        private void StartWorker()
+        {
+            liveWorkers++;
+            new Thread(Work) { IsBackground = true, Name = "Hush scan worker" }.Start();
+        }
+
+        private void Work()
+        {
+            using var scope = options.Background ? LowResourceMode.BackgroundScope() : null;
+            while (true)
+            {
+                ScanJob job;
+                lock (gate)
+                {
+                    while (queue.Count == 0 && moreComing && !closed && failure == null && !token.IsCancellationRequested) Monitor.Wait(gate);
+                    if (queue.Count == 0 || closed || failure != null || token.IsCancellationRequested) { liveWorkers--; Monitor.PulseAll(gate); return; }
+                    job = queue.First!.Value;
+                    queue.RemoveFirst();
+                    activeJobs++;
+                }
+                for (int position = job.Position; position < job.Indices.Length; position++)
+                {
+                    int index = job.Indices[position];
+                    var run = new TargetRun(index, job, position);
+                    CleanupTarget target;
+                    HashSet<string>? skip, seen;
+                    lock (gate)
+                    {
+                        if (closed || failure != null || token.IsCancellationRequested) { liveWorkers--; activeJobs--; Monitor.PulseAll(gate); return; }
+                        target = targets[index]; skip = skipSets[index]; seen = seenSets[index];
+                        inFlight.Add(run);
+                    }
+                    Report(run);
+                    try { engine.ScanTarget(target, skip, seen, options, enumeration, running, token, run, Report); }
+                    catch (Exception ex)
+                    {
+                        lock (gate)
+                        {
+                            if (run.Abandoned) return; // already left behind; nothing it throws matters now
+                            failure ??= ex; inFlight.Remove(run); liveWorkers--; activeJobs--;
+                            Monitor.PulseAll(gate);
+                        }
+                        return;
+                    }
+                    lock (gate)
+                    {
+                        if (run.Abandoned) return; // replaced: never touch anything again
+                        run.Done = true;
+                        inFlight.Remove(run);
+                        runs[index] = run;
+                        doneStages++;
+                        finishedExamined += run.Examined; finishedFound += run.Items.Count; finishedBytes += run.Bytes;
+                        Monitor.PulseAll(gate);
+                    }
+                    if (!token.IsCancellationRequested) Report(null);
+                    engine.Timed?.Invoke(target.Group, target, run.Clock.Elapsed.TotalMilliseconds);
+                    // A location that finished but took long is noted, so "why did it sit at one percentage?" can be answered from the log.
+                    if (run.Clock.ElapsedMilliseconds >= options.SlowNoteMilliseconds)
+                        engine.LogScanIssue($"Slow location: {target.Group} ({target.Root}) took {run.Clock.Elapsed.TotalSeconds:0.#} s and looked at {run.Examined:N0} entries ({run.Files:N0} listed)");
+                }
+                lock (gate) { activeJobs--; Monitor.PulseAll(gate); }
+            }
+        }
+
+        // One report for the whole scan: finished locations plus what the running ones have found so far. Each running location's share of the gauge fills
+        // on a saturating curve (discovery has no known total). The name shown is the location that has been running longest, so a slow one is named
+        // even while others start and finish beside it. Numbers never go backward (a location that was left behind can take its partial counts with it).
+        private void Report(TargetRun? from)
+        {
+            if (progress == null) return;
+            lock (gate)
+            {
+                if (from != null && from.Abandoned) return; // a location that was given up on must not push stale counts or names into the UI
+                double partial = 0;
+                int examined = finishedExamined, found = finishedFound;
+                long bytes = finishedBytes;
+                TargetRun? oldest = null;
+                foreach (var run in inFlight)
+                {
+                    partial += run.Seen / (run.Seen + 4000.0);
+                    examined += run.Examined; found += run.Items.Count; bytes += run.Bytes;
+                    if (oldest == null || run.Started < oldest.Started) oldest = run;
+                }
+                int total = Math.Max(1, targets.Count + (moreComing ? estimatedLater : 0) + stepStages);
+                lastFraction = Math.Max(lastFraction, Math.Min(1, (doneStages + partial) / total));
+                lastExamined = Math.Max(lastExamined, examined); lastFound = Math.Max(lastFound, found); lastBytes = Math.Max(lastBytes, bytes);
+                string label = lastLabel = stepLabel ?? (oldest != null ? "Discovering " + targets[oldest.Index].Group.ToLowerInvariant() : lastLabel);
+                progress.Report(new(label, lastExamined, lastFound, lastBytes, lastFraction));
+            }
+        }
+
+        // After the file locations: the scan now waits for an extra step that is still running (its name is shown) or collects one that is done.
+        internal void ReportStep(string name, int examined, int found, long bytes)
+        {
+            if (progress == null || token.IsCancellationRequested) return;
+            lock (gate)
+            {
+                stepLabel = name;
+                int total = Math.Max(1, targets.Count + stepStages);
+                lastFraction = Math.Max(lastFraction, Math.Min(1, (double)doneStages / total));
+                progress.Report(new(name, Math.Max(lastExamined, examined), Math.Max(lastFound, found), Math.Max(lastBytes, bytes), lastFraction));
+            }
+        }
+
+        internal void StepDone() { lock (gate) doneStages++; }
     }
 
     // A short local note, so "why did Hush skip that?" has an answer. Written under this engine's data directory. Never throws.
     private void LogScanIssue(string text) => LogIssue(dataDirectory, text);
 
+    private static readonly object issueLog = new(); // the scan's workers may write at the same moment
     private static void LogIssue(string dataDirectory, string text)
     {
         try
         {
             string directory = Path.Combine(dataDirectory, "Logs");
-            Directory.CreateDirectory(directory);
-            File.AppendAllText(Path.Combine(directory, "scan-issues.log"), $"{DateTime.UtcNow:O}  {text}{Environment.NewLine}");
+            lock (issueLog)
+            {
+                Directory.CreateDirectory(directory);
+                File.AppendAllText(Path.Combine(directory, "scan-issues.log"), $"{DateTime.UtcNow:O}  {text}{Environment.NewLine}");
+            }
         }
         catch { }
     }
 
-    // The scan of one location. Runs on a worker; every counter it touches belongs to `run`, which the coordinator merges only if the
-    // location finished (or was stopped cleanly). It calls run.Beat() with every entry so a location that is merely big is never mistaken for a stuck one.
-    private void ScanTarget(CleanupTarget target, double start, double end, HashSet<string>? skipSet, HashSet<string>? seenSet, ScanOptions options,
-        EnumerationOptions enumeration, IProgress<ScanProgress>? progress, CancellationToken token, TargetRun run, int baseExamined, int baseFound, long baseBytes)
+    // The scan of one location. Runs on a worker; every counter it touches belongs to `run`, which the pool merges only if the location finished (or was
+    // stopped cleanly). It calls run.Beat() with every entry so a location that is merely big is never mistaken for a stuck one.
+    private void ScanTarget(CleanupTarget target, HashSet<string>? skipSet, HashSet<string>? seenSet, ScanOptions options, EnumerationOptions enumeration,
+        Lazy<HashSet<string>?> running, CancellationToken token, TargetRun run, Action<TargetRun> report)
     {
         options.OnTargetStart?.Invoke(target);
         if (run.Abandoned) return;
         if (!Directory.Exists(target.Root) || !SafePath(target.Root, target.Root)) return;
-        if (BrowserRunning(target, fresh: true) || AppOpen(target)) { run.Busy = true; return; }
+        if (ProgramRunning(target, running) || AppOpen(target)) { run.Busy = true; return; }
         bool countOnly = options.CountOnly;
         string fullRoot = Path.GetFullPath(target.Root);
         string[]? patterns = Patterns(target.Pattern);
@@ -605,15 +986,12 @@ internal sealed class CleanupEngine
         // Only locations that need the full path of every file (protected probe, shortcut check, duplicate guard) pay for building it.
         bool needPath = target.DeletableOnly || target.Kind == CleanupKind.Shortcut || seenSet != null;
         bool wantName = !countOnly || needPath;
-        int seenInTarget = 0;
         bool firstReported = false;
         var reportClock = Stopwatch.StartNew();
-        // Discovery has no known total, so the target's share of the gauge fills on a saturating curve as files are found.
-        double Fraction() => start + (end - start) * seenInTarget / (seenInTarget + 4000.0);
-        void Report(string label)
+        void Report()
         {
             if (run.Abandoned) return; // a location that was given up on must not push stale counts or names into the UI
-            progress?.Report(new(label, baseExamined + run.Examined, baseFound + run.Items.Count, baseBytes + run.Bytes, Fraction()));
+            report(run);
             reportClock.Restart();
         }
         Stack<string> pending = new();
@@ -647,7 +1025,7 @@ internal sealed class CleanupEngine
                 foreach (var raw in entries)
                 {
                     if (token.IsCancellationRequested || run.Abandoned) break;
-                    run.Examined++; seenInTarget++;
+                    run.Examined++; run.Seen++;
                     if (raw.IsDirectory)
                     {
                         string sub = Path.Combine(directory, raw.Name!);
@@ -662,8 +1040,9 @@ internal sealed class CleanupEngine
                             full = Path.Combine(directory, raw.Name!);
                             if (seenSet != null)
                             {
-                                if (run.Abandoned) break; // an abandoned worker must never touch a set that later locations share
-                                if (!seenSet.Add(full)) continue;
+                                bool? added = AddSeen(seenSet, full, run);
+                                if (added == null) break; // abandoned: it must never touch a set that later locations share
+                                if (added == false) continue;
                             }
                             if (target.DeletableOnly)
                             {
@@ -689,14 +1068,20 @@ internal sealed class CleanupEngine
                     }
                     catch (Exception ex) when (IsFileError(ex)) { run.Inaccessible++; }
                     // Report the first file of a location right away, then from inside a huge flat folder too, not only between folders.
-                    if (!firstReported) { firstReported = true; Report("Discovering " + target.Group.ToLowerInvariant()); }
-                    else if ((seenInTarget & 127) == 0 && reportClock.ElapsedMilliseconds >= options.ReportIntervalMs)
-                        Report("Discovering " + target.Group.ToLowerInvariant());
+                    if (!firstReported) { firstReported = true; Report(); }
+                    else if ((run.Seen & 127) == 0 && reportClock.ElapsedMilliseconds >= options.ReportIntervalMs) Report();
                 }
             }
             catch (Exception ex) when (IsFileError(ex)) { if (!target.DeletableOnly) run.Inaccessible++; }
-            if (reportClock.ElapsedMilliseconds >= options.ReportIntervalMs) Report("Discovering " + target.Group.ToLowerInvariant());
+            if (reportClock.ElapsedMilliseconds >= options.ReportIntervalMs) Report();
         }
+    }
+
+    // Adds a path to a duplicate guard that the rest of the location's job shares. Null when the location was abandoned (then the set is never touched:
+    // Abandon sets the flag under the same lock). Kept out of the scan loop so the loop itself holds no lock block.
+    private static bool? AddSeen(HashSet<string> seenSet, string path, TargetRun run)
+    {
+        lock (seenSet) return run.Abandoned ? null : seenSet.Add(path);
     }
 
     // Only the Safe category is selected by default; Review, Advanced and the Recycle Bin are always opt-in.
@@ -999,7 +1384,8 @@ internal sealed class CleanupEngine
 
     // One process snapshot answers every "is the application running" question until it ages out: a scan asks about
     // dozens of cache folders and a clean about every file, so enumerating processes each time would dominate the run.
-    // Scans accept half a second of age, cleans two seconds; a browser that starts mid-clean is still protected by the exclusive file handle.
+    // A scan reads one list for the whole scan (Phase 2: it used to read a new one every half second); a clean accepts two seconds of age, and a browser
+    // that starts mid-clean is still protected by the exclusive file handle.
     // An app that keeps a lock file while it runs (Chromium's "lockfile") is open while that file exists. Answers are cached for two seconds per target
     // so a clean never stats the disk once per file.
     private readonly Dictionary<string, (long Tick, bool Open)> openApps = new(StringComparer.OrdinalIgnoreCase);
@@ -1022,10 +1408,22 @@ internal sealed class CleanupEngine
         }
     }
 
-    private bool BrowserRunning(CleanupTarget target, bool fresh = false)
+    private bool BrowserRunning(CleanupTarget target)
     {
         foreach (string name in target.Processes ?? [])
-            if (processes.Running(name, fresh ? 500 : 2000)) return true;
+            if (processes.Running(name, 2000)) return true;
+        return false;
+    }
+
+    // The scan's question: is one of the location's programs in the scan's own list of running programs? A list that could not be read counts as
+    // "everything is running", so the location is left out rather than scanned while its program may be open.
+    private static bool ProgramRunning(CleanupTarget target, Lazy<HashSet<string>?> running)
+    {
+        if (target.Processes is not { Length: > 0 } names) return false;
+        var list = running.Value;
+        if (list == null) return true;
+        foreach (string name in names)
+            if (list.Contains(name)) return true;
         return false;
     }
 
@@ -1036,11 +1434,17 @@ internal sealed class CleanupEngine
         private readonly object gate = new();
         internal bool Running(string name, int maxAgeMilliseconds)
         {
+            var list = Current(maxAgeMilliseconds);
+            return list == null || list.Contains(name); // If processes cannot be listed, treat everything as running.
+        }
+        // The list (refreshed when older than maxAgeMilliseconds). A list is never changed once made, so callers may keep and read it on any thread.
+        internal HashSet<string>? Current(int maxAgeMilliseconds)
+        {
             lock (gate)
             {
                 long now = Environment.TickCount64;
                 if (now - tick > maxAgeMilliseconds || tick == long.MinValue) { names = Snapshot(); tick = now; }
-                return names == null || names.Contains(name); // If processes cannot be listed, treat everything as running.
+                return names;
             }
         }
         private static HashSet<string>? Snapshot()
@@ -1088,7 +1492,7 @@ internal sealed class CleanupEngine
         try
         {
             string executable = Environment.ExpandEnvironmentVariables(value).Trim().Trim('"');
-            if (!Path.IsPathFullyQualified(executable) || executable.StartsWith(@"\\") || !executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!Path.IsPathFullyQualified(executable) || executable.StartsWith(@"\\", StringComparison.Ordinal) || !executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return false;
             executable = Path.GetFullPath(executable);
             string[] roots = [Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
                 Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
@@ -1162,7 +1566,7 @@ internal sealed class CleanupEngine
                 RegistryValueKind.String => "\"" + Escape((string)value!) + "\"",
                 RegistryValueKind.ExpandString => "hex(2):" + Hex(Encoding.Unicode.GetBytes((string)value! + "\0")),
                 RegistryValueKind.MultiString => "hex(7):" + Hex(Encoding.Unicode.GetBytes(string.Join('\0', (string[])value!) + "\0\0")),
-                RegistryValueKind.DWord => "dword:" + unchecked((uint)(int)value!).ToString("x8"),
+                RegistryValueKind.DWord => "dword:" + unchecked((uint)(int)value!).ToString("x8", System.Globalization.CultureInfo.InvariantCulture),
                 RegistryValueKind.QWord => "hex(b):" + Hex(BitConverter.GetBytes((long)value!)),
                 RegistryValueKind.Binary => "hex:" + Hex((byte[])value!),
                 _ => throw new IOException("Unsupported registry value; left untouched.")
@@ -1174,10 +1578,10 @@ internal sealed class CleanupEngine
 
     private static string Escape(string value)
     {
-        if (value.Contains('\r') || value.Contains('\n') || value.Contains('\0')) throw new IOException("Unusual registry value; left untouched.");
-        return value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        if (value.Contains('\r', StringComparison.Ordinal) || value.Contains('\n', StringComparison.Ordinal) || value.Contains('\0', StringComparison.Ordinal)) throw new IOException("Unusual registry value; left untouched.");
+        return value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
     }
-    private static string Hex(byte[] bytes) => string.Join(',', bytes.Select(b => b.ToString("x2")));
+    private static string Hex(byte[] bytes) => string.Join(',', bytes.Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
     private static bool IsFileError(Exception ex) => ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
 }
 
@@ -1200,6 +1604,15 @@ internal static class Native
     internal static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, [Out] char[] path, uint size, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     internal static extern uint GetLongPathName(string shortPath, [Out] char[] longPath, uint size);
+    // The seek-penalty question for a volume (is it a spinning disk?), read once per process by the scan.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct StoragePropertyQuery { public int PropertyId, QueryType; public byte AdditionalParameters; }
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct SeekPenaltyDescriptor { public uint Version, Size; public byte IncursSeekPenalty; }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool DeviceIoControl(SafeFileHandle device, uint code, ref StoragePropertyQuery input, int inputSize, out SeekPenaltyDescriptor output, int outputSize,
+        out int returned, IntPtr overlapped);
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool SetFileInformationByHandle(SafeFileHandle handle, int type, ref Disposition info, uint size);

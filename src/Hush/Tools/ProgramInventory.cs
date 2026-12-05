@@ -23,7 +23,7 @@ internal sealed record InstalledProgram(
     bool UninstallerMissing,
     string? DisplayIcon = null)   // the program's own icon ("path" or "path,index"), shown in Tools > Programs
 {
-    internal string Detail => string.Join(" · ", new[] { Publisher, Version.Length > 0 ? "version " + Version : "", Bytes > 0 ? FormatBytes(Bytes) : "", Installed is { } date ? "installed " + date.ToString("d MMM yyyy") : "" }.Where(part => part.Length > 0));
+    internal string Detail => string.Join(" · ", new[] { Publisher, Version.Length > 0 ? "version " + Version : "", Bytes > 0 ? FormatBytes(Bytes) : "", Installed is { } date ? "installed " + date.ToString("d MMM yyyy", System.Globalization.CultureInfo.CurrentCulture) : "" }.Where(part => part.Length > 0));
     internal static string FormatBytes(long bytes) => bytes >= 1L << 30 ? $"{bytes / (double)(1L << 30):0.0} GB" : bytes >= 1L << 20 ? $"{bytes / (double)(1L << 20):0.#} MB" : $"{Math.Max(1, bytes / 1024)} KB";
 }
 
@@ -129,7 +129,7 @@ internal static class UninstallCommand
             if (after == command.Length || command[after] == ' ') return (command[..after], command[after..].Trim());
             at = command.IndexOf(".exe", after, StringComparison.OrdinalIgnoreCase);
         }
-        int space = command.IndexOf(' ');
+        int space = command.IndexOf(' ', StringComparison.Ordinal);
         return space < 0 ? (command, "") : (command[..space], command[(space + 1)..].Trim());
     }
 
@@ -160,7 +160,7 @@ internal static class RegistryPaths
 
     internal static (RegistryHive Hive, string SubKey)? Split(string path)
     {
-        int slash = path.IndexOf('\\');
+        int slash = path.IndexOf('\\', StringComparison.Ordinal);
         string head = slash < 0 ? path : path[..slash], rest = slash < 0 ? "" : path[(slash + 1)..].Trim('\\');
         RegistryHive? hive = head.ToUpperInvariant() switch { "HKLM" or "HKEY_LOCAL_MACHINE" => RegistryHive.LocalMachine, "HKCU" or "HKEY_CURRENT_USER" => RegistryHive.CurrentUser, _ => null };
         return hive is { } value ? (value, rest) : null;

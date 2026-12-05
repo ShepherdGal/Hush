@@ -4,48 +4,133 @@ using System.Windows.Media;
 
 namespace Hush;
 
-// The Tools page (one screen, owner, November 21, 2026): the rail at the left lists the Overview and every tool, and the open entry fills the card beside it
-// (its content scrolls inside). Tools opens on the Overview, which names a few things worth a look (owner's pick B). Preferences.LastTool is only remembered.
-// The ten tools are the old
-// cards (their Expanders, handlers and lazy reading are unchanged): showing one opens it, which is what reads its data, exactly as opening a card did.
+// The Tools page (Phase B, 6-category Option B bar): one centered single-row springing 6-pill bar
+// (Overview, Apps, Storage, Performance, Registry, Repair) above ToolFocusCard, with clean sub-tabs
+// inside each category card. Tools opens on the Overview; each tool reads data only when opened.
 public partial class MainWindow
 {
-    // The tools in the mockup's order: key (the Expander is "Tools" + key + "Section"), title, the tile's line when nothing is known, and a 20 px outline icon.
-    private static readonly (string Key, string Title, string Line, string Icon)[] ToolCatalog =
+    private sealed record ToolEntry(string Key, string Category, string Title, string Line, string Icon);
+
+    private static readonly ToolEntry[] ToolCatalog =
     [
-        ("Programs", "Programs", "Uninstall programs and what they leave behind", "M3,3.5 H8.5 V9 H3 Z M11.5,3.5 H17 V9 H11.5 Z M3,11 H8.5 V16.5 H3 Z M11.5,11 H17 V16.5 H11.5 Z"),
-        ("Store", "Store apps", "Reset or remove apps from the Store", "M4,7 H16 L15,16.5 H5 Z M7.5,7 V5.5 A2.5,2.5 0 0 1 12.5,5.5 V7"),
-        ("Extensions", "Browser extensions", "See and remove add-ons in every browser", "M8,3.5 H12 V6.5 A1.5,1.5 0 1 0 12,9.5 H16.5 V16.5 H3.5 V9.5 H8 A1.5,1.5 0 1 1 8,6.5 Z"),
-        ("Updates", "Software Updates", "Newer versions of your programs and drivers", "M10,3.25 A6.75,6.75 0 1 1 9.99,3.25 M10,6.5 V13 M7.2,10.3 L10,13 L12.8,10.3"),
-        ("Repair", "Device repair", "Fix Bluetooth that stopped working", "M6.5,6.5 L13.5,13.5 L10,17 V3 L13.5,6.5 L6.5,13.5"),
-        ("Duplicates", "Duplicate files", "Duplicate and large files, removed to the Recycle Bin", "M6,6.5 H14.5 V16.5 H6 Z M3.5,13.5 V3.5 H12"),
-        ("Registry", "Registry", "Issues, full backup and search", "M4,4 H9 V9 H4 Z M11,4 H16 V9 H11 Z M4,11 H9 V16 H4 Z M13.5,11 V16 M11,13.5 H16"),
-        ("Shredder", "Shredder", "Overwrite files so they cannot come back", "M5,3.5 H12 L15,6.5 V11 H5 Z M6.5,13.5 V16.5 M10,13.5 V16.5 M13.5,13.5 V16.5"),
-        ("Disk", "Disk check", "Health and a read-only file system check", "M3,5 H17 V15 H3 Z M6,12 H10"),
-        ("RegistrySize", "Registry size", "How much space the registry could save", "M4,16.5 V9 M8,16.5 V5 M12,16.5 V11 M16,16.5 V7"),
+        // Apps
+        new("Programs", "Apps", "Programs", "Uninstall programs and what they leave behind", "M3,3.5 H8.5 V9 H3 Z M11.5,3.5 H17 V9 H11.5 Z M3,11 H8.5 V16.5 H3 Z M11.5,11 H17 V16.5 H11.5 Z"),
+        new("Store", "Apps", "Store Apps", "Reset or remove apps from the Store", "M4,7 H16 L15,16.5 H5 Z M7.5,7 V5.5 A2.5,2.5 0 0 1 12.5,5.5 V7"),
+        new("Extensions", "Apps", "Browser Extensions", "See and remove add-ons in every browser", "M8,3.5 H12 V6.5 A1.5,1.5 0 1 0 12,9.5 H16.5 V16.5 H3.5 V9.5 H8 A1.5,1.5 0 1 1 8,6.5 Z"),
+        new("Updates", "Apps", "Software Updates", "Newer versions of your programs and drivers", "M10,3.25 A6.75,6.75 0 1 1 9.99,3.25 M10,6.5 V13 M7.2,10.3 L10,13 L12.8,10.3"),
+        // Storage
+        new("Disk", "Storage", "Disk Check", "Health and a read-only file system check", "M3,5 H17 V15 H3 Z M6,12 H10"),
+        new("SpaceMap", "Storage", "Space Map", "See which folders take the most room on a drive", "M3.5,4.5 H10.5 V10.5 H3.5 Z M12,4.5 H16.5 V8 H12 Z M12,9.5 H16.5 V15.5 H12 Z M3.5,12 H10.5 V15.5 H3.5 Z"),
+        new("Duplicates", "Storage", "Duplicate Files", "Duplicate and large files, removed to the Recycle Bin", "M6,6.5 H14.5 V16.5 H6 Z M3.5,13.5 V3.5 H12"),
+        new("Trim", "Storage", "SSD TRIM", "Keep SSD writes fast without defragmenting", "M4,6 H16 V14 H4 Z M7,10 H13"),
+        new("Shredder", "Storage", "Shredder", "Overwrite files so they cannot come back", "M5,3.5 H12 L15,6.5 V11 H5 Z M6.5,13.5 V16.5 M10,13.5 V16.5 M13.5,13.5 V16.5"),
+        // Performance
+        new("RamLeaks", "Performance", "RAM & Leaks", "Memory breakdown, handle/GDI leaks, and standby cache", "M4,15 L8,10 L11.5,12.5 L16,5.5"),
+        new("GpuShaders", "Performance", "GPU & Shaders", "GPU shader caches and graphics driver restart", "M3.5,5.5 H16.5 V14.5 H3.5 Z M7,10 H13"),
+        new("CpuPower", "Performance", "CPU & Power", "Windows power plans and wake timers", "M11,3.5 L6.5,10.5 H10.5 L9,16.5 L13.5,9.5 H9.5 Z"),
+        new("UsageNow", "Performance", "Usage Now", "What uses the processor, memory, disk and network", "M3.5,16.5 V11 M7.5,16.5 V7 M11.5,16.5 V9.5 M15.5,16.5 V4.5"),
+        new("GameSession", "Performance", "Game Session", "Pause what you do not need while you play", "M5,7 H15 A3,3 0 0 1 15,13 H5 A3,3 0 0 1 5,7 Z M6.5,10 H9 M7.75,8.75 V11.25 M12.5,9.5 H12.51 M14,11 H14.01"),
+        // Registry
+        new("Registry", "Registry", "Backups & Search", "Issues, full backup and search", "M4,4 H9 V9 H4 Z M11,4 H16 V9 H11 Z M4,11 H9 V16 H4 Z M13.5,11 V16 M11,13.5 H16"),
+        new("RegistrySize", "Registry", "Registry Size", "How much space the registry could save", "M4,16.5 V9 M8,16.5 V5 M12,16.5 V11 M16,16.5 V7"),
+        new("ContextMenu", "Registry", "Context Menu", "Broken or custom right-click menu entries", "M4,5 H16 V15 H4 Z M7,8.5 H13 M7,11.5 H11"),
+        // Repair
+        new("SystemHealth", "Repair", "System Health", "Read-only Windows file and component check", "M10,3.5 L16,6 V10.5 C16,14 13.4,16.5 10,17.5 C6.6,16.5 4,14 4,10.5 V6 Z M7.5,10.5 L9.3,12.3 L12.8,8.5"),
+        new("Repair", "Repair", "Bluetooth", "Fix Bluetooth that stopped working", "M6.5,6.5 L13.5,13.5 L10,17 V3 L13.5,6.5 L6.5,13.5"),
+        new("Network", "Repair", "Network", "Flush DNS, reset network stack, and active connections", "M4,14 A8,8 0 0 1 16,14 M6.5,14 A5.5,5.5 0 0 1 13.5,14 M10,14.5 H10.01"),
     ];
-    private static readonly Dictionary<string, Geometry> ToolIcons = ToolCatalog.ToDictionary(tool => tool.Key, tool => { var icon = Geometry.Parse(tool.Icon); icon.Freeze(); return icon; });
+
+    private static readonly (string Key, string Title, string Line, string Icon)[] CategoryCatalog =
+    [
+        ("Apps", "Apps", "Programs, Store apps, browser extensions, and updates", "M3,3.5 H8.5 V9 H3 Z M11.5,3.5 H17 V9 H11.5 Z M3,11 H8.5 V16.5 H3 Z M11.5,11 H17 V16.5 H11.5 Z"),
+        ("Storage", "Storage", "Disk check, space map, duplicate files, SSD TRIM, and shredder", "M3,5 H17 V15 H3 Z M6,12 H10"),
+        ("Performance", "Performance", "Memory, graphics shaders, CPU power, usage and game sessions", "M4,15 L8,10 L11.5,12.5 L16,5.5"),
+        ("Registry", "Registry", "Registry backups, search, and size", "M4,4 H9 V9 H4 Z M11,4 H16 V9 H11 Z M4,11 H9 V16 H4 Z M13.5,11 V16 M11,13.5 H16"),
+        ("Repair", "Repair", "System health, Bluetooth repair, and network", "M10,3.5 L16,6 V10.5 C16,14 13.4,16.5 10,17.5 C6.6,16.5 4,14 4,10.5 V6 Z M7.5,10.5 L9.3,12.3 L12.8,8.5"),
+    ];
+
+    private static readonly Dictionary<string, Geometry> ToolIcons = ToolCatalog
+        .Select(t => (t.Key, t.Icon))
+        .Concat(CategoryCatalog.Select(c => (c.Key, c.Icon)))
+        .GroupBy(x => x.Key)
+        .ToDictionary(g => g.Key, g => { var icon = Geometry.Parse(g.First().Icon); icon.Freeze(); return icon; });
 
     private bool showingTool;
     internal string OpenTool { get; private set; } = "";
-    // True while the Overview is the open entry (Tools opens on it).
+    internal string OpenToolCategory { get; private set; } = "Overview";
     internal bool ToolsHomeShown => OpenTool == "Overview";
 
-    // The rail: the Overview first, then every tool in the catalog's order.
+    // The 6-category pill bar: Overview first, then Apps, Storage, Performance, Registry, Repair.
     private readonly List<TweaksTab> toolRail =
     [
         new("Overview", "Overview") { RailIcon = OverviewIcon, Hint = "A few things worth a look right now", CountIsWaiting = false },
-        .. ToolCatalog.Select(tool => new TweaksTab(tool.Key, tool.Title) { RailIcon = ToolIcons[tool.Key], Hint = tool.Line, CountIsWaiting = false }),
+        .. CategoryCatalog.Select(c => new TweaksTab(c.Key, c.Title) { RailIcon = ToolIcons[c.Key], Hint = c.Line, CountIsWaiting = false }),
     ];
+    private readonly Dictionary<string, List<TweaksTab>> toolSubTabsByCategory = CategoryCatalog.ToDictionary(
+        c => c.Key,
+        c => ToolCatalog.Where(t => t.Category == c.Key)
+            .Select(t => new TweaksTab(t.Key, t.Title) { IconGeometry = ToolIcons[t.Key], Hint = t.Line, CountIsWaiting = false })
+            .ToList());
+    private readonly Dictionary<string, string> lastSubTabByCategory = new();
+
     internal IReadOnlyList<TweaksTab> ToolRail => toolRail;
+    internal IReadOnlyList<TweaksTab> ToolSubTabsShown => ToolSubTabs.ItemsSource as IReadOnlyList<TweaksTab> ?? [];
     internal IReadOnlyList<Suggestion> ToolSuggestions => ToolsSuggestions.ItemsSource as IReadOnlyList<Suggestion> ?? [];
 
     internal void ShowToolsHome() => ShowTool("Overview", remember: false);
 
-    // Owner's pick B: the Overview names at most three things worth a look, from what the tools already know (their own last results); nothing is read to
-    // fill it. A tool with nothing to say gives way to a plain way to start.
+    private static string CategoryOf(string toolKey) =>
+        ToolCatalog.FirstOrDefault(t => t.Key == toolKey)?.Category ?? "Apps";
+
+    private string DefaultToolForCategory(string categoryKey)
+    {
+        if (lastSubTabByCategory.TryGetValue(categoryKey, out var last) && ToolCatalog.Any(t => t.Key == last && t.Category == categoryKey))
+            return last;
+        return ToolCatalog.FirstOrDefault(t => t.Category == categoryKey)?.Key ?? "Programs";
+    }
+
+    // Owner's pick B + Option B status strip (November 25, 2026): updates the 3-column Overview status strip (Software updates | Drive health | Installed apps)
+    // and at most three suggested starting points from what the tools already know (nothing is read to fill it).
     private void RefreshToolSuggestions()
     {
+        if (prefs.AppUpdatesCount is int uCount)
+        {
+            ToolsOverviewUpdatesValue.Text = $"{uCount:N0}";
+            ToolsOverviewUpdatesValue.SetResourceReference(TextBlock.ForegroundProperty, uCount > 0 ? "TealTextBrush" : "GoodBrush");
+            ToolsOverviewUpdatesNote.Text = uCount == 0 ? "Up to date" : uCount == 1 ? "1 update ready" : $"{uCount:N0} updates ready";
+        }
+        else
+        {
+            ToolsOverviewUpdatesValue.Text = "—";
+            ToolsOverviewUpdatesValue.SetResourceReference(TextBlock.ForegroundProperty, "HeadingBrush");
+            ToolsOverviewUpdatesNote.Text = "Not checked yet";
+        }
+
+        if (prefs.DiskHealth is string dHealth)
+        {
+            bool healthy = dHealth.Equals("good", StringComparison.OrdinalIgnoreCase);
+            ToolsOverviewDiskValue.Text = healthy ? "Good" : "Check";
+            ToolsOverviewDiskValue.SetResourceReference(TextBlock.ForegroundProperty, healthy ? "GoodBrush" : "MeterWarnBrush");
+            ToolsOverviewDiskNote.Text = healthy ? "Healthy on last check" : "Worth a look";
+        }
+        else
+        {
+            ToolsOverviewDiskValue.Text = "—";
+            ToolsOverviewDiskValue.SetResourceReference(TextBlock.ForegroundProperty, "HeadingBrush");
+            ToolsOverviewDiskNote.Text = "Not checked yet";
+        }
+
+        if (programRows.Count > 0)
+        {
+            ToolsOverviewAppsValue.Text = $"{programRows.Count:N0}";
+            ToolsOverviewAppsNote.Text = StoreAppRows.Count > 0 ? $"Plus {StoreAppRows.Count:N0} Store apps" : "Desktop programs";
+        }
+        else
+        {
+            ToolsOverviewAppsValue.Text = "—";
+            ToolsOverviewAppsNote.Text = "Open Programs to read";
+        }
+
         var found = new List<Suggestion>();
         void Add(string key, string title, string line, string action = "Open") => found.Add(new(key, ToolIcons[key], title, line, action, () => { ShowTool(key); Motion.Reveal(ToolFocusCard); }));
         if (prefs.AppUpdatesCount is int updates && updates > 0) Add("Updates", $"{updates} update{(updates == 1 ? " is" : "s are")} ready", "Newer versions of your programs and drivers, from your last check");
@@ -53,32 +138,64 @@ public partial class MainWindow
         if (prefs.AppUpdatesCount is null) Add("Updates", "See if your programs have newer versions", "Programs and drivers, looked up only when you open it");
         if (prefs.DiskHealth is null) Add("Disk", "Your disk hasn't been checked yet", "Health first, then a read-only check of each drive");
         Add("Programs", "Remove a program cleanly", "Its own uninstaller first, then what it left behind, backed up");
-        Add("Duplicates", "Find copies and big files", "They go to the Recycle Bin, so you can get them back");
-        Add("Registry", "Back up the registry", "One full backup you can restore later, and a search");
-        ToolsSuggestions.ItemsSource = found.Take(3).ToList();
+        Add("SpaceMap", "See what takes up space", "Fast read-only folder size map for any drive");
+        Add("SystemHealth", "Check Windows system files", "Read-only DISM and SFC check without changing anything");
+        ShowSuggestions(ToolsSuggestions, found.Take(3).ToList());
     }
 
     private Expander ToolSection(string key) => (Expander)FindName("Tools" + key + "Section");
     private static string ToolKey(Expander section) => section.Name.Length > 12 ? section.Name[5..^7] : "";
 
-    // Shows one tool in the focus card: the others are hidden (their data, once read, stays), its tile leaves the grid, the card scrolls to the top.
+    // Shows one tool in the focus card: maps category keys or tool keys to their parent category pill + sub-tab.
     internal void ShowTool(string key, bool remember = true)
     {
         bool overview = key == "Overview";
-        if (!overview && !ToolCatalog.Any(tool => tool.Key == key)) key = "Programs";
+        if (!overview)
+        {
+            if (CategoryCatalog.Any(c => c.Key == key) && !ToolCatalog.Any(t => t.Key == key))
+                key = DefaultToolForCategory(key);
+            else if (!ToolCatalog.Any(t => t.Key == key))
+                key = "Programs";
+        }
+
+        string category = overview ? "Overview" : CategoryOf(key);
         showingTool = true;
         try
         {
-            foreach (var tool in ToolCatalog) ToolSection(tool.Key).Visibility = tool.Key == key ? Visibility.Visible : Visibility.Collapsed;
-            if (!overview && !ToolSection(key).IsExpanded) ToolSection(key).IsExpanded = true;   // opening is what reads a tool's data (lazily, as before)
+            foreach (var tool in ToolCatalog)
+                ToolSection(tool.Key).Visibility = tool.Key == key ? Visibility.Visible : Visibility.Collapsed;
+            if (!overview && !ToolSection(key).IsExpanded)
+                ToolSection(key).IsExpanded = true;   // opening is what reads a tool's data (lazily)
         }
         finally { showingTool = false; }
+
         OpenTool = key;
+        OpenToolCategory = category;
+        if (!overview) lastSubTabByCategory[category] = key;
+
         ToolsOverview.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
+        if (!overview && toolSubTabsByCategory.TryGetValue(category, out var subs) && subs.Count > 1)
+        {
+            foreach (var sub in subs) sub.Open = sub.Key == key;
+            ToolSubTabs.ItemsSource = subs;
+            ToolsSubTabsBar.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ToolsSubTabsBar.Visibility = Visibility.Collapsed;
+        }
+
         if (overview) RefreshToolSuggestions();
         RefreshToolTiles();
         ToolsScroll.ScrollToTop();
         if (remember && !overview && prefs.LastTool != key) { prefs.LastTool = key; SavePreferences(); }
+    }
+
+    private void ToolSubTab_Select(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not TweaksTab tab) return;
+        ShowTool(tab.Key);
+        Motion.Reveal(ToolsSectionsPanel);
     }
 
     // Code (and the tests) may still open a tool by its Expander: that shows it in the card too.
@@ -88,23 +205,13 @@ public partial class MainWindow
         ShowTool(ToolKey(section));
     }
 
-    // The rail's hints say what is known, from the tools' own last results (never read just to fill them); the open entry is marked.
+    // Updates the 6-category top pill bar's open state and hints.
     private void RefreshToolTiles()
     {
         ToolTiles.ItemsSource ??= toolRail;
-        string Line(string key, string fallback) => key switch
-        {
-            "Updates" when prefs.AppUpdatesCount is int count => count == 0 ? "Everything was up to date at the last check" : $"{count} program{(count == 1 ? " has" : "s have")} a newer version",
-            "Disk" when prefs.DiskHealth is string health => "Last check: " + health.ToLowerInvariant() switch { "good" => "healthy", "warning" => "worth a look", _ => "needs attention" },
-            "Programs" when programRows.Count > 0 => $"{programRows.Count} programs installed",
-            "Store" when StoreAppRows.Count > 0 => $"{StoreAppRows.Count} Store apps",
-            "Extensions" when ExtensionRows.Count > 0 => $"{ExtensionRows.Count} extensions",
-            _ => fallback
-        };
         foreach (var entry in toolRail)
         {
-            if (entry.Key != "Overview") entry.Hint = Line(entry.Key, ToolCatalog.First(tool => tool.Key == entry.Key).Line);
-            entry.Open = entry.Key == OpenTool;
+            entry.Open = entry.Key == OpenToolCategory;
         }
     }
 
@@ -123,10 +230,9 @@ public partial class MainWindow
 
     private void ShowProgramsSort()
     {
-        var buttons = new[] { SortBySizeButton, SortByNameButton, SortByDateButton };
+        var buttons = new[] { SortBySizeButton, SortByNameButton, SortByDateButton, SortByUsedButton };
         foreach (var button in buttons)
             button.SetResourceReference(ForegroundProperty, (string)button.Tag == programsSort ? "TealTextBrush" : "MutedBrush");
-        // The bar's pill springs to the chosen sort (the old one lets go first).
         foreach (var button in buttons) if ((string)button.Tag != programsSort) SegmentPanel.SetIsSelected(button, false);
         foreach (var button in buttons) if ((string)button.Tag == programsSort) SegmentPanel.SetIsSelected(button, true);
     }
@@ -135,8 +241,26 @@ public partial class MainWindow
     {
         "name" => rows.OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase),
         "date" => rows.OrderByDescending(row => row.Program.Installed ?? DateTime.MinValue).ThenBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase),
+        // Least recently used first; programs with no record follow (no record does not prove a program is unused), then by name.
+        "used" => rows.OrderBy(row => row.LastUsed == null ? 1 : 0).ThenBy(row => row.LastUsed ?? DateTime.MaxValue).ThenBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase),
         _ => rows.OrderByDescending(row => row.Program.Bytes).ThenBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)
     };
+
+    // When each program was last started, read on a worker thread once the list is on screen (Windows' UserAssist and, in administrator mode, Prefetch).
+    private async void LoadProgramUsage(IReadOnlyList<ProgramRow> rows)
+    {
+        var programs = rows.Select(row => row.Program).ToList();
+        var found = await Task.Run(() =>
+        {
+            var userAssist = ProgramUsage.UserAssist(); var prefetch = ProgramUsage.Prefetch();
+            return programs.Select(program => ProgramUsage.LastUsed(program, userAssist, prefetch, ProgramUsage.ExesIn)).ToList();
+        });
+        if (!ReferenceEquals(rows, programRows)) return;   // the list was read again meanwhile
+        for (int i = 0; i < rows.Count; i++) rows[i].SetLastUsed(found[i]);
+        int unused = rows.Count(row => row.UnusedFor(TimeSpan.FromDays(60)));
+        if (unused > 0 && !ProgramsSummary.Text.Contains("not used", StringComparison.Ordinal)) ProgramsSummary.Text += $" · {unused} not used in 2 months";
+        if (programsSort == "used") ApplyProgramsView();
+    }
 
     // Each program's own icon, read on a worker thread once the list is on screen; the rows show it as it arrives.
     private async void LoadProgramIcons(IReadOnlyList<ProgramRow> rows)

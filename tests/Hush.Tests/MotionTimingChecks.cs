@@ -40,17 +40,19 @@ internal static class MotionTimingChecks
         string source = Path.GetFullPath(Path.Combine(testsDirectory, "..", "..", "src", "Hush"));
         string xaml = File.ReadAllText(Path.Combine(source, "App.xaml")) + File.ReadAllText(Path.Combine(source, "MainWindow.xaml"));
         var hover = new[] { "HoverRing", "ChevronHover", "ThumbFill" };
-        var toggle = new[] { "Tick", "Mixed", "CheckedRing", "MixedRing", "OnFill", "KnobOn", "KnobShift" };
+        var toggle = new[] { "Tick", "Mixed", "CheckedRing", "MixedRing" };
+        var switchTargets = new[] { "Surface", "OnFill", "KnobOn", "KnobShift" };
         var wrong = new List<string>();
         foreach (Match animation in Regex.Matches(xaml, "<DoubleAnimation\\b[^>]*?Duration=\"([^\"]+)\"[^>]*>"))
         {
             string text = animation.Value, duration = animation.Groups[1].Value;
             string target = Regex.Match(text, "TargetName=\"([^\"]+)\"").Groups[1].Value;
             string expected = hover.Contains(target) || target.EndsWith("Hover") ? "0:0:0.15" : toggle.Contains(target) ? "0:0:0.16"
+                : switchTargets.Contains(target) ? "0:0:0.38"
                 : text.Contains("Angle") ? "0:0:0.28" : text.Contains("TargetProperty=\"Opacity\" From=\"0\" To=\"1\"") && target.Length == 0 ? "0:0:0.12" : "?";
             if (duration != expected) wrong.Add($"{(target.Length > 0 ? target : "untargeted")} {duration}");
         }
-        check(wrong.Count == 0, "Every XAML animation uses its role's timing (hover 150, check and switch 160, chevron turn 280, tooltip fade 120)" + (wrong.Count > 0 ? ": " + string.Join(", ", wrong) : ""));
+        check(wrong.Count == 0, "Every XAML animation uses its role's timing (hover 150, check 160, switch 380, chevron turn 280, tooltip fade 120)" + (wrong.Count > 0 ? ": " + string.Join(", ", wrong) : ""));
         string motion = File.ReadAllText(Path.Combine(source, "UI", "Motion.cs"));
         check(!motion.Contains("InteractionMilliseconds") && !motion.Contains("PageFadeMilliseconds") && !Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories)
             .Any(file => File.ReadAllText(file).Contains("PageFadeMilliseconds")), "The old 280 ms interaction and 320 ms page-fade constants are gone");

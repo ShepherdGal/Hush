@@ -24,12 +24,15 @@ internal sealed class StartupItemChoice(StartupCandidate candidate) : OffSwitchC
           }
           + (Candidate.FileMissing ? " Its program file is missing, so it can only fail to start." : "")
           + " Nothing changes until you review and confirm, and Undo puts it back.";
-    protected override string CurrentStatus => Candidate.Status;
+    // Owner, November 28, 2026: Windows' own measurement of how much this program slowed start-up (Tools/CareInsights.cs SlowStarts), when it has one.
+    internal SlowStart? Slow { get; init; }
+    protected override string CurrentStatus => Candidate.Status
+        + (Slow is { } slow ? $" · Windows measured it slowing start-up by {slow.Delay.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.CurrentCulture)} s ({slow.When:d MMM})" : "");
     // Phase C (owner, November 19, 2026): Hush's own list of things most PCs do not need at sign-in (updaters, launchers, chat and helper apps that start
     // themselves when opened). Only a mark: nothing is switched for the person.
     private static readonly string[] SuggestedWords = ["update", "updater", "helper", "launcher", "assistant", "tray", "agent", "notifier", "discord", "spotify", "steam", "epicgames", "teams", "skype", "zoom", "dropbox", "adobe", "ccxprocess", "acrotray", "itunes", "cortana", "edge", "googledrive", "gamebar", "xbox"];
     internal bool Suggested => !Candidate.Locked && Candidate.StartsNow && Candidate.Where is not StartupWhere.Service
-        && SuggestedWords.Any(word => Candidate.Title.Replace(" ", "").Contains(word, StringComparison.OrdinalIgnoreCase) || Path.GetFileName(Candidate.Command.Trim('"').Split('"')[0]).Contains(word, StringComparison.OrdinalIgnoreCase));
+        && SuggestedWords.Any(word => Candidate.Title.Replace(" ", "", StringComparison.Ordinal).Contains(word, StringComparison.OrdinalIgnoreCase) || Path.GetFileName(Candidate.Command.Trim('"').Split('"')[0]).Contains(word, StringComparison.OrdinalIgnoreCase));
     public override string LevelLabel => Suggested ? "Suggested" : Candidate.Where switch
     {
         StartupWhere.Registry or StartupWhere.Folder or StartupWhere.StoreApp => Candidate.FileMissing ? "Left behind" : "Startup app",
@@ -50,8 +53,10 @@ public partial class MainWindow
     private bool startupBusy;
     // Test seam: where the locked sources are read (null = the real registry).
     internal static Func<StartupLockedPlaces>? StartupLockedPlacesDefault;
+    internal static Func<IStartupImpactSystem> StartupImpactFactory = () => new RealStartupImpactSystem();
     internal IReadOnlyList<StartupItemChoice> StartupChoices => startupChoices;
     internal StartupTuning Startup => startupTuning;
+    internal BootTimingSnapshot? LastBootTiming { get; private set; }
 
     // The list is read when the card is opened (or refreshed), never when Settings opens.
     private void Startup_Expanded(object sender, RoutedEventArgs e) { if (ReferenceEquals(e.OriginalSource, sender) && startupChoices.Count == 0) _ = RefreshStartupAsync(); }
@@ -62,10 +67,19 @@ public partial class MainWindow
         if (startupBusy) return;
         try
         {
-            var candidates = await Task.Run(() => startupTuning.Scan().ToList());
+            // Phase 4A: the first read shows the shared steps; it can take a few seconds because Windows' slow-start records are read too.
+            bool firstRead = startupChoices.Count == 0;
+            if (firstRead) { StartupWait.Begin("Reading what starts with Windows", 4, "Programs, Store apps, tasks and services", "Windows' own slow-start records"); }
+            var impactSystem = StartupImpactFactory();
+            var (candidates, bootTiming, slow) = await Task.Run(() => (startupTuning.Scan().ToList(), impactSystem.ReadLastBoot(), SlowStarts.Reader()));
+            var slowByExe = SlowStarts.ByExe(slow.Items);
+            LastBootTiming = bootTiming;
+            int measuredSlow = candidates.Count(c => slowByExe.ContainsKey(Path.GetFileName(ContextMenuScanner.ExtractExecutable(c.Command))));
+            StartupBootText.Text = bootTiming.Summary + (measuredSlow > 0 ? $" · Windows measured {measuredSlow} of these slowing start-up" : slow.Note != null ? " · " + slow.Note : "");
+            StartupBootSummaryBar.Visibility = Visibility.Visible;
             foreach (var old in startupChoices) old.PropertyChanged -= StartupChoiceChanged;
             // In order: the five sources in their fixed order; inside each, what starts now first (the ones to look at), then by name.
-            startupChoices = candidates.Select(candidate => new StartupItemChoice(candidate))
+            startupChoices = candidates.Select(candidate => new StartupItemChoice(candidate) { Slow = slowByExe.GetValueOrDefault(Path.GetFileName(ContextMenuScanner.ExtractExecutable(candidate.Command))) })
                 .OrderBy(choice => Array.IndexOf(StartupTuning.TopicOrder, choice.Candidate.Topic)).ThenByDescending(choice => choice.Candidate.StartsNow)
                 .ThenBy(choice => choice.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
             foreach (var choice in startupChoices) choice.PropertyChanged += StartupChoiceChanged;
@@ -76,7 +90,7 @@ public partial class MainWindow
             // the Apps tab (Task Manager shows them as one list) under their own two headings.
             startupTabs = StartupTabKinds.Where(kind => startupChoices.Any(choice => StartupTabOf(choice.Candidate.Topic) == kind.Key))
                 .Select(kind => new TweaksTab(kind.Key, kind.Label) { IconGeometry = UpdateIcons.Of(kind.Icon), CountIsWaiting = false,
-                    Count = startupChoices.Count(choice => StartupTabOf(choice.Candidate.Topic) == kind.Key).ToString() }).ToList();
+                    Count = startupChoices.Count(choice => StartupTabOf(choice.Candidate.Topic) == kind.Key).ToString(System.Globalization.CultureInfo.CurrentCulture) }).ToList();
             StartupSourceTabs.ItemsSource = startupTabs;
             StartupTabsBar.Visibility = startupTabs.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             if (!startupTabs.Any(tab => tab.Key == openStartupTab)) openStartupTab = startupTabs.FirstOrDefault()?.Key ?? "";
@@ -90,9 +104,10 @@ public partial class MainWindow
             StartupEmpty.Visibility = startupChoices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             StartupUndoButton.Visibility = startupTuning.HasChanges ? Visibility.Visible : Visibility.Collapsed;
             UpdateReviewButton();
+            if (firstRead) await StartupWait.FinishAsync();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Security.SecurityException)
-        { StartupSummary.Text = "What starts with Windows can't be read right now"; }
+        { StartupWait.Cancel(); StartupSummary.Text = "What starts with Windows can't be read right now"; }
     }
 
     private void StartupChoiceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => UpdateReviewButton();
@@ -156,9 +171,13 @@ public partial class MainWindow
             return;
         }
         startupBusy = true; UpdateReviewButton();
+        StartupStatus.Visibility = Visibility.Collapsed;
+        StartupWait.Begin("Letting everything start with Windows again", 4, "Each item Hush stopped from starting");
+        StartupWait.MustFinish("Putting startup items back must finish once it has started, so every one is either back or as it was.");
         string message;
         try { message = (await Task.Run(() => startupTuning.Undo())).Text(on: true); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { message = ex.Message; }
+        await StartupWait.FinishAsync();
         startupBusy = false;
         StartupStatus.Text = message; StartupStatus.Visibility = Visibility.Visible;
         await RefreshStartupAsync();

@@ -103,7 +103,7 @@ internal static class HushSetup
         key.SetValue("InstallLocation", directory);
         key.SetValue("DisplayIcon", exe + ",0");
         key.SetValue("UninstallString", $"\"{exe}\" --uninstall");
-        key.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"));
+        key.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture));
         key.SetValue("EstimatedSize", (int)Math.Max(1, new FileInfo(exe).Length / 1024), RegistryValueKind.DWord);
         key.SetValue("NoModify", 1, RegistryValueKind.DWord);
         key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
@@ -212,7 +212,7 @@ internal static class HushSetup
         File.Copy(runningExe != null && File.Exists(runningExe) ? runningExe : locations.InstalledExe, helper, false);
         using var process = Process.GetCurrentProcess();
         var start = new ProcessStartInfo(helper) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = helperDirectory };
-        start.ArgumentList.Add("--finish-uninstall"); start.ArgumentList.Add(process.Id.ToString()); start.ArgumentList.Add(which);
+        start.ArgumentList.Add("--finish-uninstall"); start.ArgumentList.Add(process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)); start.ArgumentList.Add(which);
         Process.Start(start)?.Dispose();
     }
 
@@ -232,7 +232,7 @@ internal static class HushSetup
             if (which is "all" or "user") RemoveInstalledFiles(locations.InstallDirectory);
             if (which is "all" or "admin" && locations.AdminInstallDirectory.Length > 0) { try { RemoveInstalledFiles(locations.AdminInstallDirectory); } catch (UnauthorizedAccessException) { } }
             // Last step: remove this helper's own temp folder once this process has ended.
-            Process.Start(new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true,
+            Process.Start(new ProcessStartInfo(WindowsTool.In("cmd.exe")) { UseShellExecute = false, CreateNoWindow = true,
                 Arguments = $"/d /c ping 127.0.0.1 -n 3 >nul & rmdir /s /q \"{helperDirectory}\"" })?.Dispose();
             return 0;
         }
@@ -247,7 +247,7 @@ internal static class HushSetup
         {
             var type = Type.GetTypeFromProgID("WScript.Shell") ?? throw new IOException("Windows shortcuts are unavailable.");
             shell = Activator.CreateInstance(type);
-            shortcut = type.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, [path]);
+            shortcut = type.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, [path], System.Globalization.CultureInfo.InvariantCulture);
             dynamic link = shortcut!;
             link.TargetPath = target; link.WorkingDirectory = workingDirectory; link.IconLocation = target + ",0"; link.Description = "Hush";
             link.Save();
@@ -267,7 +267,7 @@ internal static class HushSetup
             var type = Type.GetTypeFromProgID("WScript.Shell");
             if (type == null) return null;
             shell = Activator.CreateInstance(type);
-            shortcut = type.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, [path]);
+            shortcut = type.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, [path], System.Globalization.CultureInfo.InvariantCulture);
             dynamic link = shortcut!;
             return (string)link.TargetPath;
         }

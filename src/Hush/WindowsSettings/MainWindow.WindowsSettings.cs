@@ -336,6 +336,20 @@ public partial class MainWindow
         AppSurface.IsEnabled = true;
         if (confirmationReturnFocus != null) Keyboard.Focus(confirmationReturnFocus); else SettingsBackButton.Focus();
     }
+    // Phase 4A: the steps in the Windows popup while a change runs; it must finish, so the buttons step aside and one line says why.
+    private void ShowWindowsApplyWait(string title, double seconds, params string[] steps)
+    {
+        WindowsConfirmButtons.Visibility = Visibility.Collapsed;
+        WindowsApplyWait.Begin(title, seconds, steps);
+        WindowsApplyWait.MustFinish("Changing Windows must finish once it has started.");
+    }
+
+    private async Task EndWindowsApplyWait(bool worked)
+    {
+        if (WindowsApplyWait.Visibility == Visibility.Visible) { if (worked) await WindowsApplyWait.FinishAsync(); else WindowsApplyWait.Cancel(); }
+        WindowsConfirmButtons.Visibility = Visibility.Visible;
+    }
+
     private async void CancelWindowsSettings_Click(object sender, RoutedEventArgs e)
     { if (!windowsSettingsBusy) await HideWindowsSettingsConfirmation(); }
     private async void ConfirmWindowsSettings_Click(object sender, RoutedEventArgs e)
@@ -364,13 +378,20 @@ public partial class MainWindow
             else
             {
                 string restoreNote = "";
+                var names = new List<string>();
+                if (!plan.Undo) names.Add("Making a restore point");
+                names.Add(plan.Undo ? "Putting the saved values back" : "Windows settings");
+                if (alsoUpdateOff || alsoUpdateOn) names.Add("Windows Update");
+                ShowWindowsApplyWait(plan.Undo ? "Undoing the changes" : "Applying your changes", plan.Undo ? 6 : 26, [.. names]);
                 if (!plan.Undo)
                 {
                     var (error, note) = await EnsureRestorePointAsync();
                     if (error != null) { outcome = error + " Nothing was changed. Untick \"Create a restore point first\" to continue without one."; keepStaged = true; goto finished; }
                     restoreNote = note;
+                    WindowsApplyWait.Now(1);
                 }
                 await Task.Run(() => windowsSettings.Execute(plan));
+                if (alsoUpdateOff || alsoUpdateOn) WindowsApplyWait.Now(names.Count - 1);
                 applied = true;
                 if (alsoUpdateOff) extra = await RunUpdateSwitchAsync(turnOff: true);
                 else if (alsoUpdateOn) extra = await RunUpdateSwitchAsync(turnOff: false);
@@ -380,6 +401,7 @@ public partial class MainWindow
         catch (Exception)
         { outcome = "Windows changes could not be completed. Review the refreshed state; any saved history is kept for recovery."; }
         finished:
+        await EndWindowsApplyWait(applied);
         windowsSettingsBusy = false;
         ConfirmWindowsSettingsButton.IsEnabled = CancelWindowsSettingsButton.IsEnabled = true;
         RefreshWindowsUpdateState();

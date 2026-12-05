@@ -71,6 +71,7 @@ public sealed class SegmentPanel : StackPanel
     private Rect? target;               // where the selection rests
     private Rect from, to;              // the running spring, if any
     private AnimationClock? clock;
+    private UIElement? selectedElement; // last picked child, so a mid-flight layout pass never snaps a running spring
 
     // Test and preview seam: where the selection is drawn right now (the spring's current place while it moves).
     internal Rect? Shown => clock is { CurrentProgress: double progress } && clock.CurrentState == ClockState.Active
@@ -79,21 +80,24 @@ public sealed class SegmentPanel : StackPanel
 
     private static void SelectedChanged(DependencyObject element, DependencyPropertyChangedEventArgs args)
     {
-        if (!(bool)args.NewValue) return;   // the newly picked one moves the selection; the old one only lets go
+        if (!(bool)args.NewValue) return;   // the newly picked one moves the selection; the old one only lets go (keeps target for the spring)
         for (var parent = VisualTreeHelper.GetParent(element); parent != null; parent = VisualTreeHelper.GetParent(parent))
-            if (parent is SegmentPanel panel) { panel.Retarget(animate: true); return; }
+            if (parent is SegmentPanel panel) { panel.Retarget(animate: true, preferred: element as UIElement); return; }
     }
 
     protected override Size ArrangeOverride(Size arrangeSize)
     {
         var size = base.ArrangeOverride(arrangeSize);
-        Retarget(animate: false);           // a layout change (size, a count that grew) puts the selection where it belongs at once
+        // If a spring is already in flight toward the same picked item and a minor layout pass shifts it, keep springing instead of snapping.
+        bool keepSpring = IsSpringing && selectedElement != null && GetIsSelected(selectedElement);
+        Retarget(animate: keepSpring, preferred: keepSpring ? selectedElement : null);
         return size;
     }
 
-    private void Retarget(bool animate)
+    private void Retarget(bool animate, UIElement? preferred = null)
     {
-        Rect? next = SelectedBounds();
+        Rect? next = SelectedBounds(preferred, out UIElement? picked);
+        selectedElement = picked;
         if (next is not Rect place) { if (target != null) { target = null; clock = null; InvalidateVisual(); } return; }
         if (target == place) return;   // already there, or the spring is on its way there
         if (animate && target is Rect && IsLoaded && IsVisible && Motion.Animates)
@@ -110,27 +114,29 @@ public sealed class SegmentPanel : StackPanel
         InvalidateVisual();
     }
 
-    private Rect? SelectedBounds()
+    private Rect? SelectedBounds(UIElement? preferred, out UIElement? picked)
     {
-        foreach (UIElement child in InternalChildren)
+        picked = preferred != null && InternalChildren.Contains(preferred) && preferred.Visibility == Visibility.Visible && GetIsSelected(preferred) ? preferred : null;
+        if (picked == null)
         {
-            if (child.Visibility != Visibility.Visible || !GetIsSelected(child)) continue;
-            // A list item: measure what the item shows, not its container (its margin is spacing, not part of the choice).
-            var shown = child is ContentPresenter presenter && VisualTreeHelper.GetChildrenCount(presenter) > 0 && VisualTreeHelper.GetChild(presenter, 0) is FrameworkElement inner
-                ? inner : (FrameworkElement)child;
-            if (shown.ActualWidth <= 0 || shown.ActualHeight <= 0) return null;
-            // Where layout put it, without render transforms: a click arrives while the button's 97 % press is still shrinking it, and measuring that pressed
-            // shape made the selection land a few pixels off its entry (owner, November 21, 2026: the vertical rails' landing).
-            var corner = new Point();
-            for (Visual? step = shown; step != null && !ReferenceEquals(step, this); step = VisualTreeHelper.GetParent(step) as Visual)
-            {
-                var offset = VisualTreeHelper.GetOffset(step);
-                corner.Offset(offset.X, offset.Y);
-            }
-            var box = new Rect(corner, new Size(shown.ActualWidth, shown.ActualHeight));
-            return Underline ? new Rect(box.X, box.Bottom - 1, box.Width, 2) : box;
+            foreach (UIElement child in InternalChildren)
+                if (child.Visibility == Visibility.Visible && GetIsSelected(child)) { picked = child; break; }
         }
-        return null;
+        if (picked == null) return null;
+        // A list item: measure what the item shows, not its container (its margin is spacing, not part of the choice).
+        var shown = picked is ContentPresenter presenter && VisualTreeHelper.GetChildrenCount(presenter) > 0 && VisualTreeHelper.GetChild(presenter, 0) is FrameworkElement inner
+            ? inner : (FrameworkElement)picked;
+        if (shown.ActualWidth <= 0 || shown.ActualHeight <= 0) return null;
+        // Where layout put it, without render transforms: a click arrives while the button's 97 % press is still shrinking it, and measuring that pressed
+        // shape made the selection land a few pixels off its entry (owner, November 21, 2026: the vertical rails' landing).
+        var corner = new Point();
+        for (Visual? step = shown; step != null && !ReferenceEquals(step, this); step = VisualTreeHelper.GetParent(step) as Visual)
+        {
+            var offset = VisualTreeHelper.GetOffset(step);
+            corner.Offset(offset.X, offset.Y);
+        }
+        var box = new Rect(corner, new Size(shown.ActualWidth, shown.ActualHeight));
+        return Underline ? new Rect(box.X, box.Bottom - 1, box.Width, 2) : box;
     }
 
     protected override void OnRender(DrawingContext drawing)

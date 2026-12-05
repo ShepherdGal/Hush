@@ -11,7 +11,7 @@ public partial class App : Application
     private static SingleInstance? singleInstance;
     internal static void ReleaseSingleInstance() { singleInstance?.Dispose(); singleInstance = null; }
     internal static bool ReacquireSingleInstance() { singleInstance ??= SingleInstance.TryAcquire(SingleInstance.NameFor()); return singleInstance != null; }
-    private static string QuoteArguments(IEnumerable<string> args) => string.Join(" ", args.Select(a => a.Contains(' ') || a.Length == 0 ? "\"" + a + "\"" : a));
+    private static string QuoteArguments(IEnumerable<string> args) => string.Join(" ", args.Select(a => a.Contains(' ', StringComparison.Ordinal) || a.Length == 0 ? "\"" + a + "\"" : a));
 
     // Starts a copy of Hush through Windows (task or permission prompt) after letting go of the one-at-a-time lock, so the new copy can take it.
     internal static bool HandOver(Func<bool> start)

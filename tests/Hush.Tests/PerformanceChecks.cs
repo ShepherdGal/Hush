@@ -101,13 +101,49 @@ internal static class PerformanceChecks
         return 0;
     }
 
-    internal static int ScanReport()
+    // `--scan-report [--timing] [--list <file>] [--workers N]`. --timing adds where the time went (Phase 2 of the work plan); --list writes every item
+    // (path and bytes, sorted) to a file so two runs can be compared. Still read-only: Scan only.
+    internal static int ScanReport(string[] flags)
     {
+        bool timing = flags.Contains("--timing");
+        int listAt = Array.IndexOf(flags, "--list");
+        string? listFile = listAt >= 0 && listAt + 1 < flags.Length ? flags[listAt + 1] : null;
+        int workersAt = Array.IndexOf(flags, "--workers"); // fixes how many locations are scanned at once (to measure the parts of Phase 2 apart)
+        if (workersAt >= 0 && workersAt + 1 < flags.Length) CleanupEngine.ScanWorkersForTests = int.Parse(flags[workersAt + 1], System.Globalization.CultureInfo.InvariantCulture);
         var engine = new CleanupEngine();
+        var timings = new System.Collections.Concurrent.ConcurrentQueue<(string Name, CleanupTarget? Target, double Ms)>();
         var clock = Stopwatch.StartNew();
-        var result = engine.Scan(null, CancellationToken.None);
+        long firstStart = -1;
+        var options = new ScanOptions(OnTargetStart: _ => Interlocked.CompareExchange(ref firstStart, clock.ElapsedTicks, -1));
+        if (timing) engine.Timed = (name, target, ms) => timings.Enqueue((name, target, ms));
+        var result = engine.Scan(null, CancellationToken.None, options);
         clock.Stop();
-        Console.WriteLine($"Read-only scan of this PC: {clock.Elapsed.TotalMilliseconds:N0} ms, {result.Items.Count:N0} items, {Sizes.Format(result.Items.Sum(item => item.Bytes))}. Inaccessible {result.Inaccessible:N0}, busy caches {result.BusyCaches:N0}.");
+        Console.WriteLine($"Read-only scan of this PC: {clock.Elapsed.TotalMilliseconds:N0} ms, {result.Items.Count:N0} items, {Sizes.Format(result.Items.Sum(item => item.Bytes))}. Inaccessible {result.Inaccessible:N0}, busy caches {result.BusyCaches:N0}, stalled {result.Stalled:N0}, protected {result.ProtectedFiles:N0}.");
+        var sorted = result.Items.Select(item => (item.Path, item.Bytes)).OrderBy(item => item.Path, StringComparer.OrdinalIgnoreCase).ThenBy(item => item.Bytes).ToList();
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", sorted.Select(item => $"{item.Path}|{item.Bytes}"))));
+        Console.WriteLine($"Result fingerprint (sorted paths and sizes): {Convert.ToHexString(hash)[..16]}");
+        if (listFile != null) File.WriteAllLines(listFile, sorted.Select(item => $"{item.Bytes}\t{item.Path}"));
+        if (timing)
+        {
+            var all = timings.ToList();
+            var locations = all.Where(entry => entry.Target != null).ToList();
+            double ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+            Console.WriteLine();
+            Console.WriteLine("Where the time went");
+            Console.WriteLine($"  Before the first location started      {(firstStart < 0 ? 0 : ms(firstStart)),9:N0} ms   (building the location list)");
+            Console.WriteLine($"  File locations, added up               {locations.Sum(entry => entry.Ms),9:N0} ms   ({locations.Count:N0} locations; side by side they overlap)");
+            foreach (var step in all.Where(entry => entry.Target == null))
+                Console.WriteLine($"  {step.Name,-38} {step.Ms,9:N0} ms");
+            Console.WriteLine($"  Whole scan (wall clock)                {clock.Elapsed.TotalMilliseconds,9:N0} ms");
+            Console.WriteLine($"  Locations under 2 ms                   {locations.Count(entry => entry.Ms < 2),9:N0} of {locations.Count:N0}");
+            Console.WriteLine("Time per category (added up)");
+            foreach (var category in locations.GroupBy(entry => entry.Target!.Category ?? "?").OrderByDescending(group => group.Sum(entry => entry.Ms)).Take(15))
+                Console.WriteLine($"  {category.Key,-28} {category.Sum(entry => entry.Ms),9:N0} ms   {category.Count(),4} locations");
+            Console.WriteLine("Slowest locations");
+            foreach (var entry in locations.OrderByDescending(entry => entry.Ms).Take(15))
+                Console.WriteLine($"  {entry.Ms,9:N0} ms  {entry.Name,-34} {entry.Target!.Root}");
+            Console.WriteLine();
+        }
         foreach (var category in ReviewCategory.Definitions)
         {
             var items = result.Items.Where(item => ReviewCategory.CategoryFor(item) == category.Id).ToList();

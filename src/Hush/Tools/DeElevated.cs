@@ -38,7 +38,7 @@ internal static class DeElevated
     {
         IntPtr shell = GetShellWindow();
         if (shell == IntPtr.Zero) throw new IOException("The desktop is not running, so Hush cannot run this as you.");
-        GetWindowThreadProcessId(shell, out uint pid);
+        if (GetWindowThreadProcessId(shell, out uint pid) == 0 || pid == 0) throw new IOException("Windows did not say which program runs the desktop.");
         IntPtr shellProcess = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
         if (shellProcess == IntPtr.Zero) throw new Win32Exception();
         IntPtr shellToken = IntPtr.Zero, primary = IntPtr.Zero;

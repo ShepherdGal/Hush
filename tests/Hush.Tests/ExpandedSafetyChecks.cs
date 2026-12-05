@@ -35,9 +35,15 @@ internal static class ExpandedSafetyChecks
             shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!);
             dynamic dynamicShell = shell!; shortcut = dynamicShell.CreateShortcut(shortcutPath); dynamic dynamicShortcut = shortcut;
             dynamicShortcut.TargetPath = missing; dynamicShortcut.Save();
+            dynamic withArguments = dynamicShell.CreateShortcut(Path.Combine(links, "with-arguments.lnk")); withArguments.TargetPath = missing; withArguments.Arguments = "--open"; withArguments.Save();
+            Marshal.FinalReleaseComObject(withArguments);
         }
         finally { if (shortcut != null) Marshal.FinalReleaseComObject(shortcut); if (shell != null) Marshal.FinalReleaseComObject(shell); }
-        File.SetCreationTimeUtc(shortcutPath, DateTime.UtcNow.AddDays(-10)); File.SetLastWriteTimeUtc(shortcutPath, DateTime.UtcNow.AddDays(-10));
+        foreach (string link in Directory.GetFiles(links, "*.lnk")) { File.SetCreationTimeUtc(link, DateTime.UtcNow.AddDays(-10)); File.SetLastWriteTimeUtc(link, DateTime.UtcNow.AddDays(-10)); }
+        // The shell link reader (Phase 2) reads back exactly what was written, arguments included; a shortcut with arguments is never offered.
+        check(ShortcutProbe.Read(shortcutPath) is { } read && string.Equals(read.Target, missing, StringComparison.OrdinalIgnoreCase) && read.Arguments.Length == 0
+            && ShortcutProbe.Read(Path.Combine(links, "with-arguments.lnk"))?.Arguments == "--open" && ShortcutProbe.MissingApplication(Path.Combine(links, "with-arguments.lnk")) == null,
+            "Shortcuts are read without WScript: target and arguments as written, and one with arguments is never a broken shortcut");
         var linkEngine = new CleanupEngine([new(links, "Broken shortcuts", CleanupKind.Shortcut, TimeSpan.FromDays(7), "*.lnk")], dataDirectory: Path.Combine(fixture, "audit4"));
         var linkScan = linkEngine.Scan(null, CancellationToken.None);
         bool eligible = CleanupEngine.IsOrphanExecutable(missing);

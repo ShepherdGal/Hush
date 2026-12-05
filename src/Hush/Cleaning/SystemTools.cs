@@ -22,7 +22,8 @@ internal interface ISystemTools
 
 internal sealed class WindowsSystemTools : ISystemTools
 {
-    internal const string WindowsOld = "windows-old", ClipboardHistory = "clipboard-history", ClipboardCurrent = "clipboard-current", DnsCache = "dns-cache";
+    internal const string WindowsOld = "windows-old", ClipboardHistory = "clipboard-history", ClipboardCurrent = "clipboard-current", DnsCache = "dns-cache",
+        OldDrivers = "old-drivers", BrowserCompact = "browser-compact", InstallerOrphans = "installer-orphans";
 
     public IReadOnlyList<SystemToolOffer> Probe(CancellationToken token)
     {
@@ -40,6 +41,28 @@ internal sealed class WindowsSystemTools : ISystemTools
             offers.Add(new(ClipboardCurrent, "Clipboard", "Current clipboard", "Clears what you last copied · clipboard history is off", 0));
         // Phase C (owner, November 19, 2026): the DNS cache (names of websites Windows looked up). Always offered; Windows fills it again as you browse.
         offers.Add(new(DnsCache, "DnsCache", "DNS cache", "Names of websites Windows remembered · filled again as you browse", 0));
+        // Owner, November 28, 2026 (Cleaning/CareTools.cs): old driver versions, browser database compaction, orphaned Windows Installer files.
+        if (!token.IsCancellationRequested)
+        {
+            var drivers = DriverStoreCleanup.Find(token);
+            if (drivers.Count > 0)
+                offers.Add(new(OldDrivers, "OldDrivers", "Old driver versions", $"{drivers.Count} older driver package{(drivers.Count == 1 ? "" : "s")} that a newer version replaced and no device uses · removed by Windows' own pnputil, never forced"
+                    + (IsElevated() ? "" : " · needs administrator mode"), drivers.Sum(d => d.Bytes), drivers.Count));
+        }
+        if (!token.IsCancellationRequested)
+        {
+            var databases = BrowserCompaction.Find(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+            if (databases.Count > 0)
+                offers.Add(new(BrowserCompact, "BrowserCompact", "Compact browser databases", $"{databases.Count} database{(databases.Count == 1 ? "" : "s")} of " + string.Join(", ", databases.Select(d => d.Browser).Distinct())
+                    + " · rewritten without their unused space, nothing is removed · only while that browser is closed", databases.Sum(d => d.Unused), databases.Count));
+        }
+        if (!token.IsCancellationRequested && IsElevated())
+        {
+            var orphans = global::Hush.InstallerOrphans.Orphans(global::Hush.InstallerOrphans.Folder, global::Hush.InstallerOrphans.UsedPackages());
+            if (orphans.Count > 0)
+                offers.Add(new(InstallerOrphans, "InstallerOrphans", "Orphaned installer files", $"{orphans.Count} .msi/.msp file{(orphans.Count == 1 ? "" : "s")} in Windows\\Installer that no installed program or update uses, checked against Windows Installer's own list",
+                    orphans.Sum(o => o.Bytes), orphans.Count));
+        }
         return offers;
     }
 
@@ -61,6 +84,27 @@ internal sealed class WindowsSystemTools : ISystemTools
             case DnsCache:
                 if (!DnsFlushResolverCache()) throw new IOException("Windows did not clear the DNS cache.");
                 break;
+            case OldDrivers:
+            {
+                if (!IsElevated()) throw new IOException("Removing old drivers needs administrator mode.");
+                var (removed, refused) = DriverStoreCleanup.Remove(token);
+                if (removed == 0 && refused.Count > 0) throw new IOException("Windows kept the old drivers: " + string.Join("; ", refused.Take(2)));
+                break;
+            }
+            case BrowserCompact:
+            {
+                var databases = BrowserCompaction.Find(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+                var (_, compacted, skipped) = BrowserCompaction.Compact(databases, BrowserCompaction.Running, token);
+                if (compacted == 0 && skipped.Count > 0) throw new IOException("Nothing was compacted: " + string.Join("; ", skipped.Distinct().Take(3)));
+                break;
+            }
+            case InstallerOrphans:
+            {
+                if (!IsElevated()) throw new IOException("Removing installer files needs administrator mode.");
+                var (removed, _, problems) = global::Hush.InstallerOrphans.Remove(token);
+                if (removed == 0 && problems.Count > 0) throw new IOException("Windows kept the installer files: " + string.Join("; ", problems.Take(2)));
+                break;
+            }
             default:
                 throw new IOException("Unknown cleanup tool.");
         }

@@ -41,6 +41,9 @@ public partial class MainWindow
         try
         {
             // What Hush offers, plus what it already turned off earlier (those lines start ON and can be switched back OFF).
+            // Phase 4A: the first read shows the shared steps (a refresh after a change keeps the list on screen instead).
+            bool firstRead = taskChoices.Count == 0;
+            if (firstRead) { TasksWait.Begin("Reading scheduled tasks", 2, "Tasks on this PC"); }
             var candidates = await Task.Run(() => taskTuning.Scan().Concat(taskTuning.ScanChanged()).ToList());
             foreach (var old in taskChoices) old.PropertyChanged -= TaskChoiceChanged;
             // In order: the topics in their fixed order (left-behind tasks last), and inside a topic the rarely-needed ones first, then by name.
@@ -61,9 +64,10 @@ public partial class MainWindow
             TasksEmpty.Visibility = taskChoices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             TasksUndoButton.Visibility = taskTuning.HasChanges ? Visibility.Visible : Visibility.Collapsed;
             UpdateReviewButton();
+            if (firstRead) await TasksWait.FinishAsync();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Security.SecurityException)
-        { TasksSummary.Text = "Scheduled tasks can't be read right now"; }
+        { TasksWait.Cancel(); TasksSummary.Text = "Scheduled tasks can't be read right now"; }
     }
 
     private void TaskChoiceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => UpdateReviewButton();
@@ -87,9 +91,13 @@ public partial class MainWindow
     {
         tasksBusy = true; UpdateReviewButton();
         TasksUndoButton.IsEnabled = RefreshTasksButton.IsEnabled = false;
+        TasksStatus.Visibility = Visibility.Collapsed;
+        TasksWait.Begin(undo ? "Turning the tasks back on" : "Turning the tasks off", 6, undo ? "Each task Hush turned off" : "Saving the originals, then changing each one");
+        TasksWait.MustFinish("Changing scheduled tasks must finish once it has started, so every one is either changed or as it was.");
         string message;
         try { message = (await Task.Run(work)).Text(undo); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { message = ex.Message; }
+        await TasksWait.FinishAsync();
         tasksBusy = false;
         TasksUndoButton.IsEnabled = RefreshTasksButton.IsEnabled = true;
         TasksStatus.Text = message + (undo ? "" : " Undo turns them back on.");

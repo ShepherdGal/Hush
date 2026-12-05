@@ -14,7 +14,7 @@ foreach ($targetPath in @($sourcePath,$portablePath,$inventoryPath)) {
 $portable = Join-Path $workspace 'artifacts\Hush-Portable.zip'
 if (-not (Test-Path -LiteralPath $portable)) { throw 'Build the portable app before taking a final snapshot.' }
 # Source only: the repository's own folders, never build output (bin/obj), backups, artifacts or caches.
-$buildFolders = '\bin\', '\obj\'
+$buildFolders = '\bin\', '\obj\', '\.fixtures-', '\.ui-fixture-'   # test scratch folders a stopped test run can leave behind are never source
 function Source-Files($relative) {
     Get-ChildItem -LiteralPath (Join-Path $workspace $relative) -File -Recurse |
         Where-Object { $path = $_.FullName; -not ($buildFolders | Where-Object { $path.Contains($_) }) -and $_.Name -notlike '.fixtures-*' }

@@ -48,15 +48,15 @@ internal sealed class WindowsRestorePoints : IRestorePoints
             var type = Type.GetTypeFromProgID("WbemScripting.SWbemLocator");
             if (type == null) return false;
             locator = Activator.CreateInstance(type);
-            service = type.InvokeMember("ConnectServer", System.Reflection.BindingFlags.InvokeMethod, null, locator, [".", @"root\default"]);
+            service = type.InvokeMember("ConnectServer", System.Reflection.BindingFlags.InvokeMethod, null, locator, [".", @"root\default"], System.Globalization.CultureInfo.InvariantCulture);
             if (service == null) return false;
-            results = service.GetType().InvokeMember("ExecQuery", System.Reflection.BindingFlags.InvokeMethod, null, service, ["SELECT CreationTime FROM SystemRestore"]);
+            results = service.GetType().InvokeMember("ExecQuery", System.Reflection.BindingFlags.InvokeMethod, null, service, ["SELECT CreationTime FROM SystemRestore"], System.Globalization.CultureInfo.InvariantCulture);
             if (results is not System.Collections.IEnumerable rows) return false;
             foreach (object item in rows)
             {
                 try
                 {
-                    string? stamp = item.GetType().InvokeMember("CreationTime", System.Reflection.BindingFlags.GetProperty, null, item, null) as string;
+                    string? stamp = item.GetType().InvokeMember("CreationTime", System.Reflection.BindingFlags.GetProperty, null, item, null, System.Globalization.CultureInfo.InvariantCulture) as string;
                     if (stamp is { Length: >= 14 } && DateTime.TryParseExact(stamp[..14], "yyyyMMddHHmmss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var made)
                         && DateTime.Now - made < span) return true;
                 }
@@ -112,11 +112,11 @@ internal sealed class WindowsRestorePoints : IRestorePoints
             var type = Type.GetTypeFromProgID("WbemScripting.SWbemLocator");
             if (type == null) return "Windows management is not available";
             locator = Activator.CreateInstance(type);
-            service = type.InvokeMember("ConnectServer", System.Reflection.BindingFlags.InvokeMethod, null, locator, [".", @"root\default"]);
+            service = type.InvokeMember("ConnectServer", System.Reflection.BindingFlags.InvokeMethod, null, locator, [".", @"root\default"], System.Globalization.CultureInfo.InvariantCulture);
             if (service == null) return "Windows management is not available";
-            restoreClass = service.GetType().InvokeMember("Get", System.Reflection.BindingFlags.InvokeMethod, null, service, ["SystemRestore"]);
+            restoreClass = service.GetType().InvokeMember("Get", System.Reflection.BindingFlags.InvokeMethod, null, service, ["SystemRestore"], System.Globalization.CultureInfo.InvariantCulture);
             if (restoreClass == null) return "Windows management is not available";
-            restoreClass.GetType().InvokeMember("Enable", System.Reflection.BindingFlags.InvokeMethod, null, restoreClass, [@"C:\"]);
+            restoreClass.GetType().InvokeMember("Enable", System.Reflection.BindingFlags.InvokeMethod, null, restoreClass, [@"C:\"], System.Globalization.CultureInfo.InvariantCulture);
             return Probe().ProtectionOn ? null : "Windows did not turn System Protection on";
         }
         catch (Exception ex) when (ex is COMException or System.Reflection.TargetInvocationException or InvalidCastException or MissingMemberException or NullReferenceException)

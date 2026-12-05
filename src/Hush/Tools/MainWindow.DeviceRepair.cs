@@ -19,7 +19,7 @@ internal sealed class RepairStep(string key, int number, string title, string li
         get => state;
         set { if (state == value) return; state = value; foreach (var name in new[] { nameof(State), nameof(NumberText), nameof(Chip), nameof(IsCurrent), nameof(FillState), nameof(ChipVisible) }) Changed(name); }
     }
-    public string NumberText => state == "done" ? "✓" : number.ToString();
+    public string NumberText => state == "done" ? "✓" : number.ToString(System.Globalization.CultureInfo.CurrentCulture);
     public bool IsCurrent => state is "current" or "working";
     public string Chip => state switch { "working" => "Working", "done" => "Done", "failed" => "Did not help", "skipped" => "Skipped", "notneeded" => "Not needed", "current" => Risky ? "Risky" : "Next", _ => Risky ? "Optional" : "" };
     public Visibility ChipVisible => Chip.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -84,7 +84,7 @@ public partial class MainWindow
         repairBusy = true; SetRepairButtons();
         var check = repairSteps[0];
         check.State = "working"; check.Line = "Looking at the adapter, its driver and Bluetooth's services…";
-        RepairSummary.Text = "Checking Bluetooth…";
+        RepairSummary.Text = "Checking Bluetooth";
         try
         {
             btDiagnosis = await Repair.DiagnoseAsync(CancellationToken.None);
@@ -172,6 +172,8 @@ public partial class MainWindow
         };
         if (!await AskConsent(title, body, action, "Cancel")) return;
         repairBusy = true; step.State = "working"; SetRepairButtons();
+        // A repair step must finish (Phase 4A): stopping it halfway could leave Bluetooth's adapter or a device half-removed. Its row's own bar shows the motion.
+        RepairMustFinish.Show("A repair step must finish once it has started, or Bluetooth could be left half-repaired.");
         RepairResult result;
         try
         {
@@ -186,6 +188,7 @@ public partial class MainWindow
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
         { result = new RepairResult(false, ex.Message); }
         repairBusy = false;
+        RepairMustFinish.Hide();
         ShowRepairStatus(result.Message);
         // Check again: the step counts as done only when what it was for is now fine.
         var before = step;

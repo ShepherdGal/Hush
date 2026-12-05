@@ -121,7 +121,6 @@ internal static class TrayChecks
             var services = (Expander)window.FindName("SettingsServicesSection");
             var left = (FrameworkElement)window.FindName("SettingsLeftColumn"); var right = (FrameworkElement)window.FindName("SettingsRightColumn");
             services.IsExpanded = true; UiLayoutChecks.PumpUntil(() => window.ServiceChoices.Count > 0); UiLayoutChecks.Wait(360); UiLayoutChecks.Layout(root, new Size(920, 820));
-            Rect Bounds(FrameworkElement e) => e.TransformToAncestor(root).TransformBounds(new Rect(e.RenderSize));
             // Phase D (owner, November 20, 2026): Services is the Tweaks page's Services tab; its Actions menu sits in the page's one bar.
             check(services.IsVisible && services.IsDescendantOf((DependencyObject)window.FindName("TweaksCard")) && !services.IsDescendantOf(left) && !services.IsDescendantOf(right)
                 && window.OpenTweaksTab == "Services" && ((FrameworkElement)window.FindName("ServicesActionsButton")).IsVisible,
