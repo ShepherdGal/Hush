@@ -5,21 +5,37 @@ using System.Windows.Controls;
 
 namespace Hush;
 
-// Tools > Performance > Usage now and Game session (owner, November 28, 2026). Both are read only when opened; nothing polls.
-internal sealed class UsageNowRow(UsageRow row, string sort)
+// Tools > Performance > Usage now and Game session (owner, November 28, 2026; Usage Now rebuilt in Phase 4F). Both are read only when opened; nothing polls.
+// Phase 4F: one measured program, with each number in its own column (red over its written limit, UsageAdvice) and the close advice worked out for it.
+internal sealed class UsageNowRow(UsageRow row, long totalMemory, DateTime nowUtc) : INotifyPropertyChanged
 {
+    // Phase 4G: the program file's own icon (ProgramIcons, read after the list shows); a letter tile until then, or when it has none.
+    public string Initial { get { char first = Name.FirstOrDefault(char.IsLetterOrDigit); return first == default ? "?" : char.ToUpperInvariant(first).ToString(); } }
+    public System.Windows.Media.Brush TileBrush => ProgramIcons.TileFor(Name);
+    private System.Windows.Media.ImageSource? icon;
+    public System.Windows.Media.ImageSource? Icon { get => icon; internal set { icon = value; PropertyChanged?.Invoke(this, new(nameof(Icon))); PropertyChanged?.Invoke(this, new(nameof(HasIcon))); } }
+    public bool HasIcon => icon != null;
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private readonly (CloseAdviceKind Kind, string Why) advice = UsageAdvice.Advise(row, totalMemory, nowUtc);
     internal UsageRow Row { get; } = row;
     public string Name => Row.Name;
-    public string Detail => $"{Row.CpuPercent:0.0}% processor · {InstalledProgram.FormatBytes(Row.MemoryBytes)} memory · {InstalledProgram.FormatBytes((long)Row.DiskBytesPerSecond)}/s disk · {Row.Connections} connection{(Row.Connections == 1 ? "" : "s")}";
-    public string Figure => sort switch
-    {
-        "memory" => InstalledProgram.FormatBytes(Row.MemoryBytes),
-        "disk" => InstalledProgram.FormatBytes((long)Row.DiskBytesPerSecond) + "/s",
-        "network" => $"{Row.Connections} conn.",
-        _ => $"{Row.CpuPercent:0.0}%"
-    };
-    public Visibility EndVisibility => Row.Protected || Row.StartTime == null ? Visibility.Collapsed : Visibility.Visible;
-    public string EndName => "End " + Name;
+    public string CpuText => $"{Row.CpuPercent:0.0} %";
+    public string MemoryText => InstalledProgram.FormatBytes(Row.MemoryBytes);
+    public string DiskText => Row.DiskBytesPerSecond < 1024 ? "0 KB" : InstalledProgram.FormatBytes((long)Row.DiskBytesPerSecond);
+    public string NetworkText => Row.Connections.ToString("N0", System.Globalization.CultureInfo.CurrentCulture);
+    public bool CpuRed => UsageAdvice.CpuRed(Row);
+    public bool MemoryRed => UsageAdvice.MemoryRed(Row, totalMemory);
+    public bool DiskRed => UsageAdvice.DiskRed(Row);
+    public bool NetworkRed => UsageAdvice.NetworkRed(Row);
+    internal CloseAdviceKind Advice => advice.Kind;
+    public string AdviceText => advice.Kind switch { CloseAdviceKind.Safe => "Safe to close", CloseAdviceKind.Choice => "Your choice", _ => "Leave it" };
+    public BadgeTone AdviceTone => advice.Kind == CloseAdviceKind.Safe ? BadgeTone.Good : BadgeTone.Neutral;
+    public string Why => advice.Why;
+    public bool CanClose => !Row.Protected && Row.StartTime != null;
+    public Visibility CloseVisibility => CanClose ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility LockVisibility => CanClose ? Visibility.Collapsed : Visibility.Visible;
+    public string CloseName => "Close program " + Name;
+    public string LockName => $"{Name} cannot be closed: {Why}";
 }
 
 internal sealed class CareChoiceRow(string kind, string key, string title, string detail, object? source = null) : INotifyPropertyChanged
@@ -44,6 +60,8 @@ public partial class MainWindow
     private CancellationTokenSource? usageCancel;
     private string usageSort = "cpu";
     internal IReadOnlyList<UsageNowRow> UsageShown => UsageNowList.ItemsSource as IReadOnlyList<UsageNowRow> ?? [];
+    // The PC's memory, for the "over a fifth of the memory" limit (tests set a fixed value).
+    internal static Func<long> UsageTotalMemory = () => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
 
     // ----- Usage now -----
     private void UsageNow_Expanded(object sender, RoutedEventArgs e)
@@ -97,18 +115,26 @@ public partial class MainWindow
             _ => usageRows.OrderByDescending(r => r.CpuPercent)
         };
         // The 15 that use the most of the chosen kind: the list answers "what is busy", it is not a process list.
-        var shown = sorted.ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).Take(15).Select(r => new UsageNowRow(r, usageSort)).ToList();
+        long total = UsageTotalMemory();
+        var now = DateTime.UtcNow;
+        var shown = sorted.ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).Take(15).Select(r => new UsageNowRow(r, total, now)).ToList();
         UsageNowList.ItemsSource = shown;
+        FillIcons(shown, row => ProgramIcons.ForFile(row.Row.Path), (row, icon) => row.Icon = icon);
         UsageEmpty.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UsageHeader.Visibility = shown.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        UsageSummaryCard.Summary = shown.Count == 0 ? null : UsageSummaryOf(shown, usageSort switch { "memory" => "memory", "disk" => "disk", "network" => "connections", _ => "processor" });
     }
 
-    private async void UsageEnd_Click(object sender, RoutedEventArgs e)
+    private void UsageClose_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is UsageNowRow row) _ = CloseUsageProgramAsync(row); }
+
+    // "Close program" (Phase 4F): always asks first; the popup says why ("Closing frees what it uses. Unsaved work in it is lost."). Hush closes nothing by itself.
+    internal async Task CloseUsageProgramAsync(UsageNowRow row)
     {
-        if (toolActionBusy || (sender as FrameworkElement)?.Tag is not UsageNowRow row || row.Row.StartTime == null) return;
+        if (toolActionBusy || !row.CanClose) return;
         toolActionBusy = true;
         try
         {
-            if (!await AskConsent($"End {row.Name}?", $"{row.Name} is asked to close first; if it is still running after a moment it is ended. Unsaved work in it can be lost.", "End", "Cancel")) return;
+            if (!await AskConsent($"Close {row.Name}?", $"Closing frees what it uses. Unsaved work in it is lost. Hush asks {row.Name} to close first; if it is still running after a moment it is ended.", "Close program", "Cancel")) return;
             var result = await MemoryInspector.EndProcessAsync(row.Row.Pid, row.Row.Name, row.Row.StartTime, CancellationToken.None);
             UsageSummary.Text = result.Message;
             if (result.Ok) await RefreshUsageAsync();

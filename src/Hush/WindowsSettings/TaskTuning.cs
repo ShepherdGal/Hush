@@ -118,6 +118,7 @@ internal sealed class TaskTuning(ITaskSystem system, string directory)
     {
         if (string.IsNullOrWhiteSpace(path)) return true;
         if (path.Equals(@"\" + AdminMode.TaskName, StringComparison.OrdinalIgnoreCase)) return true; // Hush's own administrator task
+        if (path.Equals(@"\" + ScheduledClean.TaskName, StringComparison.OrdinalIgnoreCase)) return true; // Hush's own scheduled clean (Phase 5)
         if (path.StartsWith(Win + "Security", StringComparison.OrdinalIgnoreCase)) return true;
         if (NeverTouchWords.Any(word => path.Contains(word, StringComparison.OrdinalIgnoreCase))) return true;
         return NeverTouchFolders.Any(folder => path.Equals(folder, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder + @"\", StringComparison.OrdinalIgnoreCase));

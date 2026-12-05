@@ -358,6 +358,122 @@
       <Setter Property="Margin" Value="12,0,0,0"/>
       <Setter Property="FontSize" Value="{DynamicResource SupportFontSize}"/>
     </Style>
+    <!-- The one status badge (Phase 4B, owner, December 5, 2026: soft filled pill). StatusBadge.Tone sets Foreground to the tone's theme brush; the
+         fill is the same brush at 16 %. Same height, corners, text size and padding everywhere: never hand-build a chip (BadgeChecks). -->
+    <Style TargetType="local:StatusBadge">
+      <Setter Property="Height" Value="22"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="local:StatusBadge">
+            <Grid>
+              <Border CornerRadius="11" Background="{TemplateBinding Foreground}" Opacity="0.16"/>
+              <TextBlock Text="{TemplateBinding Text}" Foreground="{TemplateBinding Foreground}" FontSize="12" FontWeight="SemiBold" Margin="10,0,10,1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- One sentence of advice after a search (Phase 4B): a soft accent box. Used by the SummaryCard and by the Clean page's overview. -->
+    <Style x:Key="AdviceBox" TargetType="Border">
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Background" Value="{DynamicResource SoftAccentBrush}"/>
+      <Setter Property="Padding" Value="12,9"/>
+    </Style>
+    <Style x:Key="AdviceText" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <!-- The one summary card after a search (Phase 4B, owner's pick A: three tiles). Data: SummaryCard.Summary (a SearchSummary); the button only raises
+         TickSafe. Safe green, Check first amber, Leave alone muted: never the red (nothing here is a risk by itself). -->
+    <Style TargetType="local:SummaryCard">
+      <Setter Property="Margin" Value="0,0,0,12"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="local:SummaryCard">
+            <Border CornerRadius="16" Background="{DynamicResource RaisedBrush}" Padding="16,14" DataContext="{Binding Summary, RelativeSource={RelativeSource TemplatedParent}}">
+              <StackPanel>
+                <Grid Margin="0,0,0,12">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextWrapping="Wrap" VerticalAlignment="Bottom"/>
+                  <TextBlock Grid.Column="1" Text="{Binding TotalText}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="12,0,0,1" VerticalAlignment="Bottom" Typography.NumeralAlignment="Tabular"/>
+                </Grid>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Border CornerRadius="12" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1">
+                    <Grid>
+                      <Border Width="3" CornerRadius="1.5" Margin="0,10" HorizontalAlignment="Left" Background="{DynamicResource GoodBrush}"/>
+                      <StackPanel Margin="13,10,12,11">
+                        <TextBlock Text="{Binding SafeName}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource GoodBrush}"/>
+                        <TextBlock Text="{Binding Safe.CountText}" FontSize="26" FontWeight="Light" Foreground="{DynamicResource HeadingBrush}" Typography.NumeralAlignment="Tabular" Margin="0,1,0,0"/>
+                        <TextBlock Text="{Binding Safe.SizeText}" Visibility="{Binding Safe.SizeVisibility}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Typography.NumeralAlignment="Tabular"/>
+                        <TextBlock Text="{Binding Safe.Why}" FontSize="12" Foreground="{DynamicResource FaintBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                  <Border Grid.Column="2" CornerRadius="12" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1">
+                    <Grid>
+                      <Border Width="3" CornerRadius="1.5" Margin="0,10" HorizontalAlignment="Left" Background="{DynamicResource MeterWarnBrush}"/>
+                      <StackPanel Margin="13,10,12,11">
+                        <TextBlock Text="{Binding FirstName}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MeterWarnBrush}"/>
+                        <TextBlock Text="{Binding First.CountText}" FontSize="26" FontWeight="Light" Foreground="{DynamicResource HeadingBrush}" Typography.NumeralAlignment="Tabular" Margin="0,1,0,0"/>
+                        <TextBlock Text="{Binding First.SizeText}" Visibility="{Binding First.SizeVisibility}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Typography.NumeralAlignment="Tabular"/>
+                        <TextBlock Text="{Binding First.Why}" FontSize="12" Foreground="{DynamicResource FaintBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                  <Border Grid.Column="4" CornerRadius="12" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1">
+                    <Grid>
+                      <Border Width="3" CornerRadius="1.5" Margin="0,10" HorizontalAlignment="Left" Background="{DynamicResource FaintBrush}"/>
+                      <StackPanel Margin="13,10,12,11">
+                        <TextBlock Text="{Binding LeaveName}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"/>
+                        <TextBlock Text="{Binding Leave.CountText}" FontSize="26" FontWeight="Light" Foreground="{DynamicResource HeadingBrush}" Typography.NumeralAlignment="Tabular" Margin="0,1,0,0"/>
+                        <TextBlock Text="{Binding Leave.SizeText}" Visibility="{Binding Leave.SizeVisibility}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Typography.NumeralAlignment="Tabular"/>
+                        <TextBlock Text="{Binding Leave.Why}" FontSize="12" Foreground="{DynamicResource FaintBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </Grid>
+                <Border Style="{StaticResource AdviceBox}" Margin="0,12,0,0">
+                  <TextBlock Text="{Binding Advice}" Style="{StaticResource AdviceText}"/>
+                </Border>
+                <Grid Margin="0,12,0,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="Each row says which group it is in, and why." FontSize="12" Foreground="{DynamicResource FaintBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  <Button x:Name="TickButton" Grid.Column="1" Content="{Binding TickText}" Visibility="{Binding TickVisibility}" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="16,0" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="Nothing is ticked for you here." Visibility="{Binding NoTickVisibility}" FontSize="12" Foreground="{DynamicResource FaintBrush}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- A number in a measured list (Phase 4F, Usage Now; owner, December 5, 2026: "red when bad, white when normal or good"): normal text, and the Clean
+         red when the row's Tag is True (the number is over its written limit, UsageAdvice). -->
+    <Style x:Key="UsageFigure" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="HorizontalAlignment" Value="Right"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True"><Setter Property="Foreground" Value="{DynamicResource CleanTextBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <!-- The plain line under a title (Phase 4B): one everyday sentence from the catalogs, always visible (set it with local:PlainLine.Key). -->
+    <Style x:Key="PlainLine" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource SupportFontSize}"/>
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Margin" Value="0,3,0,0"/>
+    </Style>
+    <!-- A card's state line that starts empty (its description moved to the plain line above it): hidden until there is something to say. -->
+    <Style x:Key="SummaryLine" TargetType="TextBlock">
+      <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+    </Style>
     <!-- A sort or view switch over a list (owner, November 20, 2026, a rule): the header tab bar's look (flat glass pill, the accent selected thumb that springs,
          SegmentChoice buttons of the tabs' 32 height), always at the LEFT of the list's top row; the list's bulk action sits on the same row at the right.
          Hold a SegmentPanel with ThumbBrush AccentSelectedBrush, ThumbEdge AccentSelectedEdgeBrush, ThumbRadius 16. -->

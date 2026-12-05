@@ -16,22 +16,24 @@ internal static class TestAreas
         ("repair", "Tools: Device repair (Bluetooth)"),
         ("storage-tools", "Tools: Space map, SSD TRIM"),
         ("repair-tools", "Tools: System health, Network"),
-        ("perf-tools", "Tools: RAM & Leaks, GPU & Shaders, CPU & Power"),
+        ("perf-tools", "Tools: Memory, GPU & Shaders, CPU & Power"),
         ("phase-d", "Tools: Context Menu, HAGS/MPO/Game Mode tweaks, Startup Boot Impact"),
         ("tray", "tray icon and start with Windows"), ("silent", "no Windows cleanup tool is ever started"),
         ("windows-update", "the Windows Update switch"), ("ui-size", "interface size and the window size"), ("accent", "main color"),
         ("review-order", "Clean page order and lists"), ("rules", "colour, performance, locked-archive and typography rules (source scans)"),
         ("distribution", "build and release files"), ("smart-boost", "Smart Boost"),
         ("care", "old drivers, browser compaction, installer files, new tweaks"),
+        ("history", "Tools > History: cleaning history from the clean logs, change times"),
     ];
     internal static readonly (string Name, string What)[] Ui =
     [
         ("layout", "the main window: Home, gauge, Clean page, buttons, navigation, scan and cleaning cues"),
         ("ui-size", "interface size (real window)"), ("process", "Open apps"), ("review-groups", "Clean page groups"), ("windows-update", "Windows Update card"),
         ("services", "Services card"), ("tasks", "Tasks card"), ("startup", "Startup card"), ("tools", "Tools page"), ("registry-tools", "Registry card"),
-        ("updates", "Software Updates and system care"), ("repair", "Device repair"), ("storage-tools", "Space map and SSD TRIM"), ("repair-tools", "System health and Network"), ("perf-tools", "RAM & Leaks, GPU & Shaders, CPU & Power"), ("phase-d", "Context Menu, HAGS/MPO/Game Mode, Startup Boot Impact"), ("tray", "tray"), ("care", "Usage Now and Game Session"), ("accent", "main color"), ("backdrop", "window background"),
+        ("updates", "Software Updates and system care"), ("repair", "Device repair"), ("storage-tools", "Space map and SSD TRIM"), ("repair-tools", "System health and Network"), ("perf-tools", "Memory, GPU & Shaders, CPU & Power"), ("phase-d", "Context Menu, HAGS/MPO/Game Mode, Startup Boot Impact"), ("tray", "tray"), ("care", "Usage Now and Game Session"), ("accent", "main color"), ("backdrop", "window background"),
         ("tweaks", "Tweaks page"), ("settings", "Settings page"), ("motion", "motion timings"), ("pro-mode", "Simple and Expert mode"),
         ("review-order", "Clean lists"), ("gauge-hover", "gauge hover"), ("smooth-scroll", "smooth scrolling"),
+        ("history", "Tools > History: Changes and Undo, Cleaning History"),
     ];
 
     // null = every area (a full sweep).

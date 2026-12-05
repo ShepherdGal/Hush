@@ -72,10 +72,20 @@ public partial class App : Application
             MainWindow = setup; setup.Show();
             return;
         }
+        // Phase 5: the scheduled clean (started by Hush's own per-user task while Hush is closed). No window, the person's own rights (never handed over
+        // to an elevated copy), Safe items only; skipped while another Hush runs. Exit code 0 = it ran or was skipped as it should, 1 = it failed.
+        if (e.Args is [ScheduledClean.Argument])
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var outcome = await System.Threading.Tasks.Task.Run(() => ScheduledClean.Run(ScheduledClean.DefaultContext()));
+            Shutdown(outcome.Result == "failed" ? 1 : 0);
+            return;
+        }
         // ----- One Hush at a time, and administrator mode -----
         bool startup = e.Args is [RunKeyStartup.Argument];
-        // A start from the Windows sign-in must not pop the window of a Hush that is already running (it may sit in the tray on purpose).
-        if (!ReacquireSingleInstance()) { if (!startup) SingleInstance.AskRunningToShow(); Shutdown(); return; }
+        // A start from the Windows sign-in must not pop the window of a Hush that is already running (it may sit in the tray on purpose). A scheduled clean
+        // that holds the lock is asked to stop instead, and this start goes on once it has ended (opening Hush always wins).
+        if (!ReacquireSingleInstance() && !(!startup && ScheduledClean.StopRunning() && ReacquireSingleInstance())) { if (!startup) SingleInstance.AskRunningToShow(); Shutdown(); return; }
         bool? runAsAdmin = Preferences.Load(System.IO.Path.Combine(CleanupEngine.DataDirectory, "settings.json")).RunAsAdmin;
         bool elevated = AdminMode.Elevation.IsElevated;
         // The task is only looked up when the answer can matter (a normal start of Hush with administrator mode on): asking the Task Scheduler launches schtasks.exe.

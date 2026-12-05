@@ -131,15 +131,15 @@ internal static class ProModeChecks
             check(!window.IsProMode && !OverlayShown() && (string)pro.Tag == "Off" && !Preferences.Load(preferences).ProMode, "Turning Expert mode off needs no question");
             Click("ProModeButton"); UiLayoutChecks.PumpUntil(OverlayShown); UiLayoutChecks.Wait(340); Click("ConsentConfirmButton"); UiLayoutChecks.PumpUntil(() => !OverlayShown());
 
-            // 7. The This PC card on Home (Phase D: it took over the Boost chip): memory, processor, drive and Safe junk as eased bars, and the Boost button shows the
-            //    amount ready to clean beside its name. Shown in both modes; the status tiles only in Expert mode.
+            // 7. The This PC card on Home (Phase D: it took over the Boost chip): memory, processor, drive and Safe junk as eased bars, and (Phase 4D) the amount ready to
+            //    clean shows only on the Temporary files meter. Shown in both modes; the status tiles only in Expert mode.
             Click("HomeTabButton"); UiLayoutChecks.PumpUntil(() => !window.IsPageTransitioning);
             check(Shown("ThisPcCard") && Shown("StatusTiles") && window.FindName("BoostChipButton") == null, "Home shows the This PC card and the status tiles; the Boost chip is gone from the header");
             window.UpdateBoostChip(new JunkReading(1_500_000_000, 900, DateTime.UtcNow)); window.SampleBoostChip(); UiLayoutChecks.Wait(600);
             var boost = (Button)window.FindName("BoostButton");
-            check(System.Text.RegularExpressions.Regex.IsMatch(window.BoostChipLabel, @"^RAM \d+% · CPU \d+% · 1\.[34] GB$") && (string)boost.Content == "Boost" && ((string)boost.Tag).StartsWith(" · 1.")
+            check(System.Text.RegularExpressions.Regex.IsMatch(window.BoostChipLabel, @"^RAM \d+% · CPU \d+% · 1\.[34] GB$") && (string)boost.Content == "Boost" && (boost.Tag as string ?? "") == "" && ((TextBlock)window.FindName("TempText")).Text.StartsWith("1.")
                 && ((TextBlock)window.FindName("CpuText")).Text.EndsWith("%") && ((TextBlock)window.FindName("MemoryText")).Text.EndsWith("%"),
-                $"The card reads memory and processor, and Boost shows the amount ready to clean ({window.BoostChipLabel}, Boost{boost.Tag})");
+                $"The card reads memory and processor; the amount ready to clean is on the Temporary files meter, not on Boost (Phase 4D) ({window.BoostChipLabel})");
             if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string homeShots) { Directory.CreateDirectory(homeShots); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(homeShots, "home-thispc-dark.png")); }
             window.UpdateBoostChip(new JunkReading(0, 0, DateTime.UtcNow)); UiLayoutChecks.Wait(60);
             check((string)boost.Tag == "" && window.BoostChipLabel.EndsWith("· 0 MB"), $"With nothing to clean Boost is just 'Boost' ({window.BoostChipLabel})");

@@ -21,6 +21,8 @@ $stage = Join-Path $artifacts '.staging'
 $selfContained = if ($FrameworkDependent) { 'false' } else { 'true' }
 $compress = if ($FrameworkDependent) { 'false' } else { 'true' }
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+# A release build always compiles fresh, so no debug path from an earlier local build can end up inside the program.
+Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path (Split-Path $project) "obj/Release")
 dotnet publish $project -c Release -r win-x64 --self-contained $selfContained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=$compress -p:DebugType=None -p:DebugSymbols=false -o $stage
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 New-Item -ItemType Directory -Force -Path $artifacts | Out-Null

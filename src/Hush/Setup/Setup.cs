@@ -155,7 +155,7 @@ internal static class HushSetup
         SHChangeNotify(associationsChanged, flush, IntPtr.Zero, IntPtr.Zero);   // the icon cache itself
     }
 
-    internal static SetupResult Uninstall(SetupLocations locations, bool removeData, string? runningExe, IAdminTaskScheduler? adminScheduler = null, IStartupRegistration? startup = null)
+    internal static SetupResult Uninstall(SetupLocations locations, bool removeData, string? runningExe, IAdminTaskScheduler? adminScheduler = null, IStartupRegistration? startup = null, IScheduledCleanTask? scheduledClean = null)
     {
         try
         {
@@ -166,6 +166,8 @@ internal static class HushSetup
             if (adminScheduler != null) { try { adminScheduler.Remove(); } catch (IOException) { } }
             // "Start with Windows" goes too (only the real uninstall passes the real Run key; tests pass nothing).
             if (startup != null) { try { startup.Disable(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { } }
+            // The scheduled clean's task goes too (Phase 5; only the real uninstall passes the real task scheduler; tests pass a fake or nothing).
+            if (scheduledClean != null) { try { scheduledClean.Remove(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
             Registry.CurrentUser.DeleteSubKeyTree(locations.RegistryKey, throwOnMissingSubKey: false);
             if (removeData) RemoveData(locations.DataDirectory);
             if (IsInstalledCopy(runningExe, locations)) return new(true, "Hush was removed. The last files are deleted when this window closes.", Deferred: true);

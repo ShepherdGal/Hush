@@ -6,9 +6,28 @@ namespace Hush;
 // Tools > Store apps (owner, November 19, 2026; Pro only): the Store (MSIX) apps installed for this account, through Windows' own package manager. Apps that
 // Windows itself needs (system-signed packages, frameworks, resource packs) are never listed. Uninstall removes the app for this account; Reset puts it back to
 // how it was when installed (its data is cleared, like Settings > Apps > Advanced options > Reset); End closes its running processes. Each one asks first.
-internal sealed record StoreApp(string FullName, string Name, string Publisher, string Version, string InstallPath)
+// Phase 4G: each app also carries its size, install date, own logo and its Leave alone reason (StoreAppRules).
+internal sealed record StoreApp(string FullName, string Name, string Publisher, string Version, string InstallPath,
+    long Bytes = 0, DateTime? Installed = null, string? Logo = null, string? LeaveReason = null)
 {
     internal string Detail => string.Join(" · ", new[] { Publisher, Version.Length > 0 ? "version " + Version : "" }.Where(part => part.Length > 0));
+}
+
+// Phase 4G (owner, December 5, 2026: 'finish it'; recommended option taken): the written rule for each Store app's group. Leave alone = your organization
+// installed it, another installed app needs it, or it is one of Windows' own Store parts (the Store, its purchase helper, the app installer Hush itself uses
+// for Software Updates, the security app). Check first = every other app: only you know which ones you use. Hush ticks nothing.
+internal static class StoreAppRules
+{
+    // Package family names of Windows' own Store parts (Windows' identifiers, not shown to the person).
+    internal static readonly string[] WindowsParts = ["Microsoft.WindowsStore_", "Microsoft.StorePurchaseApp_", "Microsoft.DesktopAppInstaller_"];
+    internal static readonly string[] SecurityParts = ["Microsoft.SecHealthUI_"];
+
+    internal static string? LeaveReason(string familyName, bool byOrganization, bool neededByAnother) =>
+        byOrganization ? "Your organization installed it"
+        : SecurityParts.Any(part => familyName.StartsWith(part, StringComparison.OrdinalIgnoreCase)) ? "Part of Windows' security"
+        : WindowsParts.Any(part => familyName.StartsWith(part, StringComparison.OrdinalIgnoreCase)) ? "Windows uses it to install and update apps"
+        : neededByAnother ? "Another app needs it"
+        : null;
 }
 
 internal interface IStoreAppSystem
@@ -24,8 +43,17 @@ internal sealed class WindowsStoreAppSystem : IStoreAppSystem
     public IReadOnlyList<StoreApp> List()
     {
         var manager = new Windows.Management.Deployment.PackageManager();
+        var packages = manager.FindPackagesForUser(string.Empty).ToList();
+        // Which apps another installed app depends on (Leave alone).
+        var needed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var package in packages)
+        {
+            try { foreach (var dependency in package.Dependencies) if (!dependency.IsFramework) needed.Add(dependency.Id.FamilyName); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or ArgumentException) { }
+        }
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var apps = new List<StoreApp>();
-        foreach (var package in manager.FindPackagesForUser(string.Empty))
+        foreach (var package in packages)
         {
             try
             {
@@ -34,11 +62,49 @@ internal sealed class WindowsStoreAppSystem : IStoreAppSystem
                 string name = package.DisplayName;
                 if (string.IsNullOrWhiteSpace(name) || name.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase)) continue;
                 var v = package.Id.Version;
-                apps.Add(new(package.Id.FullName, name, package.PublisherDisplayName ?? "", $"{v.Major}.{v.Minor}.{v.Build}.{v.Revision}", package.InstalledLocation?.Path ?? ""));
+                string path = package.InstalledLocation?.Path ?? "";
+                string family = package.Id.FamilyName;
+                // Its size: the app's own folder plus the data it keeps for this account.
+                long bytes = FolderBytes(path) + FolderBytes(Path.Combine(local, "Packages", family));
+                DateTime? installed = null;
+                try { installed = package.InstalledDate.LocalDateTime; } catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ArgumentException) { }
+                apps.Add(new(package.Id.FullName, name, package.PublisherDisplayName ?? "", $"{v.Major}.{v.Minor}.{v.Build}.{v.Revision}", path,
+                    bytes, installed, Logo(path), StoreAppRules.LeaveReason(family, package.SignatureKind == Windows.ApplicationModel.PackageSignatureKind.Enterprise, needed.Contains(family))));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or ArgumentException) { }
         }
         return apps.OrderBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    // The logo named in the app's own manifest: the list logo of its first app (Square44x44Logo), else the package's Store logo; the file on disk nearest
+    // to the tile's size (ProgramIcons.BestStoreLogo). Reading it never starts the app.
+    internal static string? Logo(string installPath)
+    {
+        if (installPath.Length < 4) return null;
+        try
+        {
+            string manifest = Path.Combine(installPath, "AppxManifest.xml");
+            if (!File.Exists(manifest)) return null;
+            var document = System.Xml.Linq.XDocument.Load(manifest);
+            var elements = document.Descendants().ToList();
+            string? square = elements.Where(e => e.Name.LocalName == "VisualElements").Select(e => (string?)e.Attribute("Square44x44Logo")).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+            if (square != null && ProgramIcons.BestStoreLogo(installPath, square, 44) is string list) return list;
+            string? store = elements.Where(e => e.Name.LocalName == "Logo" && e.Parent?.Name.LocalName == "Properties").Select(e => e.Value.Trim()).FirstOrDefault(value => value.Length > 0);
+            return store != null ? ProgramIcons.BestStoreLogo(installPath, store, 50) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException or ArgumentException or NotSupportedException) { return null; }
+    }
+
+    private static long FolderBytes(string folder)
+    {
+        if (folder.Length < 4 || !Directory.Exists(folder)) return 0;
+        try
+        {
+            return new System.IO.Enumeration.FileSystemEnumerable<long>(folder, (ref System.IO.Enumeration.FileSystemEntry entry) => entry.Length,
+                new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint })
+            { ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => !entry.IsDirectory }.Sum();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return 0; }
     }
 
     public async Task<string?> UninstallAsync(StoreApp app)

@@ -16,15 +16,15 @@ namespace Hush;
 // Only Safe findings start ticked. Never offered at any depth: a drive root, Windows, Program Files or AppData themselves, personal folders, anything another
 // installed program still uses, and the registry's Microsoft, Windows, Classes and Policies keys.
 internal enum LeftoverDepth { Safe, Moderate, Deep }
-internal enum LeftoverKind { Folder, File, RegistryKey, RunValue }
+internal enum LeftoverKind { Folder, File, RegistryKey, RunValue, Task }
 
 internal sealed record Leftover(LeftoverKind Kind, string Path, long Bytes, bool Safe, string Why)
 {
-    internal string Group => Kind switch { LeftoverKind.Folder or LeftoverKind.File => "Files and folders", LeftoverKind.RegistryKey => "Registry keys", _ => "Startup entries" };
-    // Changing this needs administrator rights: all-users registry, Program Files, ProgramData and the all-users Start menu.
-    internal bool NeedsAdministrator => Kind is LeftoverKind.RegistryKey or LeftoverKind.RunValue
+    internal string Group => Kind switch { LeftoverKind.Folder or LeftoverKind.File => "Files and folders", LeftoverKind.RegistryKey => "Registry keys", LeftoverKind.Task => "Scheduled tasks", _ => "Startup entries" };
+    // Changing this needs administrator rights: all-users registry, Program Files, ProgramData, the all-users Start menu and scheduled tasks.
+    internal bool NeedsAdministrator => Kind == LeftoverKind.Task || (Kind is LeftoverKind.RegistryKey or LeftoverKind.RunValue
         ? Path.StartsWith("HKLM", StringComparison.OrdinalIgnoreCase)
-        : LeftoverPlaces.AdminFolders.Any(root => root.Length > 0 && LeftoverPlaces.IsInside(Path, root));
+        : LeftoverPlaces.AdminFolders.Any(root => root.Length > 0 && LeftoverPlaces.IsInside(Path, root)));
 }
 
 // Where leftovers are looked for. The real places, or temp folders and a fixture registry key in tests.
@@ -284,7 +284,8 @@ internal static class ShortcutTarget
 // Removing what the person ticked: everything is backed up first (files into a zip, registry keys exported, start-up values recorded), each item is checked
 // again just before it goes, links are removed as links, a file in use is deleted at the next restart when Hush is administrator, and one line per item is
 // logged to Logs\uninstall.jsonl. A backup can be restored from the Programs card.
-internal sealed record LeftoverReport(int Removed, int AtRestart, int Failed, long Bytes, string? BackupFolder, IReadOnlyList<string> Problems)
+internal sealed record LeftoverReport(int Removed, int AtRestart, int Failed, long Bytes, string? BackupFolder, IReadOnlyList<string> Problems,
+    IReadOnlyDictionary<string, string?>? Outcomes = null)   // per path: null = removed (now or at restart), otherwise why it was left alone
 {
     internal string Text => Removed + AtRestart == 0 && Failed == 0 ? "Nothing was removed."
         : $"Removed {Removed} item{(Removed == 1 ? "" : "s")}" + (Bytes > 0 ? $" ({InstalledProgram.FormatBytes(Bytes)})" : "")
@@ -297,15 +298,27 @@ internal sealed record LeftoverBackup(string Folder, string Program, DateTime Wh
 internal sealed class LeftoverRemover(string backupRoot, string logFile, LeftoverPlaces places, bool elevated)
 {
     private sealed record Entry(LeftoverKind Kind, string Path, string? Zip, string? Reg, string? ValueName, string? ValueData, bool Expand);
+
+    // Scheduled tasks (Phase 4C): Windows' own schtasks.exe removes and restores them; the backup is the task's own file. Test seams: a fake tool and folder.
+    internal static Func<IReadOnlyList<string>, int> TaskTool = arguments =>
+    {
+        try { var result = ToolRunner.Run(new ToolStart { File = WindowsTool.In("schtasks.exe"), Arguments = arguments, Limit = TimeSpan.FromSeconds(30) }); return result.Exited ? result.ExitCode : -1; }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { return -1; }
+    };
+    internal static Func<string, string> TaskFile = path => System.IO.Path.Combine(WindowsTool.System32, "Tasks", path.TrimStart('\\'));
+    private static bool TaskExists(string path) => TaskTool(["/Query", "/TN", path]) == 0;
     private sealed record Manifest(string Program, DateTime When, long Bytes, List<Entry> Entries, bool Restored);
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     internal LeftoverReport Remove(string programName, IReadOnlyList<Leftover> chosen)
     {
         var problems = new List<string>();
+        var outcomes = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         int removed = 0, atRestart = 0, failed = 0; long bytes = 0;
-        if (chosen.Count == 0) return new(0, 0, 0, 0, null, problems);
-        string folder = Path.Combine(backupRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + " " + SafeName(programName));
+        if (chosen.Count == 0) return new(0, 0, 0, 0, null, problems, outcomes);
+        string stem = Path.Combine(backupRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + " " + SafeName(programName));
+        string folder = stem;
+        for (int n = 2; Directory.Exists(folder); n++) folder = stem + $" ({n})";   // two removals in the same second never share a backup
         Directory.CreateDirectory(folder);
         var entries = new List<Entry>();
         // 1. Back everything up first; an item whose backup fails is not removed.
@@ -315,7 +328,7 @@ internal sealed class LeftoverRemover(string backupRoot, string logFile, Leftove
             for (int i = 0; i < chosen.Count; i++)
             {
                 var item = chosen[i];
-                if (!StillAllowed(item)) { problems.Add(item.Path + ": no longer safe to remove, left alone"); failed++; continue; }
+                if (!StillAllowed(item)) { problems.Add(item.Path + ": no longer safe to remove, left alone"); outcomes[item.Path] = "No longer safe to remove; scan again"; failed++; continue; }
                 try
                 {
                     Entry entry = item.Kind switch
@@ -323,12 +336,13 @@ internal sealed class LeftoverRemover(string backupRoot, string logFile, Leftove
                         LeftoverKind.Folder => BackupFolder(zip, i, item.Path),
                         LeftoverKind.File => BackupFile(zip, i, item.Path),
                         LeftoverKind.RegistryKey => BackupKey(folder, i, item.Path),
+                        LeftoverKind.Task => BackupTask(folder, i, item.Path),
                         _ => BackupValue(item.Path)
                     };
                     entries.Add(entry); ready.Add((item, entry));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Security.SecurityException)
-                { problems.Add(item.Path + ": backup failed (" + ex.Message + "), left alone"); failed++; }
+                { problems.Add(item.Path + ": backup failed (" + ex.Message + "), left alone"); outcomes[item.Path] = "The backup failed, so it was left alone"; failed++; }
             }
         }
         long backedUp = new FileInfo(Path.Combine(folder, "files.zip")).Length;
@@ -344,14 +358,16 @@ internal sealed class LeftoverRemover(string backupRoot, string logFile, Leftove
                     case LeftoverKind.Folder: int later = DeleteTree(item.Path); outcome = later > 0 ? "at restart" : "removed"; if (later > 0) atRestart++; else removed++; bytes += item.Bytes; break;
                     case LeftoverKind.File: if (!DeleteFile(item.Path)) { atRestart++; outcome = "at restart"; } else { removed++; outcome = "removed"; } bytes += item.Bytes; break;
                     case LeftoverKind.RegistryKey: DeleteKey(item.Path); removed++; outcome = "removed"; break;
+                    case LeftoverKind.Task: if (TaskTool(["/Delete", "/TN", item.Path, "/F"]) != 0) throw new IOException("Windows did not remove the task"); removed++; outcome = "removed"; break;
                     default: DeleteValue(item.Path); removed++; outcome = "removed"; break;
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
             { failed++; outcome = "failed: " + ex.Message; problems.Add(item.Path + ": " + ex.Message); }
+            outcomes[item.Path] = outcome.StartsWith("failed: ", StringComparison.Ordinal) ? outcome[8..] : null;
             Log(new { time = DateTime.Now, program = programName, kind = item.Kind.ToString(), path = item.Path, outcome, backup = folder });
         }
-        return new(removed, atRestart, failed, bytes, folder, problems);
+        return new(removed, atRestart, failed, bytes, folder, problems, outcomes);
     }
 
     private bool StillAllowed(Leftover item) => item.Kind switch
@@ -359,6 +375,7 @@ internal sealed class LeftoverRemover(string backupRoot, string logFile, Leftove
         LeftoverKind.Folder => Directory.Exists(item.Path) && !places.Protected.Any(p => LeftoverPlaces.Normalize(p).Equals(LeftoverPlaces.Normalize(item.Path), StringComparison.OrdinalIgnoreCase) || LeftoverPlaces.IsInside(p, item.Path)),
         LeftoverKind.File => File.Exists(item.Path),
         LeftoverKind.RegistryKey => RegistryPaths.Exists(item.Path) && item.Path.Count(c => c == '\\') >= 2,
+        LeftoverKind.Task => !item.Path.StartsWith(@"\Microsoft\", StringComparison.OrdinalIgnoreCase) && TaskExists(item.Path),
         _ => true
     };
 
@@ -384,6 +401,13 @@ internal sealed class LeftoverRemover(string backupRoot, string logFile, Leftove
         string file = Path.Combine(folder, index + ".reg");
         if (RegTool("export", $"\"{key}\" \"{file}\" /y /reg:64") != 0 || !File.Exists(file)) throw new IOException("the registry key could not be exported");
         return new(LeftoverKind.RegistryKey, key, null, index + ".reg", null, null, false);
+    }
+
+    private static Entry BackupTask(string folder, int index, string path)
+    {
+        string file = System.IO.Path.Combine(folder, index + ".task.xml");
+        File.Copy(TaskFile(path), file);   // the task's own definition, exactly as Task Scheduler keeps it
+        return new(LeftoverKind.Task, path, null, index + ".task.xml", null, null, false);
     }
 
     private static Entry BackupValue(string path)
@@ -488,6 +512,10 @@ internal sealed class LeftoverRemover(string backupRoot, string logFile, Leftove
                         break;
                     case LeftoverKind.RegistryKey when entry.Reg != null:
                         if (RegTool("import", $"\"{Path.Combine(full, entry.Reg)}\" /reg:64") != 0) throw new IOException("the registry key could not be imported");
+                        break;
+                    case LeftoverKind.Task when entry.Reg != null:
+                        if (TaskExists(entry.Path)) break;   // never overwrites a task that exists again
+                        if (TaskTool(["/Create", "/TN", entry.Path, "/XML", Path.Combine(full, entry.Reg)]) != 0) throw new IOException("the scheduled task could not be put back");
                         break;
                     case LeftoverKind.RunValue when entry.ValueName != null && entry.ValueData != null:
                         using (var key = RegistryPaths.Open(SplitValue(entry.Path).Key, writable: true) ?? throw new IOException("the start-up key cannot be opened"))

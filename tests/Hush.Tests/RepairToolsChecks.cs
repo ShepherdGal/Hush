@@ -89,14 +89,14 @@ internal static class RepairToolsChecks
                 "Opening System health selects Repair category and runs nothing until Check Windows files is clicked");
             Click("SystemHealthCheckButton");
             UiLayoutChecks.PumpUntil(() => window.HealthSteps[0].State == "done");
-            check(fakeHealth.Calls.SequenceEqual(["check"]) && Find<TextBlock>("SystemHealthChipText").Text == "Healthy"
+            check(fakeHealth.Calls.SequenceEqual(["check"]) && Find<StatusBadge>("SystemHealthChip").Text == "Healthy"
                 && Find<Button>("SystemHealthRepairButton").Visibility == Visibility.Collapsed,
                 "Healthy check hides Repair and shows Healthy chip");
 
             fakeHealth.ReportIssues = true;
             Click("SystemHealthCheckButton");
             UiLayoutChecks.PumpUntil(() => Find<Button>("SystemHealthRepairButton").Visibility == Visibility.Visible);
-            check(Find<TextBlock>("SystemHealthChipText").Text == "Issues found" && window.HealthSteps[1].State == "current",
+            check(Find<StatusBadge>("SystemHealthChip").Text == "Issues found" && window.HealthSteps[1].State == "current",
                 "Issues found reveals the Repair button and activates step 2");
 
             if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string healthShots)
@@ -116,7 +116,7 @@ internal static class RepairToolsChecks
                 "Repair asks consent before running DISM RestoreHealth and SFC /scannow");
             Click("ConsentConfirmButton");
             UiLayoutChecks.PumpUntil(() => window.HealthSteps[1].State == "done");
-            check(fakeHealth.Calls.Contains("repair") && Find<TextBlock>("SystemHealthChipText").Text == "Repair finished",
+            check(fakeHealth.Calls.Contains("repair") && Find<StatusBadge>("SystemHealthChip").Text == "Repair finished",
                 "Confirming repair runs DISM/SFC repair and updates the chip");
 
             // Network

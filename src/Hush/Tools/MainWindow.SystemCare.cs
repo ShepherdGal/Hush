@@ -169,7 +169,14 @@ public partial class MainWindow
     private List<AppUpdateRow> updateRows = [];
     private List<DriverUpdateRow> driverRows = [];
     private CancellationTokenSource? updatesCancellation;
-    private readonly System.Collections.ObjectModel.ObservableCollection<TweaksTab> updateTabs = [new("Programs", "Programs") { IconGeometry = UpdateIcons.Of("Programs") }];
+    private readonly System.Collections.ObjectModel.ObservableCollection<TweaksTab> updateTabs = [new("Programs", "Programs") { IconGeometry = UpdateIcons.Of("Programs") }, StoreUpdatesTab()];
+
+    // Phase 4G (researched December 5, 2026; sources in the CHANGELOG): Windows offers a desktop program no supported way to list or start Store app updates
+    // quietly (the Store's own install-control API is reserved for Windows' maker; the app installer's Store source gives most Store apps no version, so it
+    // cannot tell which have an update). So the last tab never pretends to check: it says so in one row and opens the Store's own updates page.
+    internal const string StoreUpdatesKey = "Store", StoreUpdatesPage = "ms-windows-store://downloadsandupdates";
+    private static TweaksTab StoreUpdatesTab() => new(StoreUpdatesKey, "Store apps") { IconGeometry = UpdateIcons.Of("Store"), CountIsWaiting = false };
+    private void OpenStoreUpdates_Click(object sender, RoutedEventArgs e) => LinkOpener(StoreUpdatesPage);
     private string openUpdatesTab = "Programs";
     // The Programs tab's switch (owner, November 20, 2026: "by kind of program, in a switch like Size | Name"): Kind groups the updates under Browsers, Chat and
     // meetings ...; Size puts the programs that take the most room first; Name is A to Z. It replaces the old A–E, F–K letter groups.
@@ -225,8 +232,7 @@ public partial class MainWindow
                         // worker thread and matched by name from the installed programs; a program that can't be matched keeps its letter tile.
                         var installed = Programs;
                         var names = updateRows.Select(row => row.Name).ToList();
-                        var loader = ProgramIcons.Loader;
-                        var found = await Task.Run(() => MatchInstalled(installed, names, loader));
+                        var found = await Task.Run(() => MatchInstalled(installed, names, ProgramIcons.ForProgram));
                         foreach (var row in updateRows)
                             if (found.TryGetValue(row.Name, out var match)) { row.InstalledBytes = match.Bytes; row.ProgramIcon = match.Icon; }
                     }
@@ -269,7 +275,7 @@ public partial class MainWindow
 
     // Each update's installed program, by name: the same name first, else one name that starts with the other ("Mozilla Firefox" and "Mozilla Firefox (x64
     // en-US)"), comparing letters and digits only and never on fewer than four of them. Returns its size and its own icon (null when it has none).
-    internal static Dictionary<string, (long Bytes, System.Windows.Media.ImageSource? Icon)> MatchInstalled(IProgramSystem system, IReadOnlyList<string> names, Func<string, System.Windows.Media.ImageSource?> loader)
+    internal static Dictionary<string, (long Bytes, System.Windows.Media.ImageSource? Icon)> MatchInstalled(IProgramSystem system, IReadOnlyList<string> names, Func<InstalledProgram, System.Windows.Media.ImageSource?> iconOf)
     {
         var result = new Dictionary<string, (long, System.Windows.Media.ImageSource?)>(StringComparer.CurrentCultureIgnoreCase);
         IReadOnlyList<InstalledProgram> programs;
@@ -286,10 +292,10 @@ public partial class MainWindow
             if (candidates.Count == 0) continue;
             var best = candidates.MaxBy(entry => entry.Program.Bytes).Program;
             System.Windows.Media.ImageSource? icon = null;
+            // Phase 4G: each candidate through the shared icon chain (listed icon, main program file, uninstaller, Installer's saved icon, Start menu).
             foreach (var candidate in candidates.Select(entry => entry.Program).Prepend(best))
             {
-                if (string.IsNullOrWhiteSpace(candidate.DisplayIcon)) continue;
-                try { icon = loader(candidate.DisplayIcon!); } catch (Exception) { icon = null; }
+                try { icon = iconOf(candidate); } catch (Exception) { icon = null; }
                 if (icon != null) break;
             }
             result[name] = (best.Bytes, icon);
@@ -309,12 +315,13 @@ public partial class MainWindow
             int count = driverRows.Count(row => row.Driver.Category == category);
             if (count > 0) wanted.Add((category, count));
         }
+        wanted.Add((StoreUpdatesKey, 0));   // always last, never a count: Hush cannot check it
         if (!updateTabs.Select(tab => tab.Key).SequenceEqual(wanted.Select(item => item.Key)))
         {
             updateTabs.Clear();
-            foreach (var (key, _) in wanted) updateTabs.Add(new TweaksTab(key, key) { IconGeometry = UpdateIcons.Of(key) });
+            foreach (var (key, _) in wanted) updateTabs.Add(key == StoreUpdatesKey ? StoreUpdatesTab() : new TweaksTab(key, key) { IconGeometry = UpdateIcons.Of(key) });
         }
-        foreach (var tab in updateTabs) tab.Count = wanted.Single(item => item.Key == tab.Key).Count is var n && (n > 0 || tab.Key != "Programs" || programsChecked) ? n.ToString(System.Globalization.CultureInfo.CurrentCulture) : "";
+        foreach (var tab in updateTabs) tab.Count = tab.Key == StoreUpdatesKey ? "" : wanted.Single(item => item.Key == tab.Key).Count is var n && (n > 0 || tab.Key != "Programs" || programsChecked) ? n.ToString(System.Globalization.CultureInfo.CurrentCulture) : "";
         if (!updateTabs.Any(tab => tab.Key == openUpdatesTab)) openUpdatesTab = "Programs";
         ShowUpdatesTab(openUpdatesTab);
         if (updatesCancellation == null) ShowUpdatesSummary();
@@ -349,9 +356,10 @@ public partial class MainWindow
         }
         else
         {
-            UpdatesList.ItemsSource = driverRows.Where(row => row.Driver.Category == key).ToList();
+            UpdatesList.ItemsSource = key == StoreUpdatesKey ? null : driverRows.Where(row => row.Driver.Category == key).ToList();
             UpdatesEmpty.Text = "";
         }
+        StoreUpdatesRow.Visibility = key == StoreUpdatesKey ? Visibility.Visible : Visibility.Collapsed;
         UpdatesEmpty.Visibility = UpdatesEmpty.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdatesSortBar.Visibility = key == "Programs" && updateRows.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         UpdatesActionBar.Visibility = OpenTabRows().Any() ? Visibility.Visible : Visibility.Collapsed;
@@ -377,7 +385,7 @@ public partial class MainWindow
     }
 
     // The rows of the open tab: what Select all ticks.
-    private IEnumerable<UpdateRow> OpenTabRows() => openUpdatesTab == "Programs" ? updateRows : driverRows.Where(row => row.Driver.Category == openUpdatesTab);
+    private IEnumerable<UpdateRow> OpenTabRows() => openUpdatesTab == "Programs" ? updateRows : openUpdatesTab == StoreUpdatesKey ? [] : driverRows.Where(row => row.Driver.Category == openUpdatesTab);
 
     private void SelectAllUpdates_Click(object sender, RoutedEventArgs e)
     {
@@ -469,7 +477,6 @@ public partial class MainWindow
 
     // What the card's summary line shows right now (the headline and the muted rest).
     internal string UpdatesSummaryShown => UpdatesHeadline.Text + UpdatesDetail.Text;
-    internal string SmartUpdatesSummary() { var (headline, detail, _) = UpdatesSummaryParts(); return headline + (detail.Length > 0 ? " · " + detail : ""); }
 
     private (string Headline, string Detail, bool Ready) UpdatesSummaryParts()
     {
@@ -621,7 +628,6 @@ public partial class MainWindow
     private readonly ObservableCollection<string> duplicateFolders = [];
     private List<FoundFileRow> foundRows = [];
     private CancellationTokenSource? duplicateCancellation;
-    internal ObservableCollection<string> DuplicateFolders => duplicateFolders;
     internal IReadOnlyList<FoundFileRow> FoundFileRows => foundRows;
     internal static long DuplicateMinimumBytes = FileFinder.DefaultMinimumDuplicate, LargeFileBytes = FileFinder.DefaultLargeFile;
 
@@ -699,7 +705,7 @@ public partial class MainWindow
         var folders = duplicateFolders.ToList();
         // Never blank while it works (owner, November 20, 2026): the steps tick off with what the search reports.
         DuplicatesWait.Begin("Looking for copies and big files", 30, "Listing the files", "Comparing files of the same size", "Done");
-        DuplicateSummaryTiles.Visibility = Visibility.Collapsed;
+        DuplicateSummaryCard.Summary = null;
         var progress = new Progress<string>(text =>
         {
             DuplicatesSummary.Text = text;
@@ -727,12 +733,8 @@ public partial class MainWindow
         long wasted = result.Duplicates.Sum(set => set.Wasted);
         DuplicatesSummary.Text = $"{result.FilesSeen:N0} files looked at · {result.Duplicates.Count:N0} set{(result.Duplicates.Count == 1 ? "" : "s")} of copies" + (wasted > 0 ? $" ({InstalledProgram.FormatBytes(wasted)} in extra copies)" : "") + $" · {result.Large.Count} large files" + (result.Stopped ? " · stopped early" : "");
         DuplicateRecycleButton.Visibility = foundRows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        // A summary first (mockup 5A): what is in extra copies, how many big files, and what could be freed at most.
-        long largeBytes = result.Large.Sum(file => file.Bytes);
-        DuplicateCopiesValue.Text = InstalledProgram.FormatBytes(wasted); DuplicateCopiesLabel.Text = $"in {result.Duplicates.Sum(set => set.Files.Count - 1):N0} extra copies";
-        DuplicateLargeValue.Text = result.Large.Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture); DuplicateLargeLabel.Text = $"files over {InstalledProgram.FormatBytes(large)}";
-        DuplicateFreeValue.Text = InstalledProgram.FormatBytes(wasted + largeBytes); DuplicateFreeLabel.Text = "you could free at most";
-        DuplicateSummaryTiles.Visibility = Visibility.Visible;
+        // The shared summary card (Phase 4B, replacing the three tiles of mockup 5A): extra copies and big files to check, the last copies left alone.
+        DuplicateSummaryCard.Summary = foundRows.Count > 0 ? DuplicateSummaryOf(foundRows) : null;
         DuplicatesEmptyResult.Visibility = foundRows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateRecycleButton();
     }
@@ -768,6 +770,7 @@ public partial class MainWindow
         var view = new System.Windows.Data.ListCollectionView(foundRows);
         view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(ToolRow.Topic)));
         DuplicateResultsList.ItemsSource = view;
+        DuplicateSummaryCard.Summary = foundRows.Count > 0 ? DuplicateSummaryOf(foundRows) : null;
         DuplicatesStatus.Text = (token.IsCancellationRequested ? "Stopped. " : "") + $"Moved {moved} file{(moved == 1 ? "" : "s")} to the Recycle Bin." + (token.IsCancellationRequested ? " The rest stayed where they were." : "") + (problems.Count > 0 ? " Not moved: " + string.Join("; ", problems.Take(3)) : "");
         DuplicatesStatus.Visibility = Visibility.Visible;
         UpdateRecycleButton();
@@ -793,13 +796,15 @@ public partial class MainWindow
         DiskWait.Begin("Reading drive health", 5, "Asking Windows how your drives are doing");
         var health = await Disks.HealthAsync();
         await DiskWait.FinishAsync();
-        bool allGood = health.Count > 0 && health.All(drive => drive.Health.Equals("Healthy", StringComparison.OrdinalIgnoreCase));
-        DiskHealthText.Text = health.Count == 0 ? "Windows did not report drive health."
-            : allGood ? (health.Count == 1 ? $"{health[0].Name} ({health[0].Media}) is Healthy" : $"All {health.Count} drives are Healthy")
-            : string.Join(" · ", health.Select(drive => $"{drive.Name}: {drive.Health}"));
-        DiskHealthChip.Text = health.Count == 0 ? "Unknown" : allGood ? "Healthy" : "Worth a look";
-        DiskHealthChipFill.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, allGood ? "GoodBrush" : "MeterWarnBrush");
-        DiskHealthChip.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, allGood ? "GoodBrush" : "MeterWarnBrush");
+        // Phase 4E: the drive's own report in plain words, one line per drive with what to do and the few numbers that matter; the worst word is the badge.
+        var words = health.Select(drive => (Drive: drive, Said: DiskHealthWords.Of(drive.Health))).ToList();
+        var worst = words.Count == 0 ? DiskHealthWords.Of("") : words.MaxBy(pair => DiskHealthWords.Rank(pair.Said.Tone)).Said;
+        DiskHealthText.Text = words.Count == 0 ? "Windows did not report drive health."
+            : "What each drive reports about itself (the file check below is separate):\n" + string.Join("\n", words.Select(pair =>
+                $"{pair.Drive.Name} ({pair.Drive.Media}): {pair.Said.Word}. {pair.Said.Advice}" + (pair.Drive.HasNumbers ? " " + pair.Drive.Numbers + "." : "")))
+              + (words.Any(pair => pair.Drive.HasNumbers) ? "" : "\nTemperature, wear and errors show in administrator mode.");
+        DiskHealthChip.Text = worst.Word;
+        DiskHealthChip.Tone = worst.Tone;
         DiskHealthRow.Visibility = Visibility.Visible;
         RecordDiskHealth(health);   // Home's Disk health tile
     }

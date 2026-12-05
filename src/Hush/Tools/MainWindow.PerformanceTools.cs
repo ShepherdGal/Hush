@@ -5,18 +5,65 @@ using System.Windows.Controls;
 
 namespace Hush;
 
-// Performance > RAM & Leaks, GPU & Shaders, CPU & Power (Phase C, Pro only).
+// Performance > Memory (rebuilt in Phase 4F), GPU & Shaders, CPU & Power (Phase C, Pro only).
 // All reads are on-demand (Refresh button or section expand) — zero background polling timers.
 
-internal sealed class ProcessLeakRow(ProcessLeakInfo info)
+// Phase 4F: one app in the Memory list: every part (process) of the same program in one row that opens to its parts and its actions.
+internal sealed class MemoryAppRow(string key, string name, IReadOnlyList<ProcessLeakInfo> parts, long? grewBy) : INotifyPropertyChanged
 {
-    internal ProcessLeakInfo Info { get; } = info;
-    public string Name => Info.Name;
-    public string Detail => $"{InstalledProgram.FormatBytes(Info.WorkingSetBytes)} · {Info.HandleCount:N0} handles · {Info.GdiObjects:N0} GDI · {Info.UserObjects:N0} User";
-    public bool UnusuallyHigh => Info.UnusuallyHigh;
-    public Visibility HighVisibility => Info.UnusuallyHigh ? Visibility.Visible : Visibility.Collapsed;
-    public bool CanEnd => !Info.IsProtected && Info.StartTime != null;
-    public Visibility EndVisibility => CanEnd ? Visibility.Visible : Visibility.Collapsed;
+    internal string Key { get; } = key;
+    internal IReadOnlyList<ProcessLeakInfo> Parts { get; } = parts;
+    public string Name { get; } = name;
+    public long Bytes { get; } = parts.Sum(part => part.WorkingSetBytes);
+    public long? GrewBy { get; } = grewBy;
+    public bool Locked => Parts.Any(part => part.IsProtected || part.StartTime == null);
+    public bool HasWindow => Parts.Any(part => part.HasWindow);
+    public bool ManyItems => Parts.Any(part => part.UnusuallyHigh);
+    public bool WorthALook => !Locked && (ManyItems || GrewBy != null);
+    public string LockReason => Parts.Select(part => part.LockReason).FirstOrDefault(reason => reason != null) ?? "Protected by Windows";
+    public string SizeText => InstalledProgram.FormatBytes(Bytes);
+    public string Detail => $"{Parts.Count:N0} part{(Parts.Count == 1 ? "" : "s")}" + (Locked ? " · " + LockReason : HasWindow ? " · has a window" : " · no window");
+    public string BadgeText => GrewBy is long grew ? "Grew " + InstalledProgram.FormatBytes(grew) : ManyItems ? "Many open items" : Locked ? "Leave it" : "";
+    public BadgeTone BadgeTone => GrewBy != null || ManyItems ? BadgeTone.Check : BadgeTone.Neutral;
+    public Visibility BadgeVisibility => BadgeText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility LockVisibility => Locked ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility ActionsVisibility => Locked ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility ReopenVisibility => !Locked && HasWindow ? Visibility.Visible : Visibility.Collapsed;
+    // Plain words, never "handles" or "GDI" (owner's plan, Phase 4F).
+    public string Note
+    {
+        get
+        {
+            var lines = new List<string>();
+            if (Locked) lines.Add($"Hush leaves it alone ({LockReason}).");
+            if (GrewBy is long grew) lines.Add($"It grew by {InstalledProgram.FormatBytes(grew)} since your last look. If it keeps growing, close and reopen it.");
+            if (ManyItems) lines.Add("It is holding an unusual number of open items; closing and reopening it usually clears this.");
+            if (!Locked && lines.Count == 0) lines.Add(HasWindow ? "Nothing unusual. Free its idle memory if you need room now; close it if you are not using it." : "Nothing unusual. It runs without a window.");
+            return string.Join("\n", lines);
+        }
+    }
+    public string PartsText
+    {
+        get
+        {
+            var top = Parts.OrderByDescending(part => part.WorkingSetBytes).Take(6).Select(part => $"{part.Name} · {InstalledProgram.FormatBytes(part.WorkingSetBytes)}");
+            return string.Join("   ", top) + (Parts.Count > 6 ? $"   and {Parts.Count - 6:N0} more" : "");
+        }
+    }
+    public string OpenName => $"Show the parts and actions of {Name}";
+    public string FreeName => $"Free the idle memory of {Name}";
+    public string CloseName => $"Close {Name}";
+    public string ReopenName => $"Close and reopen {Name}";
+    private bool isOpen;
+    public bool IsOpen { get => isOpen; set { if (isOpen == value) return; isOpen = value; PropertyChanged?.Invoke(this, new(nameof(IsOpen))); } }
+    // Phase 4G: the program file's own icon (ProgramIcons, read after the list shows); a letter tile until then, or when it has none.
+    internal string? IconFile => Parts.Select(part => part.Path).FirstOrDefault(path => !string.IsNullOrWhiteSpace(path));
+    public string Initial { get { char first = Name.FirstOrDefault(char.IsLetterOrDigit); return first == default ? "?" : char.ToUpperInvariant(first).ToString(); } }
+    public System.Windows.Media.Brush TileBrush => ProgramIcons.TileFor(Name);
+    private System.Windows.Media.ImageSource? icon;
+    public System.Windows.Media.ImageSource? Icon { get => icon; internal set { icon = value; PropertyChanged?.Invoke(this, new(nameof(Icon))); PropertyChanged?.Invoke(this, new(nameof(HasIcon))); } }
+    public bool HasIcon => icon != null;
+    public event PropertyChangedEventHandler? PropertyChanged;
 }
 
 internal sealed class ShaderCacheRow(ShaderCacheInfo info, Action onChanged) : INotifyPropertyChanged
@@ -59,7 +106,9 @@ public partial class MainWindow
     private IGpuToolsSystem GpuTools => gpuToolsSystem ??= GpuToolsFactory?.Invoke() ?? new RealGpuToolsSystem(engine);
     private IPowerToolsSystem PowerTools => powerToolsSystem ??= PowerToolsFactory();
 
-    private List<ProcessLeakRow> ramRows = [];
+    private List<MemoryAppRow> ramApps = [];
+    private Dictionary<string, long>? ramLastLook;
+    private DateTime ramLastLookAt;
     private CancellationTokenSource? ramCancel;
     private bool ramLoaded;
 
@@ -73,18 +122,24 @@ public partial class MainWindow
     private string? previousPowerPlanGuid;
     private bool powerLoaded;
 
-    internal IReadOnlyList<ProcessLeakRow> RamProcessRows => ramRows;
+    internal IReadOnlyList<MemoryAppRow> RamAppRows => ramApps;
     internal IReadOnlyList<ShaderCacheRow> GpuShaderRows => shaderRows;
     internal IReadOnlyList<PowerPlanRow> CpuPowerPlanRows => powerPlanRows;
     internal IReadOnlyList<WakeTimerInfo> CpuWakeTimers => wakeTimers;
 
-    // ----- C1. RAM & Leaks -----
+    // ----- C1. Memory (Phase 4F) -----
 
     private void RamLeaks_Expanded(object sender, RoutedEventArgs e)
     {
         if (!ReferenceEquals(e.OriginalSource, sender)) return;
         if (!ramLoaded && ramCancel == null) _ = RefreshRamLeaksAsync();
     }
+
+    // The list shows the apps that use the most; a search finds any other. Apps worth a look are always shown.
+    internal const int RamShownCount = 25;
+
+    // One app = the same program file (and the same protection, so a copy run by another account is its own row); unreadable ones by name.
+    private static string RamGroupKey(ProcessLeakInfo part) => (part.Path ?? part.Name) + (part.IsProtected ? "|" + part.LockReason : "");
 
     private void RamRefresh_Click(object sender, RoutedEventArgs e) => _ = RefreshRamLeaksAsync();
     internal async Task RefreshRamLeaksAsync()
@@ -98,19 +153,40 @@ public partial class MainWindow
         {
             var snap = await MemoryInspector.SnapshotAsync(ramCancel.Token);
             ramLoaded = true;
+            // "Check again" compares with the last look (no timer: only when the person asks) and marks what grew by the written rule.
+            var previous = ramLastLook;
+            ramApps = snap.Processes.GroupBy(RamGroupKey, StringComparer.OrdinalIgnoreCase)
+                .Select(group =>
+                {
+                    var parts = group.ToList();
+                    long bytes = parts.Sum(part => part.WorkingSetBytes);
+                    long? grew = previous != null && previous.TryGetValue(group.Key, out long before) && MemoryRules.Grew(before, bytes) ? bytes - before : null;
+                    string name = parts.Select(part => part.AppName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? parts[0].Name;
+                    return new MemoryAppRow(group.Key, name, parts, grew);
+                })
+                .OrderByDescending(row => row.Bytes).ThenBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            string compared = previous != null ? $" · compared with {ramLastLookAt:HH:mm:ss}" : "";
+            ramLastLook = ramApps.ToDictionary(row => row.Key, row => row.Bytes, StringComparer.OrdinalIgnoreCase);
+            ramLastLookAt = DateTime.Now;
+
+            int used = MemoryRules.UsedPercent(snap);
+            bool tight = used >= MemoryRules.TightPercent;
+            RamVerdict.Text = MemoryRules.Verdict(snap, ramApps.Select(row => row.Bytes).ToList());
+            RamVerdict.SetResourceReference(TextBlock.ForegroundProperty, tight ? "MeterWarnBrush" : "HeadingBrush");
             RamInUseValue.Text = InstalledProgram.FormatBytes(snap.InUseBytes);
-            RamInUseNote.Text = $"of {InstalledProgram.FormatBytes(snap.TotalBytes)}";
+            RamInUseNote.Text = $"of {InstalledProgram.FormatBytes(snap.TotalBytes)} · {used} %";
             RamStandbyValue.Text = InstalledProgram.FormatBytes(snap.StandbyBytes);
-            RamStandbyNote.Text = $"{InstalledProgram.FormatBytes(snap.AvailableBytes)} available";
-
-            int leaks = snap.Processes.Count(p => p.UnusuallyHigh);
-            RamLeaksValue.Text = $"{leaks:N0}";
-            RamLeaksValue.SetResourceReference(TextBlock.ForegroundProperty, leaks > 0 ? "MeterWarnBrush" : "GoodBrush");
-            RamLeaksNote.Text = leaks == 0 ? "No unusual counts" : $"{leaks:N0} process{(leaks == 1 ? "" : "es")} to inspect";
-
-            ramRows = snap.Processes.Select(p => new ProcessLeakRow(p)).ToList();
+            RamStandbyNote.Text = "Windows gives it back when needed";
+            int look = ramApps.Count(row => row.WorthALook);
+            RamLeaksValue.Text = $"{look:N0}";
+            RamLeaksValue.SetResourceReference(TextBlock.ForegroundProperty, look > 0 ? "MeterWarnBrush" : "HeadingBrush");
+            RamLeaksNote.Text = look == 0 ? "Nothing unusual" : "Growing, or holding a lot";
+            // Owner's plan: "Free cached memory" only in administrator mode.
+            RamTrimStandbyButton.Visibility = MemoryInspector.IsAdministrator ? Visibility.Visible : Visibility.Collapsed;
+            RamTrimStandbyHelp.Visibility = RamTrimStandbyButton.Visibility;
+            RamSummaryCard.Summary = MemorySummaryOf(ramApps, tight);
             ApplyRamFilter();
-            RamSummary.Text = $"{InstalledProgram.FormatBytes(snap.InUseBytes)} in use · {InstalledProgram.FormatBytes(snap.StandbyBytes)} standby";
+            RamSummary.Text = $"Looked at {DateTime.Now:HH:mm:ss}{compared} · {ramApps.Count:N0} programs";
             await RamWait.FinishAsync();
         }
         catch (OperationCanceledException) { RamWait.Cancel(); RamSummary.Text = "Stopped before it finished. Nothing was changed."; }
@@ -127,56 +203,75 @@ public partial class MainWindow
     private void ApplyRamFilter()
     {
         string q = (RamSearch.Text ?? "").Trim();
-        var filtered = q.Length == 0 ? ramRows : ramRows.Where(r => r.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
-        RamProcessesList.ItemsSource = filtered;
-        RamEmpty.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        List<MemoryAppRow> shown = q.Length > 0
+            ? ramApps.Where(r => r.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase) || r.Parts.Any(p => p.Name.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList()
+            : ramApps.Where((row, index) => index < RamShownCount || row.WorthALook).ToList();
+        RamProcessesList.ItemsSource = shown;
+        FillIcons(shown.Where(row => row.Icon == null).ToList(), row => ProgramIcons.ForFile(row.IconFile), (row, icon) => row.Icon = icon);
+        RamEmpty.Visibility = ramLoaded && shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RamMore.Text = $"Showing the {shown.Count:N0} that use the most, of {ramApps.Count:N0} programs. Type a name to find another.";
+        RamMore.Visibility = q.Length == 0 && shown.Count < ramApps.Count ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowRamStatus(string message)
+    {
+        RamStatus.Text = message;
+        RamStatus.Visibility = Visibility.Visible;
     }
 
     private async void RamTrimStandby_Click(object sender, RoutedEventArgs e)
     {
-        if (toolActionBusy) return;
+        if (toolActionBusy || !MemoryInspector.IsAdministrator) return;   // the button only shows in administrator mode
         toolActionBusy = true;
         try
         {
-            if (!MemoryInspector.IsAdministrator)
-            {
-                if (!await AskConsent("Restart as administrator?",
-                    "Clearing Windows' standby memory list needs administrator mode. Hush restarts with Windows' own permission prompt; open Performance → RAM & Leaks again after the restart.\n\nNothing has been changed.",
-                    "Restart as administrator", "Cancel")) return;
-                if (await Task.Run(() => ElevatedLauncher(""))) { ExitForRestart(); return; }
-                return;
-            }
+            if (!await AskConsent("Free cached memory?",
+                "Asks Windows to empty the memory it keeps for files it may open again. Nothing is closed, and Windows fills it again as you use your PC. It rarely helps, because Windows gives cached memory back by itself.",
+                "Free cached memory", "Cancel")) return;
 
-            if (!await AskConsent("Trim standby cache?",
-                "Clears Windows' cached file standby list. Useful if a game stutters from standby cache issues; Windows refills it naturally during normal use.",
-                "Trim Standby Cache", "Cancel")) return;
-
-            RamWait.Begin("Clearing the standby list", 2, "Asking Windows to clear it");
+            RamWait.Begin("Freeing cached memory", 2, "Asking Windows to empty it");
             RamWait.MustFinish("Windows does this in one step, so it can't be stopped halfway.");
             var result = await MemoryInspector.TrimStandbyCacheAsync(CancellationToken.None);
             if (result.Ok) await RamWait.FinishAsync(); else RamWait.Cancel();
-            RamStatus.Text = result.Message;
-            RamStatus.Visibility = Visibility.Visible;
-            AppendToolLog("memory-inspector.log", new { at = DateTimeOffset.Now, action = "trim-standby", ok = result.Ok, message = result.Message });
+            ShowRamStatus(result.Message);
+            AppendToolLog("memory-inspector.log", new { at = DateTimeOffset.Now, action = "free-cached", ok = result.Ok, message = result.Message });
             if (result.Ok) await RefreshRamLeaksAsync();
         }
         finally { toolActionBusy = false; }
     }
 
-    private async void RamEndProcess_Click(object sender, RoutedEventArgs e)
+    private void RamFree_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is MemoryAppRow row) _ = FreeRamAppAsync(row); }
+    private void RamClose_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is MemoryAppRow row) _ = CloseRamAppAsync(row, reopen: false); }
+    private void RamReopen_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is MemoryAppRow row) _ = CloseRamAppAsync(row, reopen: true); }
+
+    // Free its idle memory: the same safe request Boost makes, for this one app. Nothing closes, so it does not ask first; the line says what happened.
+    internal async Task FreeRamAppAsync(MemoryAppRow row)
     {
-        if (toolActionBusy || (sender as FrameworkElement)?.Tag is not ProcessLeakRow row || !row.CanEnd) return;
+        if (toolActionBusy || row.Locked) return;
         toolActionBusy = true;
         try
         {
-            if (!await AskConsent($"End {row.Name}?",
-                $"{row.Name} will be closed. Unsaved work in that app may be lost.",
-                "End Process", "Cancel")) return;
+            var result = await MemoryInspector.FreeIdleMemoryAsync(row.Name, row.Parts, CancellationToken.None);
+            ShowRamStatus(result.Message);
+            AppendToolLog("memory-inspector.log", new { at = DateTimeOffset.Now, action = "free-idle", app = row.Name, ok = result.Ok });
+        }
+        finally { toolActionBusy = false; }
+    }
 
-            using var cts = new CancellationTokenSource();
-            var result = await MemoryInspector.EndProcessAsync(row.Info.ProcessId, row.Name, row.Info.StartTime, cts.Token);
-            RamStatus.Text = result.Message;
-            RamStatus.Visibility = Visibility.Visible;
+    // Close, or Close and reopen (apps with a window only): always asks first and says that unsaved work is lost. Hush never closes anything by itself.
+    internal async Task CloseRamAppAsync(MemoryAppRow row, bool reopen)
+    {
+        if (toolActionBusy || row.Locked || reopen && !row.HasWindow) return;
+        toolActionBusy = true;
+        try
+        {
+            if (!await AskConsent(reopen ? $"Close and reopen {row.Name}?" : $"Close {row.Name}?",
+                reopen
+                    ? $"Hush asks {row.Name} to close, ends what is left after a moment, then starts it again. Unsaved work in it is lost. This usually clears a program that holds too much."
+                    : $"Hush asks {row.Name} to close and ends what is left after a moment. Closing frees what it uses. Unsaved work in it is lost.",
+                reopen ? "Close and reopen" : "Close", "Cancel")) return;
+            var result = await MemoryInspector.CloseAppAsync(row.Name, row.Parts, reopen, CancellationToken.None);
+            ShowRamStatus(result.Message);
             if (result.Ok) await RefreshRamLeaksAsync();
         }
         finally { toolActionBusy = false; }

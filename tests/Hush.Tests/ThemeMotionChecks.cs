@@ -121,7 +121,7 @@ internal static class ThemeMotionChecks
         using var stream = File.Create(Path.Combine(directory, name + ".png")); encoder.Save(stream);
     }
     private static void Require(bool condition, string message) { if (!condition) throw new Exception(message); }
-    private sealed class ReadOnlyFixtureStore : IWindowsPolicyStore
+    internal sealed class ReadOnlyFixtureStore : IWindowsPolicyStore
     {
         public WindowsEnvironment Environment => new(26200, "Professional", false, false, "theme-test-account");
         public PolicyValue Read(WindowsAdjustment setting, bool machineOverride = false) => PolicyValue.Missing;

@@ -62,6 +62,8 @@ internal static class UiLayoutChecks
                 {
                     Layout(root, size);
                     var before = Bounds(circle, root);
+                    // Phase 4D: while the buttons are hidden their row holds the gauge's one plain line, so they add only the rest of their height.
+                    var slot = (FrameworkElement)window.FindName("HomeBlock"); double slotBefore = slot.ActualHeight; double glideBefore = ((TranslateTransform)slot.RenderTransform).Y; var page = (Grid)slot.Parent; double freeBefore = page.RowDefinitions[0].ActualHeight + page.RowDefinitions[2].ActualHeight;
                     Require(Math.Abs(before.Left + before.Width / 2 - size.Width / 2) < 1 && Math.Abs(before.Width - 320 * 0.66) < 0.5, "Gauge stays centered at both window sizes (drawn at 66 % on the Phase D Home)");
                     var title = (TextBlock)window.FindName("StatusTitle"); var detail = (TextBlock)window.FindName("StatusDetail"); var clean = (Button)window.FindName("HomeCleanButton");
                     title.Text = "Scan Completed";
@@ -70,7 +72,7 @@ internal static class UiLayoutChecks
                     // Owner, November 20, 2026 ("center it too"): the block stays in the middle, so the buttons row (46) moves the gauge up by half of it; it glides
                     // there (HomeBlockShift), so its resting place is read without that transform.
                     var after = Bounds(circle, root); double glide = ((TranslateTransform)((FrameworkElement)window.FindName("HomeBlock")).RenderTransform).Y;
-                    Require(Math.Abs(after.Left - before.Left) < 0.5 && Math.Abs((before.Top - (after.Top - glide)) - 23) < 1.5, $"The completion buttons keep the block centered: the gauge rests 23 DIP higher (moved {before.Top - (after.Top - glide):0.0})");
+                    Require(Math.Abs(after.Left - before.Left) < 0.5 && Math.Abs(((before.Top - glideBefore) - (after.Top - glide)) - Math.Min(slot.ActualHeight - slotBefore, freeBefore) / 2) < 1.5 && slot.ActualHeight - slotBefore > 15, $"The completion buttons keep the block centered: the gauge rests {Math.Min(slot.ActualHeight - slotBefore, freeBefore) / 2:0.0} DIP higher (half the growth, or of the free room when the page is full) (moved {(before.Top - glideBefore) - (after.Top - glide):0.0}; {size}; block {slotBefore:0.0}->{slot.ActualHeight:0.0}; glide {glideBefore:0.0}/{glide:0.0}; top {before.Top:0.0}/{after.Top:0.0})");
                     // Scan Completed is plain text; below the details sit two buttons of exactly the same size and font, side by side and centered.
                     var take = Bounds(results, root); var cleanBox = Bounds(clean, root);
                     Require(title.Visibility == Visibility.Visible && title.FontSize == 16 && results.Content?.ToString() == "Take a look",
@@ -402,12 +404,14 @@ internal static class UiLayoutChecks
                 if (TestAreas.Wanted("repair-tools")) RepairToolsChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("perf-tools")) PerformanceToolsChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("care")) CareToolsChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
+                if (TestAreas.Wanted("history")) HistoryChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("phase-d")) PhaseDChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("tray")) TrayChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("accent")) AccentChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("backdrop")) BackdropChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("tweaks")) TweaksPageChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("settings")) SettingsPageChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
+                if (TestAreas.Wanted("settings")) ScheduledCleanChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("motion")) MotionTimingChecks.RunUi(engine, fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("pro-mode")) ProModeChecks.RunUi(fixture, (ok, message) => Require(ok, message));
                 if (TestAreas.Wanted("review-order")) ReviewOrderChecks.RunUi(engine, (ok, message) => Require(ok, message));

@@ -243,7 +243,4 @@ internal static class AdminModeService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { return new(false, "Hush couldn't fully turn administrator mode off: " + ex.Message); }
     }
-
-    // Removes the leftover admin-folder files (never the running exe itself; the deferred helper deletes that after exit).
-    internal static void RemoveAdminFiles(SetupLocations locations) => HushSetup.RemoveInstalledFiles(locations.AdminInstallDirectory);
 }

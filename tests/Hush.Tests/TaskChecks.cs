@@ -282,7 +282,7 @@ internal static class TaskChecks
             // Phase D (owner, November 20, 2026): Scheduled tasks is the Tweaks page's Tasks tab, alone in its card; Settings keeps its own two columns.
             UiLayoutChecks.Layout(root, new Size(920, 820));
             check(card.IsVisible && card.IsDescendantOf((DependencyObject)window.FindName("TweaksCard")) && window.OpenTweaksTab == "Tasks" && !privacy.IsVisible
-                && !card.IsDescendantOf(leftColumn) && !card.IsDescendantOf(rightColumn) && ((Panel)leftColumn).Children.Count == 2 && ((Panel)rightColumn).Children.Count == 2,
+                && !card.IsDescendantOf(leftColumn) && !card.IsDescendantOf(rightColumn) && ((Panel)leftColumn).Children.Count == 2 && ((Panel)rightColumn).Children.Count == 3,   // Browser data, Cleaning rules (Phase 5), Process
                 "Scheduled tasks is the Tweaks page's Tasks tab, alone in its card (Privacy is its own tab)");
             if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string placementShots)
             {

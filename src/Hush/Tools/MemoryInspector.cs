@@ -4,8 +4,8 @@ using System.Runtime.InteropServices;
 
 namespace Hush;
 
-// Performance > RAM & Leaks (Phase C): on-demand memory breakdown & process handle/GDI/User object inspector.
-// No background polling timer. Protected system processes are never ended.
+// Performance > Memory (Phase C, rebuilt in Phase 4F; owner, December 5, 2026: "Memory", not "RAM & Leaks"): an on-demand look at Windows memory and at
+// each program's share of it, grouped by app. No background polling timer. Protected processes are never closed, trimmed or reopened.
 
 internal sealed record MemorySnapshot(
     long TotalBytes,
@@ -14,6 +14,8 @@ internal sealed record MemorySnapshot(
     long AvailableBytes,
     IReadOnlyList<ProcessLeakInfo> Processes);
 
+// One process. Path groups the parts of one app; HasWindow says the part has a window of its own (only such apps may be closed and reopened);
+// AppName is the program's own description; LockReason says in plain words why Hush leaves it alone (null = Hush may act on it).
 internal sealed record ProcessLeakInfo(
     int ProcessId,
     string Name,
@@ -22,9 +24,14 @@ internal sealed record ProcessLeakInfo(
     int GdiObjects,
     int UserObjects,
     bool IsProtected,
-    DateTime? StartTime = null)
+    DateTime? StartTime = null,
+    string? Path = null,
+    bool HasWindow = false,
+    string? AppName = null,
+    string? LockReason = null)
 {
-    // Owner, November 28, 2026: flag only clearly unusual counts (browsers and big apps pass 5,000 handles normally) and call it "Unusually high", not a leak.
+    // Owner, November 28, 2026: flag only clearly unusual counts (browsers and big apps pass 5,000 handles normally). Phase 4F: the person reads
+    // "holding an unusual number of open items", never "handles" or "GDI".
     internal const int HandleLimit = 20_000, GdiLimit = 5_000, UserLimit = 5_000;
     public bool UnusuallyHigh => HandleCount >= HandleLimit || GdiObjects >= GdiLimit || UserObjects >= UserLimit;
 }
@@ -37,6 +44,10 @@ internal interface IMemoryInspectorSystem
     Task<MemorySnapshot> SnapshotAsync(CancellationToken token);
     Task<MemoryActionResult> EndProcessAsync(int processId, string name, DateTime? startTime, CancellationToken token);
     Task<MemoryActionResult> TrimStandbyCacheAsync(CancellationToken token);
+    // Phase 4F: the same safe request Boost makes (EmptyWorkingSet), for the parts of ONE app. Nothing closes.
+    Task<MemoryActionResult> FreeIdleMemoryAsync(string appName, IReadOnlyList<ProcessLeakInfo> parts, CancellationToken token);
+    // Phase 4F: closes the parts of one app (asked first, ended after a moment); reopen starts its program file again (apps with a window only).
+    Task<MemoryActionResult> CloseAppAsync(string appName, IReadOnlyList<ProcessLeakInfo> parts, bool reopen, CancellationToken token);
 }
 
 internal sealed class RealMemoryInspectorSystem : IMemoryInspectorSystem
@@ -45,11 +56,21 @@ internal sealed class RealMemoryInspectorSystem : IMemoryInspectorSystem
     private static readonly HashSet<string> ExtraProtected = new(StringComparer.OrdinalIgnoreCase) { "Hush", "Hush-Portable", "Hush-Setup" };
 
     internal static bool IsProtectedProcess(int pid, string name, string? path, int session, int ownSession) =>
-        pid <= 4 || pid == Environment.ProcessId || session != ownSession
-        || WindowsProcessManager.Protected.Contains(name) || ExtraProtected.Contains(name)
-        || path == null   // a program whose file Hush cannot read is never offered
-        || path.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\", StringComparison.OrdinalIgnoreCase)
-        || WindowsProcessManager.SecurityPath.IsMatch(path);
+        ProtectionReason(pid, name, path, session, ownSession) != null;
+
+    // Phase 4F: why a program can never be closed, trimmed or reopened from here, in the words its lock badge shows (null = it can be).
+    // Order: Hush itself, Windows' own names, security software, Windows' folder, another account's session; a program whose file Hush cannot even
+    // read is protected by Windows.
+    internal static string? ProtectionReason(int pid, string name, string? path, int session, int ownSession)
+    {
+        if (pid == Environment.ProcessId || ExtraProtected.Contains(name)) return "Hush itself";
+        if (pid <= 4 || WindowsProcessManager.Protected.Contains(name)) return "Part of Windows";
+        if (WindowsProcessManager.SecurityPath.IsMatch(path ?? name)) return "Security software";
+        if (path != null && path.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\", StringComparison.OrdinalIgnoreCase)) return "Part of Windows";
+        if (session != ownSession) return "Another account's program";
+        if (path == null) return "Protected by Windows";
+        return null;
+    }
 
     public bool IsAdministrator => WindowsSystemTools.IsElevated();
 
@@ -66,7 +87,7 @@ internal sealed class RealMemoryInspectorSystem : IMemoryInspectorSystem
                 using var proc = Process.GetProcessById(processId);
                 string? path = ImagePath(proc.Id);
                 if (!proc.ProcessName.Equals(name, StringComparison.OrdinalIgnoreCase) || startTime == null || SafeStart(proc) != startTime)
-                    return new MemoryActionResult(false, $"{name} is no longer running (refresh the list).");
+                    return new MemoryActionResult(false, $"{name} is no longer running (measure again).");
                 if (IsProtectedProcess(processId, proc.ProcessName, path, proc.SessionId, Process.GetCurrentProcess().SessionId))
                     return new MemoryActionResult(false, $"{name} is part of Windows or security software and is never closed from here.");
                 bool closed = proc.CloseMainWindow() && proc.WaitForExit(1500);
@@ -80,14 +101,107 @@ internal sealed class RealMemoryInspectorSystem : IMemoryInspectorSystem
             }
         }, token);
 
+    // The same request Boost makes, for one app's parts: each part is checked again (same name, same start, still not protected) first.
+    public Task<MemoryActionResult> FreeIdleMemoryAsync(string appName, IReadOnlyList<ProcessLeakInfo> parts, CancellationToken token) =>
+        Task.Run(() =>
+        {
+            long before = 0, after = 0; int asked = 0;
+            int own = Process.GetCurrentProcess().SessionId;
+            foreach (var part in parts)
+            {
+                if (token.IsCancellationRequested) break;
+                using var proc = Same(part, own);
+                if (proc == null) continue;
+                IntPtr handle = OpenProcess(0x0100 | 0x1000, false, part.ProcessId);   // set quota + limited query: all EmptyWorkingSet needs
+                if (handle == IntPtr.Zero) continue;
+                try
+                {
+                    long was = proc.WorkingSet64;
+                    if (!EmptyWorkingSet(handle)) continue;
+                    proc.Refresh();
+                    before += was; after += proc.WorkingSet64; asked++;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                finally { CloseHandle(handle); }
+            }
+            return asked == 0
+                ? new MemoryActionResult(false, $"{appName} is no longer running, or Windows did not allow it. Nothing was changed.")
+                : new MemoryActionResult(true, $"Windows set {InstalledProgram.FormatBytes(Math.Max(0, before - after))} of {appName}'s idle memory aside. Nothing was closed; it comes back as {appName} needs it.");
+        }, token);
+
+    // Closes every part of one app: windows are asked to close first, whatever still runs after 1.5 s is ended. Reopen starts the program file of its
+    // window again as the signed-in person (through the desktop shell when Hush runs as administrator). Logged to Logs\process-ends.jsonl.
+    public Task<MemoryActionResult> CloseAppAsync(string appName, IReadOnlyList<ProcessLeakInfo> parts, bool reopen, CancellationToken token) =>
+        Task.Run(() =>
+        {
+            int own = Process.GetCurrentProcess().SessionId;
+            var live = parts.Select(part => Same(part, own)).OfType<Process>().ToList();
+            try
+            {
+                if (live.Count == 0) return new MemoryActionResult(false, $"{appName} is no longer running (check again).");
+                string? program = parts.FirstOrDefault(part => part.HasWindow)?.Path;
+                bool asked = false;
+                foreach (var proc in live) { try { asked |= proc.CloseMainWindow(); } catch (InvalidOperationException) { } }
+                var clock = Stopwatch.StartNew();
+                if (asked)
+                    foreach (var proc in live)
+                    {
+                        int left = 1500 - (int)clock.ElapsedMilliseconds;
+                        if (left <= 0) break;
+                        try { proc.WaitForExit(left); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                    }
+                int ended = 0;
+                foreach (var proc in live.Where(p => !Gone(p)))
+                {
+                    try { proc.Kill(entireProcessTree: false); proc.WaitForExit(1500); ended++; }
+                    catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                }
+                bool allGone = live.All(Gone);
+                Log(appName, program, allGone && ended == 0);
+                if (!allGone) return new MemoryActionResult(false, $"Part of {appName} is still running. Windows did not let Hush end it.");
+                if (!reopen || program == null) return new MemoryActionResult(true, $"Closed {appName}.");
+                try
+                {
+                    if (IsAdministrator) Process.Start(new ProcessStartInfo(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "\"" + program + "\"") { UseShellExecute = false });
+                    else Process.Start(new ProcessStartInfo(program) { UseShellExecute = true });
+                    return new MemoryActionResult(true, $"Closed {appName} and started it again.");
+                }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+                {
+                    return new MemoryActionResult(false, $"Closed {appName}, but it could not be started again: {ex.Message}");
+                }
+            }
+            finally { foreach (var proc in live) proc.Dispose(); }
+        }, token);
+
+    // The process that was listed, if it is still the same program (name and start time) and still not protected; null otherwise.
+    private static Process? Same(ProcessLeakInfo part, int ownSession)
+    {
+        if (part.IsProtected || part.StartTime == null) return null;
+        try
+        {
+            var proc = Process.GetProcessById(part.ProcessId);
+            if (proc.ProcessName.Equals(part.Name, StringComparison.OrdinalIgnoreCase) && SafeStart(proc) == part.StartTime
+                && !IsProtectedProcess(proc.Id, proc.ProcessName, ImagePath(proc.Id), proc.SessionId, ownSession)) return proc;
+            proc.Dispose();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { }
+        return null;
+    }
+
+    private static bool Gone(Process proc)
+    {
+        try { return proc.HasExited; } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { return true; }
+    }
+
     private static void Log(string name, string? path, bool closed)
     {
         try
         {
-            string directory = MainWindow.ProcessLogDirectory ?? Path.Combine(CleanupEngine.DataDirectory, "Logs");
+            string directory = MainWindow.ProcessLogDirectory ?? System.IO.Path.Combine(CleanupEngine.DataDirectory, "Logs");
             Directory.CreateDirectory(directory);
-            File.AppendAllText(Path.Combine(directory, "process-ends.jsonl"), System.Text.Json.JsonSerializer.Serialize(new
-            { utc = DateTime.UtcNow, app = name, path, kind = "RamTool", processes = 1, closed = closed ? 1 : 0, ended = closed ? 0 : 1 }) + Environment.NewLine);
+            File.AppendAllText(System.IO.Path.Combine(directory, "process-ends.jsonl"), System.Text.Json.JsonSerializer.Serialize(new
+            { utc = DateTime.UtcNow, app = name, path, kind = "MemoryTool", processes = 1, closed = closed ? 1 : 0, ended = closed ? 0 : 1 }) + Environment.NewLine);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
@@ -125,7 +239,7 @@ internal sealed class RealMemoryInspectorSystem : IMemoryInspectorSystem
         Task.Run(() =>
         {
             if (!IsAdministrator)
-                return new MemoryActionResult(false, "Administrator mode is required to trim the standby cache.");
+                return new MemoryActionResult(false, "Freeing cached memory needs administrator mode.");
             if (!EnablePrivilege("SeProfileSingleProcessPrivilege"))
                 return new MemoryActionResult(false, "Could not enable the required Windows memory privilege.");
 
@@ -133,8 +247,8 @@ internal sealed class RealMemoryInspectorSystem : IMemoryInspectorSystem
             int command = 4; // MemoryPurgeStandbyList
             int status = NtSetSystemInformation(SystemMemoryListInformation, ref command, sizeof(int));
             return status == 0
-                ? new MemoryActionResult(true, "Standby cache cleared. Windows will refill it naturally as you use your PC.")
-                : new MemoryActionResult(false, $"Windows returned status 0x{status:X8} while clearing the standby cache.");
+                ? new MemoryActionResult(true, "Cached memory freed. Windows fills it again as you use your PC.")
+                : new MemoryActionResult(false, $"Windows returned status 0x{status:X8} while freeing cached memory.");
         }, token);
 
     private static MemorySnapshot CaptureSnapshot(CancellationToken token)
@@ -156,6 +270,8 @@ internal sealed class RealMemoryInspectorSystem : IMemoryInspectorSystem
 
         var list = new List<ProcessLeakInfo>();
         int ownSession = Process.GetCurrentProcess().SessionId;
+        var windowed = WindowsProcessManager.WindowedProcessIds();
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var processes = Process.GetProcesses();
         try
         {
@@ -170,8 +286,9 @@ internal sealed class RealMemoryInspectorSystem : IMemoryInspectorSystem
                     int handles = proc.HandleCount;
                     var (gdi, user) = GuiCounts(pid);
                     string? path = ImagePath(pid);
-                    bool isProtected = IsProtectedProcess(pid, name, path, proc.SessionId, ownSession);
-                    list.Add(new ProcessLeakInfo(pid, name, ws, handles, gdi, user, isProtected, isProtected ? null : SafeStart(proc)));
+                    string? reason = ProtectionReason(pid, name, path, proc.SessionId, ownSession);
+                    string appName = path == null ? name : names.TryGetValue(path, out var known) ? known : names[path] = WindowsProcessManager.DisplayName(path);
+                    list.Add(new ProcessLeakInfo(pid, name, ws, handles, gdi, user, reason != null, reason != null ? null : SafeStart(proc), path, windowed.Contains(pid), appName, reason));
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
             }
@@ -210,6 +327,9 @@ internal sealed class RealMemoryInspectorSystem : IMemoryInspectorSystem
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr OpenProcess(uint access, bool inherit, int processId);
+
+    [DllImport("psapi.dll", SetLastError = true)]
+    private static extern bool EmptyWorkingSet(IntPtr process);
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern bool QueryFullProcessImageName(IntPtr process, int flags, char[] buffer, ref int size);
@@ -260,5 +380,27 @@ internal sealed class RealMemoryInspectorSystem : IMemoryInspectorSystem
         public uint PrivilegeCount;
         public long Luid;
         public uint Attributes;
+    }
+}
+
+// Phase 4F: the written rules of the Memory tool (shared by the window and the tests).
+internal static class MemoryRules
+{
+    // "Memory is tight" from 80 % used; below that it is fine.
+    internal const int TightPercent = 80;
+    // "Grew" since the last look: by at least 50 MB AND at least 10 % of what it held then (small wobbles are not growth).
+    internal const long GrowthBytes = 50L << 20;
+    internal static bool Grew(long before, long now) => now - before >= GrowthBytes && now - before >= before / 10;
+
+    internal static int UsedPercent(MemorySnapshot snap) => snap.TotalBytes <= 0 ? 0 : (int)Math.Round(snap.InUseBytes * 100.0 / snap.TotalBytes);
+
+    // The one verdict line on top: fine, or tight with the share the three biggest apps hold of what is in use.
+    internal static string Verdict(MemorySnapshot snap, IReadOnlyList<long> appBytes)
+    {
+        int used = UsedPercent(snap);
+        if (used < TightPercent) return $"Memory is fine: {used} % used";
+        var top = appBytes.OrderByDescending(b => b).Take(3).ToList();
+        int share = snap.InUseBytes <= 0 ? 0 : (int)Math.Round(top.Sum() * 100.0 / snap.InUseBytes);
+        return $"Memory is tight: {used} % used, and {top.Count} program{(top.Count == 1 ? "" : "s")} hold {share} % of it";
     }
 }

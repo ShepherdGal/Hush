@@ -33,6 +33,7 @@ public partial class MainWindow
         new("admin", "Administrator", "M10,3 L4.5,5 V9.6 C4.5,12.9 6.8,15.6 10,17 C13.2,15.6 15.5,12.9 15.5,9.6 V5 Z"),
         new("boost", "Smart Boost", "M2.5,10.5 H5.7 L7.5,6.5 L10.5,14.5 L12.5,9.5 L13.7,10.5 H17.5"),
         new("browser", "Browser data", "M10,3.25 A6.75,6.75 0 1 1 9.99,3.25 M3.5,10 H16.5 M10,3.5 C12,5.7 12,14.3 10,16.5 M10,3.5 C8,5.7 8,14.3 10,16.5"),
+        new("rules", "Cleaning rules", "M4,5.5 H16 M4,10 H16 M4,14.5 H9.5 M12,14.5 L13.8,16.3 L17,12.8"),
         new("apps", "Open apps", "M3.5,5 H16.5 V15 H3.5 Z M3.5,8 H16.5"),
         new("about", "About Hush", "M10,3.25 A6.75,6.75 0 1 1 9.99,3.25 M10,9 V13.5 M10,6.6 V6.7"),
     ];
@@ -40,7 +41,7 @@ public partial class MainWindow
 
     private FrameworkElement SectionFor(string key) => key switch
     {
-        "appearance" => SettingsSizeSection, "admin" => SettingsAdminSection, "boost" => SettingsBoostSection, "browser" => SettingsBrowserSection,
+        "appearance" => SettingsSizeSection, "admin" => SettingsAdminSection, "boost" => SettingsBoostSection, "browser" => SettingsBrowserSection, "rules" => SettingsRulesSection,
         "apps" => SettingsProcessSection, _ => SettingsAboutGroup
     };
 

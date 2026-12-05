@@ -335,6 +335,7 @@ public partial class MainWindow
         WindowsSettingsOverlay.IsEnabled = true;
         AppSurface.IsEnabled = true;
         if (confirmationReturnFocus != null) Keyboard.Focus(confirmationReturnFocus); else SettingsBackButton.Focus();
+        ChangesMayHaveChanged();   // Phase 5 (3-4): Tools > Changes and Undo reads its list again when it is on screen
     }
     // Phase 4A: the steps in the Windows popup while a change runs; it must finish, so the buttons step aside and one line says why.
     private void ShowWindowsApplyWait(string title, double seconds, params string[] steps)

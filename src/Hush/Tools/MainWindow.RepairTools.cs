@@ -64,7 +64,7 @@ public partial class MainWindow
             checkStep.State = result.Healthy ? "done" : (healthCancel.IsCancellationRequested ? "failed" : "done");
             checkStep.Line = result.Detail;
             repairStep.State = result.Repairable ? "current" : "notneeded";
-            SetHealthChip(result.Summary, result.Healthy ? "GoodBrush" : "MeterWarnBrush");
+            SetHealthChip(result.Summary, result.Healthy ? BadgeTone.Good : BadgeTone.Check);
             SystemHealthRepairButton.Visibility = result.Repairable ? Visibility.Visible : Visibility.Collapsed;
             SystemHealthSummary.Text = result.Summary;
         }
@@ -72,7 +72,7 @@ public partial class MainWindow
         {
             checkStep.State = "failed";
             checkStep.Line = "Stopped before it finished. Nothing was changed.";
-            SetHealthChip("Stopped", "MutedBrush");
+            SetHealthChip("Stopped", BadgeTone.Neutral);
         }
         finally
         {
@@ -114,7 +114,7 @@ public partial class MainWindow
             var result = await SystemHealth.RepairAsync(progress, CancellationToken.None);
             repairStep.State = result.Ok ? "done" : "failed";
             repairStep.Line = result.Detail;
-            SetHealthChip(result.Summary, result.Ok ? "GoodBrush" : "MeterWarnBrush");
+            SetHealthChip(result.Summary, result.Ok ? BadgeTone.Good : BadgeTone.Check);
             SystemHealthStatus.Text = result.Detail;
             SystemHealthStatus.Visibility = Visibility.Visible;
             if (result.Ok) SystemHealthRepairButton.Visibility = Visibility.Collapsed;
@@ -137,11 +137,10 @@ public partial class MainWindow
         SystemHealthCancelButton.Visibility = healthBusy && !healthRepairing ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void SetHealthChip(string text, string brushKey)
+    private void SetHealthChip(string text, BadgeTone tone)
     {
-        SystemHealthChipText.Text = text;
-        SystemHealthChipFill.SetResourceReference(Border.BackgroundProperty, brushKey);
-        SystemHealthChipText.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
+        SystemHealthChip.Text = text;
+        SystemHealthChip.Tone = tone;
         SystemHealthChip.Visibility = Visibility.Visible;
     }
 

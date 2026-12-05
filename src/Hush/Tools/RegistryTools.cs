@@ -120,6 +120,11 @@ internal sealed record RegistryFind(string Key, string? Value, RegistryMatch Mat
 internal static class RegistrySearch
 {
     internal const int MaxFinds = 2000;
+
+    // Phase 4B: a value (not a key) whose whole text is a full local path that is certainly gone. Never a guess: variables, network paths,
+    // the Windows folder, removable drives and cut-off previews all count as "cannot tell".
+    internal static bool PointsToMissingFile(RegistryFind find) =>
+        find.Value != null && find.Preview.Length > 3 && !find.Preview.EndsWith("…", StringComparison.Ordinal) && RegistryTraces.CertainlyMissing(find.Preview, folderToo: false);
     internal static readonly string[] DefaultRoots = ["HKCU", @"HKLM\SOFTWARE"];
     private static readonly string[] ProtectedParts = [@"\Policies", @"\Windows NT\CurrentVersion\Winlogon", @"\Windows Defender", @"\Cryptography", @"\Component Based Servicing", @"\SystemCertificates",
         @"\Windows\CurrentVersion\Group Policy", @"\Windows NT\CurrentVersion\Image File Execution Options", @"\Microsoft\Windows\CurrentVersion\Setup", @"\Microsoft\Windows NT\CurrentVersion\ProfileList"];

@@ -4,8 +4,8 @@ using System.Windows.Media;
 
 namespace Hush;
 
-// The Tools page (Phase B, 6-category Option B bar): one centered single-row springing 6-pill bar
-// (Overview, Apps, Storage, Performance, Registry, Repair) above ToolFocusCard, with clean sub-tabs
+// The Tools page (Phase B, Option B bar; History added in Phase 5): one centered single-row springing 7-pill bar
+// (Overview, Apps, Storage, Performance, Registry, Repair, History) above ToolFocusCard, with clean sub-tabs
 // inside each category card. Tools opens on the Overview; each tool reads data only when opened.
 public partial class MainWindow
 {
@@ -14,39 +14,43 @@ public partial class MainWindow
     private static readonly ToolEntry[] ToolCatalog =
     [
         // Apps
-        new("Programs", "Apps", "Programs", "Uninstall programs and what they leave behind", "M3,3.5 H8.5 V9 H3 Z M11.5,3.5 H17 V9 H11.5 Z M3,11 H8.5 V16.5 H3 Z M11.5,11 H17 V16.5 H11.5 Z"),
-        new("Store", "Apps", "Store Apps", "Reset or remove apps from the Store", "M4,7 H16 L15,16.5 H5 Z M7.5,7 V5.5 A2.5,2.5 0 0 1 12.5,5.5 V7"),
-        new("Extensions", "Apps", "Browser Extensions", "See and remove add-ons in every browser", "M8,3.5 H12 V6.5 A1.5,1.5 0 1 0 12,9.5 H16.5 V16.5 H3.5 V9.5 H8 A1.5,1.5 0 1 1 8,6.5 Z"),
-        new("Updates", "Apps", "Software Updates", "Newer versions of your programs and drivers", "M10,3.25 A6.75,6.75 0 1 1 9.99,3.25 M10,6.5 V13 M7.2,10.3 L10,13 L12.8,10.3"),
+        new("Programs", "Apps", "Programs", "Remove programs you no longer use, and what they leave behind.", "M3,3.5 H8.5 V9 H3 Z M11.5,3.5 H17 V9 H11.5 Z M3,11 H8.5 V16.5 H3 Z M11.5,11 H17 V16.5 H11.5 Z"),
+        new("Store", "Apps", "Store Apps", "Apps from Windows' own Store: remove, reset or close them.", "M4,7 H16 L15,16.5 H5 Z M7.5,7 V5.5 A2.5,2.5 0 0 1 12.5,5.5 V7"),
+        new("Extensions", "Apps", "Browser Extensions", "See the add-ons in each browser and remove the ones you don't use.", "M8,3.5 H12 V6.5 A1.5,1.5 0 1 0 12,9.5 H16.5 V16.5 H3.5 V9.5 H8 A1.5,1.5 0 1 1 8,6.5 Z"),
+        new("Updates", "Apps", "Software Updates", "Finds newer versions of your programs and drivers, and installs them.", "M10,3.25 A6.75,6.75 0 1 1 9.99,3.25 M10,6.5 V13 M7.2,10.3 L10,13 L12.8,10.3"),
         // Storage
-        new("Disk", "Storage", "Disk Check", "Health and a read-only file system check", "M3,5 H17 V15 H3 Z M6,12 H10"),
-        new("SpaceMap", "Storage", "Space Map", "See which folders take the most room on a drive", "M3.5,4.5 H10.5 V10.5 H3.5 Z M12,4.5 H16.5 V8 H12 Z M12,9.5 H16.5 V15.5 H12 Z M3.5,12 H10.5 V15.5 H3.5 Z"),
-        new("Duplicates", "Storage", "Duplicate Files", "Duplicate and large files, removed to the Recycle Bin", "M6,6.5 H14.5 V16.5 H6 Z M3.5,13.5 V3.5 H12"),
-        new("Trim", "Storage", "SSD TRIM", "Keep SSD writes fast without defragmenting", "M4,6 H16 V14 H4 Z M7,10 H13"),
-        new("Shredder", "Storage", "Shredder", "Overwrite files so they cannot come back", "M5,3.5 H12 L15,6.5 V11 H5 Z M6.5,13.5 V16.5 M10,13.5 V16.5 M13.5,13.5 V16.5"),
+        new("Disk", "Storage", "Disk Check", "Checks that your drives work properly and their files have no errors.", "M3,5 H17 V15 H3 Z M6,12 H10"),
+        new("SpaceMap", "Storage", "Space Map", "Shows which folders take the most room.", "M3.5,4.5 H10.5 V10.5 H3.5 Z M12,4.5 H16.5 V8 H12 Z M12,9.5 H16.5 V15.5 H12 Z M3.5,12 H10.5 V15.5 H3.5 Z"),
+        new("Duplicates", "Storage", "Duplicate Files", "Finds exact copies and very big files you may not need.", "M6,6.5 H14.5 V16.5 H6 Z M3.5,13.5 V3.5 H12"),
+        new("Trim", "Storage", "SSD TRIM", "Tells your SSD which space is free again. Windows does this weekly by itself.", "M4,6 H16 V14 H4 Z M7,10 H13"),
+        new("Shredder", "Storage", "Shredder", "Erases files so they cannot be brought back.", "M5,3.5 H12 L15,6.5 V11 H5 Z M6.5,13.5 V16.5 M10,13.5 V16.5 M13.5,13.5 V16.5"),
         // Performance
-        new("RamLeaks", "Performance", "RAM & Leaks", "Memory breakdown, handle/GDI leaks, and standby cache", "M4,15 L8,10 L11.5,12.5 L16,5.5"),
-        new("GpuShaders", "Performance", "GPU & Shaders", "GPU shader caches and graphics driver restart", "M3.5,5.5 H16.5 V14.5 H3.5 Z M7,10 H13"),
-        new("CpuPower", "Performance", "CPU & Power", "Windows power plans and wake timers", "M11,3.5 L6.5,10.5 H10.5 L9,16.5 L13.5,9.5 H9.5 Z"),
-        new("UsageNow", "Performance", "Usage Now", "What uses the processor, memory, disk and network", "M3.5,16.5 V11 M7.5,16.5 V7 M11.5,16.5 V9.5 M15.5,16.5 V4.5"),
-        new("GameSession", "Performance", "Game Session", "Pause what you do not need while you play", "M5,7 H15 A3,3 0 0 1 15,13 H5 A3,3 0 0 1 5,7 Z M6.5,10 H9 M7.75,8.75 V11.25 M12.5,9.5 H12.51 M14,11 H14.01"),
+        new("RamLeaks", "Performance", "Memory", "Shows which programs fill your memory, and what to do about it.", "M4,15 L8,10 L11.5,12.5 L16,5.5"),
+        new("GpuShaders", "Performance", "GPU & Shaders", "Clears saved graphics files and restarts the display driver if the screen acts up.", "M3.5,5.5 H16.5 V14.5 H3.5 Z M7,10 H13"),
+        new("CpuPower", "Performance", "CPU & Power", "Choose how Windows balances power use, and see what wakes your PC.", "M11,3.5 L6.5,10.5 H10.5 L9,16.5 L13.5,9.5 H9.5 Z"),
+        new("UsageNow", "Performance", "Usage Now", "Shows what is using your PC this second, and what is safe to close.", "M3.5,16.5 V11 M7.5,16.5 V7 M11.5,16.5 V9.5 M15.5,16.5 V4.5"),
+        new("GameSession", "Performance", "Game Session", "Pauses things you don't need while you play, then turns them back on.", "M5,7 H15 A3,3 0 0 1 15,13 H5 A3,3 0 0 1 5,7 Z M6.5,10 H9 M7.75,8.75 V11.25 M12.5,9.5 H12.51 M14,11 H14.01"),
         // Registry
-        new("Registry", "Registry", "Backups & Search", "Issues, full backup and search", "M4,4 H9 V9 H4 Z M11,4 H16 V9 H11 Z M4,11 H9 V16 H4 Z M13.5,11 V16 M11,13.5 H16"),
-        new("RegistrySize", "Registry", "Registry Size", "How much space the registry could save", "M4,16.5 V9 M8,16.5 V5 M12,16.5 V11 M16,16.5 V7"),
-        new("ContextMenu", "Registry", "Context Menu", "Broken or custom right-click menu entries", "M4,5 H16 V15 H4 Z M7,8.5 H13 M7,11.5 H11"),
+        new("Registry", "Registry", "Backups & Search", "Finds settings a program left in Windows, by name.", "M4,4 H9 V9 H4 Z M11,4 H16 V9 H11 Z M4,11 H9 V16 H4 Z M13.5,11 V16 M11,13.5 H16"),
+        new("RegistrySize", "Registry", "Registry Size", "Measures how much smaller Windows' settings store could be. Nothing changes.", "M4,16.5 V9 M8,16.5 V5 M12,16.5 V11 M16,16.5 V7"),
+        new("ContextMenu", "Registry", "Context Menu", "Finds right-click menu entries that are broken or added by programs.", "M4,5 H16 V15 H4 Z M7,8.5 H13 M7,11.5 H11"),
         // Repair
-        new("SystemHealth", "Repair", "System Health", "Read-only Windows file and component check", "M10,3.5 L16,6 V10.5 C16,14 13.4,16.5 10,17.5 C6.6,16.5 4,14 4,10.5 V6 Z M7.5,10.5 L9.3,12.3 L12.8,8.5"),
-        new("Repair", "Repair", "Bluetooth", "Fix Bluetooth that stopped working", "M6.5,6.5 L13.5,13.5 L10,17 V3 L13.5,6.5 L6.5,13.5"),
-        new("Network", "Repair", "Network", "Flush DNS, reset network stack, and active connections", "M4,14 A8,8 0 0 1 16,14 M6.5,14 A5.5,5.5 0 0 1 13.5,14 M10,14.5 H10.01"),
+        new("SystemHealth", "Repair", "System Health", "Checks Windows' own files for damage. It only reads; nothing changes.", "M10,3.5 L16,6 V10.5 C16,14 13.4,16.5 10,17.5 C6.6,16.5 4,14 4,10.5 V6 Z M7.5,10.5 L9.3,12.3 L12.8,8.5"),
+        new("Repair", "Repair", "Bluetooth", "Fixes Bluetooth that stopped working, gentlest step first.", "M6.5,6.5 L13.5,13.5 L10,17 V3 L13.5,6.5 L6.5,13.5"),
+        new("Network", "Repair", "Network", "Fixes a connection that misbehaves, and shows what is online right now.", "M4,14 A8,8 0 0 1 16,14 M6.5,14 A5.5,5.5 0 0 1 13.5,14 M10,14.5 H10.01"),
+        // History (Phase 5, features 3 and 4)
+        new("Changes", "History", "Changes and Undo", "Everything Hush changed in Windows, with a way to put each back.", "M7,4.5 L4,7.5 L7,10.5 M4,7.5 H12 A4,4 0 0 1 12,15.5 H7.5"),
+        new("CleanHistory", "History", "Cleaning History", "What each clean freed, and when, by kind of item.", "M4,5 H16 M4,10 H16 M4,15 H10.5 M14,13 V17 M12,15 H16"),
     ];
 
     private static readonly (string Key, string Title, string Line, string Icon)[] CategoryCatalog =
     [
-        ("Apps", "Apps", "Programs, Store apps, browser extensions, and updates", "M3,3.5 H8.5 V9 H3 Z M11.5,3.5 H17 V9 H11.5 Z M3,11 H8.5 V16.5 H3 Z M11.5,11 H17 V16.5 H11.5 Z"),
-        ("Storage", "Storage", "Disk check, space map, duplicate files, SSD TRIM, and shredder", "M3,5 H17 V15 H3 Z M6,12 H10"),
-        ("Performance", "Performance", "Memory, graphics shaders, CPU power, usage and game sessions", "M4,15 L8,10 L11.5,12.5 L16,5.5"),
-        ("Registry", "Registry", "Registry backups, search, and size", "M4,4 H9 V9 H4 Z M11,4 H16 V9 H11 Z M4,11 H9 V16 H4 Z M13.5,11 V16 M11,13.5 H16"),
-        ("Repair", "Repair", "System health, Bluetooth repair, and network", "M10,3.5 L16,6 V10.5 C16,14 13.4,16.5 10,17.5 C6.6,16.5 4,14 4,10.5 V6 Z M7.5,10.5 L9.3,12.3 L12.8,8.5"),
+        ("Apps", "Apps", "Remove, reset and update the programs and apps on your PC.", "M3,3.5 H8.5 V9 H3 Z M11.5,3.5 H17 V9 H11.5 Z M3,11 H8.5 V16.5 H3 Z M11.5,11 H17 V16.5 H11.5 Z"),
+        ("Storage", "Storage", "See what fills your drives, check that they are well, and free space.", "M3,5 H17 V15 H3 Z M6,12 H10"),
+        ("Performance", "Performance", "See what uses your PC right now, and free memory when you need it.", "M4,15 L8,10 L11.5,12.5 L16,5.5"),
+        ("Registry", "Registry", "Windows' settings store: back it up, search it, and see its size.", "M4,4 H9 V9 H4 Z M11,4 H16 V9 H11 Z M4,11 H9 V16 H4 Z M13.5,11 V16 M11,13.5 H16"),
+        ("Repair", "Repair", "Check Windows and fix Bluetooth or a network that stopped working.", "M10,3.5 L16,6 V10.5 C16,14 13.4,16.5 10,17.5 C6.6,16.5 4,14 4,10.5 V6 Z M7.5,10.5 L9.3,12.3 L12.8,8.5"),
+        ("History", "History", "What Hush changed and cleaned, and how to put changes back.", "M4.5,10 A5.5,5.5 0 1 0 6.1,6.1 M3.8,3.6 V6.6 H6.8 M10,7 V10 L12.2,11.4"),
     ];
 
     private static readonly Dictionary<string, Geometry> ToolIcons = ToolCatalog
@@ -60,7 +64,7 @@ public partial class MainWindow
     internal string OpenToolCategory { get; private set; } = "Overview";
     internal bool ToolsHomeShown => OpenTool == "Overview";
 
-    // The 6-category pill bar: Overview first, then Apps, Storage, Performance, Registry, Repair.
+    // The category pill bar: Overview first, then Apps, Storage, Performance, Registry, Repair, History.
     private readonly List<TweaksTab> toolRail =
     [
         new("Overview", "Overview") { RailIcon = OverviewIcon, Hint = "A few things worth a look right now", CountIsWaiting = false },
@@ -171,6 +175,8 @@ public partial class MainWindow
 
         OpenTool = key;
         OpenToolCategory = category;
+        // The open section's plain line (Phase 4B) sits under the page title; the Overview keeps the general note.
+        ToolsSubtitle.Text = CategoryCatalog.FirstOrDefault(c => c.Key == category).Line ?? "Each tool reads your PC only when you open it.";
         if (!overview) lastSubTabByCategory[category] = key;
 
         ToolsOverview.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
@@ -205,7 +211,7 @@ public partial class MainWindow
         ShowTool(ToolKey(section));
     }
 
-    // Updates the 6-category top pill bar's open state and hints.
+    // Updates the category pill bar's open state and hints.
     private void RefreshToolTiles()
     {
         ToolTiles.ItemsSource ??= toolRail;
@@ -262,13 +268,23 @@ public partial class MainWindow
         if (programsSort == "used") ApplyProgramsView();
     }
 
+    // Phase 4G: the one way every list gets its icons. The list shows first; the icons are read on a worker thread through the shared, cached ProgramIcons
+    // and each row shows its own as they arrive (a letter tile until then, or when there is none). Nothing polls; it runs once per list.
+    internal async void FillIcons<T>(IReadOnlyList<T> rows, Func<T, System.Windows.Media.ImageSource?> read, Action<T, System.Windows.Media.ImageSource> set)
+    {
+        if (rows.Count == 0) return;
+        var list = rows.ToList();
+        var icons = await Task.Run(() => list.Select(row => { try { return read(row); } catch (Exception) { return null; } }).ToList());
+        for (int i = 0; i < list.Count; i++) if (icons[i] is { } icon) set(list[i], icon);
+    }
+
     // Each program's own icon, read on a worker thread once the list is on screen; the rows show it as it arrives.
     private async void LoadProgramIcons(IReadOnlyList<ProgramRow> rows)
     {
-        var wanted = rows.Where(row => row.Icon == null && !string.IsNullOrWhiteSpace(row.Program.DisplayIcon)).ToList();
+        // Phase 4G: the shared chain (listed icon, main program file, uninstaller, Installer's saved icon, Start menu shortcut); the letter tile stays last.
+        var wanted = rows.Where(row => row.Icon == null).ToList();
         if (wanted.Count == 0) return;
-        var loader = ProgramIcons.Loader;
-        var icons = await Task.Run(() => wanted.Select(row => { try { return loader(row.Program.DisplayIcon!); } catch (Exception) { return null; } }).ToList());
+        var icons = await Task.Run(() => wanted.Select(row => ProgramIcons.ForProgram(row.Program)).ToList());
         for (int i = 0; i < wanted.Count; i++) if (icons[i] != null) wanted[i].Icon = icons[i];
     }
 }

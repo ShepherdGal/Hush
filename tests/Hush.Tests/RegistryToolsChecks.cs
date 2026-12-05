@@ -141,7 +141,7 @@ internal static class RegistryToolsChecks
         string userPrefix = $@"Software\Hush.TestFixtures\{id}\User\", machinePrefix = $@"Software\Hush.TestFixtures\{id}\Machine\";
         var oldTweaks = MainWindow.WindowsTweaksFactory; var oldRoots = MainWindow.RegistrySearchRoots;
         MainWindow.WindowsTweaksFactory = (history, log) => new WindowsTweaks(Registry.CurrentUser, userPrefix, Registry.CurrentUser, machinePrefix, history, log, elevated: false);
-        using (var key = Registry.CurrentUser.CreateSubKey(userPrefix + @"Software\FindMe")) key.SetValue("Name", "HushUiNeedle");
+        using (var key = Registry.CurrentUser.CreateSubKey(userPrefix + @"Software\FindMe"))  { key.SetValue("Name", "HushUiNeedle"); key.SetValue("HushUiNeedleTool", Path.Combine(Path.GetTempPath(), "Hush-gone-" + Guid.NewGuid().ToString("N"), "gone.exe")); }
         MainWindow.RegistrySearchRoots = [@"HKCU\" + userPrefix.TrimEnd('\\')];
         string data = Path.Combine(fixture, "regtools-ui");
         var window = new MainWindow(engine, preferencesPath: Path.Combine(data, "preferences.json")) { ShowActivated = false, ShowInTaskbar = false };
@@ -201,8 +201,12 @@ internal static class RegistryToolsChecks
             Find<TextBox>("RegistrySearchBox").Text = "HushUiNeedle";
             _ = window.SearchRegistryAsync();
             UiLayoutChecks.PumpUntil(() => window.RegistryFindRows.Count > 0);
-            check(window.RegistryFindRows.Count == 1 && Find<Button>("RegistryDeleteButton").IsVisible && !Find<Button>("RegistryDeleteButton").IsEnabled, "Search lists the match; Delete waits for a tick");
-            window.RegistryFindRows[0].Checked = true;
+            check(window.RegistryFindRows.Count == 2 && Find<Button>("RegistryDeleteButton").IsVisible && !Find<Button>("RegistryDeleteButton").IsEnabled, "Search lists both matches; Delete waits for a tick");
+            // Phase 4B: the shared summary card puts the value that points to a missing file in Safe, the other in Check first, and its button ticks only the safe one.
+            var registrySummary = Find<SummaryCard>("RegistrySearchSummary");
+            check(registrySummary.IsVisible && registrySummary.Summary is { Safe.Count: 1, First.Count: 1, Leave.Count: 0, CanTick: true }, "The summary card groups the finds: 1 safe (its file is gone), 1 to check first");
+            registrySummary.PressTick();
+            check(window.RegistryFindRows.Single(row => row.Checked).PointsToMissing && window.RegistryFindRows.Count(row => row.Checked) == 1, "Tick the safe ones ticks only the find whose file is gone");
             check(Find<Button>("RegistryDeleteButton").IsEnabled, "Ticking a match enables Delete");
             UiLayoutChecks.Layout(root, new Size(920, 820));
             if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string toolShots)

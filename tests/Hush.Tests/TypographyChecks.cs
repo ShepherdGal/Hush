@@ -50,5 +50,29 @@ internal static class TypographyChecks
             .All(text => window.Split('\n').Any(line => line.Contains($"Text=\"{text}\"") && line.Contains("SectionLabel") && !line.Contains("FontSize="))),
             "Every Settings section label uses Title Case in the shared SectionLabel style");
         check(TitleLine("This PC").Contains("FrostCardTitle"), "Home's This PC card title uses the rebuilt pages' shared FrostCardTitle style (Phase D)");
+        RunOneLook(check, window, app);
+    }
+
+    // Phase 4B "one look" (owner, December 5, 2026): one badge style, a plain line under every tool / Tweaks tab / Settings section (at most 14 words),
+    // and one summary card. A hand-built chip (a soft-filled rounded Border or Grid with its own small bold text) fails here.
+    private static void RunOneLook(Action<bool, string> check, string window, string app)
+    {
+        check(Regex.Matches(app, "<Style TargetType=\"local:StatusBadge\"").Count == 1 && Regex.Matches(app, "<Style TargetType=\"local:SummaryCard\"").Count == 1
+            && !Regex.IsMatch(window, "<Style[^>]*TargetType=\"local:(StatusBadge|SummaryCard)\""),
+            "One StatusBadge style and one SummaryCard style, both only in App.xaml");
+        var chips = Regex.Matches(window, @"<Grid\b[^>]*Height=""2[2-6]""[^>]*>\s*<Border\b[^>]*Opacity=""0\.1\d""|x:Name=""\w*ChipFill""|<Border\b[^>]*CornerRadius=""1[0-3]""[^>]*Opacity=""0\.1\d""")
+            .Select(match => match.Value[..Math.Min(80, match.Value.Length)]).ToList();
+        check(chips.Count == 0, "Every status chip uses the shared StatusBadge (no hand-built chip)" + (chips.Count == 0 ? "" : ": " + string.Join(" | ", chips)));
+        check(Regex.Matches(window, "<local:StatusBadge\\b").Count >= 12, $"The chips moved onto the StatusBadge ({Regex.Matches(window, "<local:StatusBadge\\b").Count})");
+
+        var lines = MainWindow.AllPlainLines().ToList();
+        var tooLong = lines.Where(entry => entry.Line.Trim().Length == 0 || MainWindow.WordCount(entry.Line) > MainWindow.PlainLineMaxWords).Select(entry => entry.Key).ToList();
+        check(lines.Count >= 37 && tooLong.Count == 0, $"Every tool, Tools section, Tweaks tab and Settings section has a plain line of 1 to {MainWindow.PlainLineMaxWords} words ({lines.Count})"
+            + (tooLong.Count == 0 ? "" : ": " + string.Join(", ", tooLong)));
+        // Each line is shown under its title once; the Tools sections' lines show beside the Tools title (ToolsSubtitle) as the open section changes.
+        var shown = Regex.Matches(window, "PlainLine\\.Key=\"([^\"]+)\"").Select(match => match.Groups[1].Value).ToList();
+        var missing = lines.Select(entry => entry.Key).Where(key => !key.StartsWith("Category:", StringComparison.Ordinal) && shown.Count(k => k == key) != 1).ToList();
+        check(missing.Count == 0 && shown.All(key => lines.Any(entry => entry.Key == key)), "Every plain line is under its title exactly once" + (missing.Count == 0 ? "" : ": " + string.Join(", ", missing)));
+        check(Regex.Matches(window, "<local:SummaryCard\\b").Count >= 8, "The tools' searches show the one shared SummaryCard");
     }
 }

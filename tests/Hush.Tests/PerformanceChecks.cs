@@ -82,6 +82,19 @@ internal static class PerformanceChecks
         return 0;
     }
 
+    // Read-only (Phase 4C): what the Removed programs tab and the scan's Risky group would offer on this PC. Never removes anything.
+    internal static int HuntReport()
+    {
+        var clock = Stopwatch.StartNew();
+        var places = LeftoverPlaces.Default();
+        var tasks = new RealTaskSystem().List();
+        var world = HuntWorld.Read(new RegistryProgramSystem().List(), () => new WindowsStoreAppSystem().List(), () => new RealServiceSystem().List(), tasks, places, CancellationToken.None);
+        var found = new LeftoverHunt(places, world, tasks, DateTime.UtcNow).Find(CancellationToken.None);
+        Console.WriteLine($"{found.Count} traces of {found.Select(f => f.Program).Distinct().Count()} removed programs (alive names: {world.NameCount}; read in {clock.ElapsedMilliseconds} ms).");
+        foreach (var f in found) Console.WriteLine($"  {f.Group,-5} {f.Program,-24} {f.Item.Kind,-11} {f.Item.Path}  [{f.Inside}; {f.Item.Why}]");
+        return 0;
+    }
+
     // Read-only: the apps the Process card would list on this PC (never ends anything).
     internal static int ProcessReport()
     {

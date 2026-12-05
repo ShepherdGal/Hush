@@ -56,6 +56,7 @@ public partial class MainWindow
             var view = new System.Windows.Data.ListCollectionView(taskChoices);
             if (names.Any(name => name.Length > 0)) view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(TaskChoice.Topic)));
             TasksList.ItemsSource = view;
+            TasksSummaryCard.Summary = taskChoices.Any(choice => !choice.WasOff) ? TaskSummaryOf(taskChoices) : null;
             int changed = taskTuning.ChangedCount;
             // Without administrator rights Windows hides some task files from Hush (the top folder cannot be listed), so the summary says more may show.
             int offeredTasks = taskChoices.Count(choice => !choice.WasOff);

@@ -34,6 +34,32 @@ internal static class ToolsChecks
         public string? End(StoreApp app) { Calls.Add("end " + app.Name); return null; }
     }
 
+    // Phase 4G: no test reads a real icon. The fake reader gives one small frozen picture for any spec that names "fixture-icon" and nothing for the rest;
+    // the fake places answer only what a check gives them.
+    internal static readonly System.Windows.Media.ImageSource FixtureIcon = MakeFixtureIcon();
+    private static System.Windows.Media.ImageSource MakeFixtureIcon()
+    {
+        var image = new System.Windows.Media.Imaging.WriteableBitmap(2, 2, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+        image.WritePixels(new Int32Rect(0, 0, 2, 2), Enumerable.Repeat(new byte[] { 0x7F, 0xB8, 0x3F, 0xFF }, 4).SelectMany(pixel => pixel).ToArray(), 8, 0);   // a plain teal square: visible in previews
+        image.Freeze();
+        return image;
+    }
+    internal static readonly List<string> IconSpecsAsked = [];
+    internal static System.Windows.Media.ImageSource? FakeIconLoader(string spec)
+    {
+        lock (IconSpecsAsked) IconSpecsAsked.Add(spec);
+        return spec.Contains("fixture-icon", StringComparison.OrdinalIgnoreCase) ? FixtureIcon : null;
+    }
+
+    internal sealed class FakeIconPlaces : IIconPlaces
+    {
+        public readonly Dictionary<string, List<(string Path, long Bytes)>> Exes = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, string> Installer = new(StringComparer.OrdinalIgnoreCase), Shortcuts = new(StringComparer.OrdinalIgnoreCase);
+        public IReadOnlyList<(string Path, long Bytes)> ExeFiles(string folder) => Exes.TryGetValue(folder, out var list) ? list : [];
+        public string? InstallerIcon(string productCode) => Installer.GetValueOrDefault(productCode);
+        public string? StartMenuShortcut(string name) => Shortcuts.GetValueOrDefault(name);
+    }
+
     // A small PC made of temp folders and a fixture key.
     internal sealed class Pc : IDisposable
     {
@@ -73,6 +99,150 @@ internal static class ToolsChecks
             var other = new InstalledProgram(Hk + @"\Uninstall\Other", "Other", "Other App", "Other Vendor", "1.0", 0, null, Path.Combine(ProgramFiles, "Other App"), "other.exe /uninstall", false, false);
             return (foo, other);
         }
+    }
+
+    // Phase 4C: the hunt for what programs removed outside Hush left. A made-up world says what is installed; fixture folders and a fixture key hold the
+    // traces. Checks: grouping and proof, nothing alive offered, the 30-day rule, the name search, removal with backup and Restore, and the scan group.
+    internal static void RunHunt(string fixture, Action<bool, string> check)
+    {
+        using var pc = new Pc(fixture, "hunt");
+        string common = Path.Combine(pc.Root, "Common Files"), gone = Path.Combine(pc.Root, "gone");
+        Directory.CreateDirectory(common);
+        var places = new LeftoverPlaces([pc.ProgramFiles, pc.AppData, pc.Local, common], [pc.StartMenu], [pc.Hk + @"\Software"], [pc.Hk + @"\Run"], [pc.ProgramFiles, pc.AppData, pc.Local, common, pc.StartMenu, pc.Documents]);
+        // Removed "Tonewave": presets (Check first), a cache and logs (Safe), an empty install folder (Safe), settings (Check first), a shared plug-in (Check first).
+        Pc.Write(Path.Combine(pc.AppData, "Tonewave", "presets", "warm.preset"), "p");
+        Pc.Write(Path.Combine(pc.Local, "Tonewave", "Cache", "a.bin"), new string('c', 2048));
+        Pc.Write(Path.Combine(pc.Local, "Tonewave", "run.log"), "l");
+        Directory.CreateDirectory(Path.Combine(pc.ProgramFiles, "Tonewave"));
+        Pc.Write(Path.Combine(common, "Tonewave", "plug.dll"), "d");
+        pc.Set(@"Software\Tonewave", "Theme", "dark");
+        using (Registry.CurrentUser.CreateSubKey(pc.KeyPath + @"\Software\Quietgone")) { }   // an empty key of another removed program
+        pc.Set("Run", "TonewaveHelper", "\"" + Path.Combine(gone, "helper.exe") + "\"");
+        // Alive: an installed program (by name and folder), a publisher with a program here, and Windows' own names.
+        Pc.Write(Path.Combine(pc.ProgramFiles, "Other App", "other.exe"));
+        Pc.Write(Path.Combine(pc.AppData, "OtherApp", "s.ini"));
+        Pc.Write(Path.Combine(pc.AppData, "Northwind", "x.ini"));
+        Pc.Write(Path.Combine(pc.AppData, "Microsoft", "x.ini"));
+        pc.Set(@"Software\Other App", "x", "1");
+        var world = new HuntWorld(["Other App", "Player Nine"], ["Northwind"], [Path.Combine(pc.ProgramFiles, "Other App")]);
+        TaskInfo[] tasks = [new(@"\Pocketsync Update", true, "\"" + Path.Combine(gone, "ps.exe") + "\" /check", false, false), new(@"\Microsoft\Windows\Thing", true, "\"" + Path.Combine(gone, "w.exe") + "\"", false, false)];
+
+        var now = new LeftoverHunt(places, world, tasks, DateTime.UtcNow).Find(CancellationToken.None);
+        check(now.All(f => f.Group == HuntGroup.Leave || f.Item.Kind == LeftoverKind.Task), $"Nothing changed in the last 30 days is offered ({string.Join(" | ", now.Where(f => f.Group != HuntGroup.Leave).Select(f => f.Item.Path))})");
+
+        var hunt = new LeftoverHunt(places, world, tasks, DateTime.UtcNow.AddDays(60));
+        var found = hunt.Find(CancellationToken.None);
+        HuntFinding? At(string path) => found.FirstOrDefault(f => f.Item.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+        check(At(Path.Combine(pc.Local, "Tonewave"))?.Group == HuntGroup.Safe && At(Path.Combine(pc.ProgramFiles, "Tonewave"))?.Group == HuntGroup.Safe
+            && At(Path.Combine(pc.AppData, "Tonewave"))?.Group == HuntGroup.First && At(Path.Combine(common, "Tonewave"))?.Group == HuntGroup.First
+            && At(pc.Hk + @"\Software\Tonewave")?.Group == HuntGroup.First && At(pc.Hk + @"\Software\Quietgone")?.Group == HuntGroup.Safe,
+            $"Grouped by the written rule: caches/logs and empty = Safe, presets, settings and shared files = Check first ({string.Join(" | ", found.Select(f => f.Group + ":" + f.Item.Path))})");
+        check(At(Path.Combine(pc.AppData, "Northwind"))?.Group == HuntGroup.Leave, "A folder of a publisher that still has a program installed is Leave alone");
+        check(!found.Any(f => f.Item.Path.Contains("Other App", StringComparison.OrdinalIgnoreCase) || f.Item.Path.Contains("OtherApp", StringComparison.OrdinalIgnoreCase) || f.Item.Path.Contains("Microsoft", StringComparison.OrdinalIgnoreCase) || f.Item.Path.Contains("Documents", StringComparison.OrdinalIgnoreCase)),
+            "Never offered: an installed program's folder or key, Windows' own names, personal files");
+        check(found.Any(f => f.Item.Kind == LeftoverKind.Task && f.Item.Path == @"\Pocketsync Update" && f.Group == HuntGroup.Safe) && !found.Any(f => f.Item.Path.StartsWith(@"\Microsoft\", StringComparison.Ordinal)),
+            "A task outside Windows' folder whose program is gone is found; Windows' own tasks never");
+        check(found.Where(f => f.Item.Path.Contains("Tonewave", StringComparison.OrdinalIgnoreCase)).Select(f => f.Program).Distinct().Count() == 1 && found.All(f => f.Inside.Length > 0 && f.Item.Why.Length > 0),
+            "One program per name, and every row says what is inside and why");
+
+        var search = hunt.Search("tonewave", CancellationToken.None);
+        check(search.Any(f => f.Item.Kind == LeftoverKind.RunValue && f.Group == HuntGroup.Safe) && search.Count(f => f.Item.Kind == LeftoverKind.Folder) == 4 && search.Any(f => f.Item.Kind == LeftoverKind.RegistryKey),
+            $"The search by name gathers folders, keys and the broken start-up entry ({search.Count})");
+        check(hunt.Search("other app", CancellationToken.None).Where(f => f.Item.Kind == LeftoverKind.Folder).All(f => f.Group == HuntGroup.Leave), "Searching an installed program's name only shows Leave alone rows");
+        check(hunt.Search("to", CancellationToken.None).Count == 0, "A search needs at least three letters");
+
+        // Removal: backup first, the task through Windows' tool (a fake here), then Restore brings everything back.
+        var calls = new List<string>();
+        var oldTool = LeftoverRemover.TaskTool; var oldFile = LeftoverRemover.TaskFile;
+        bool taskThere = true;
+        string taskFile = Path.Combine(pc.Root, "Tasks", "Pocketsync Update");
+        Pc.Write(taskFile, "<Task/>");
+        LeftoverRemover.TaskTool = arguments => { calls.Add(string.Join(" ", arguments)); if (arguments[0] == "/Query") return taskThere ? 0 : 1; if (arguments[0] == "/Delete") taskThere = false; if (arguments[0] == "/Create") taskThere = true; return 0; };
+        LeftoverRemover.TaskFile = _ => taskFile;
+        try
+        {
+            var remover = new LeftoverRemover(Path.Combine(pc.Root, "Uninstall backups"), Path.Combine(pc.Root, "Logs", "uninstall.jsonl"), places, elevated: false);
+            var chosen = found.Where(f => f.Group == HuntGroup.Safe).Select(f => f.Item).ToList();
+            var report = remover.Remove("Tonewave", chosen);
+            check(report.Failed == 0 && !Directory.Exists(Path.Combine(pc.Local, "Tonewave")) && !pc.KeyExists(@"Software\Quietgone") && !taskThere && Directory.Exists(Path.Combine(pc.AppData, "Tonewave"))
+                && report.Outcomes is { } outcomes && chosen.All(item => outcomes.TryGetValue(item.Path, out var why) && why == null),
+                $"Safe ones are removed (task too), each with its outcome; Check first ones stay ({report.Text} {string.Join("; ", report.Problems)})");
+            var restored = remover.Restore(remover.Backups()[0].Folder);
+            check(restored.Failed == 0 && File.Exists(Path.Combine(pc.Local, "Tonewave", "Cache", "a.bin")) && pc.KeyExists(@"Software\Quietgone") && taskThere && calls.Any(call => call.StartsWith("/Create", StringComparison.Ordinal)),
+                $"Restore brings back folders, keys and the task ({string.Join("; ", restored.Problems)})");
+
+            // The scan group: only Safe ones, never ticked; the clean hunts again and removes through the remover.
+            var engine = new CleanupEngine([], dataDirectory: Path.Combine(pc.Root, "data"))
+            {
+                RemovedPrograms = token => new LeftoverHunt(places, world, [], DateTime.UtcNow.AddDays(60)).Find(token),
+                RemoveLeftovers = (program, items) => remover.Remove(program, items),
+            };
+            var scan = engine.Scan(null, CancellationToken.None);
+            var offered = scan.Items.Where(CleanupEngine.IsLeftover).ToList();
+            check(offered.Count > 0 && offered.All(item => item.CategoryId == "RemovedPrograms" && !item.Selected) && !offered.Any(item => item.Path.Equals(Path.Combine(pc.AppData, "Tonewave"), StringComparison.OrdinalIgnoreCase))
+                && ReviewCategory.SafetyOf("RemovedPrograms") == SafetyLevel.Advanced,
+                $"The Risky scan group offers only the Safe ones, none ticked ({string.Join(" | ", offered.Select(item => item.Path))})");
+            var result = engine.Clean(offered, null, CancellationToken.None);
+            check(result.Deleted == offered.Count && !Directory.Exists(Path.Combine(pc.Local, "Tonewave")) && offered.All(item => item.Outcome == "Deleted"), $"Cleaning them removes them through the backup-first remover ({result.Deleted}/{offered.Count}: {string.Join(" | ", offered.Select(item => item.Path + " = " + item.Outcome))})");
+        }
+        finally { LeftoverRemover.TaskTool = oldTool; LeftoverRemover.TaskFile = oldFile; }
+    }
+
+    // Phase 4G: the one icon source and its choices, Store app groups. Fixtures only: no real icon, package or browser is read.
+    internal static void RunIcons(string fixture, Action<bool, string> check)
+    {
+        string code = "{" + Guid.NewGuid().ToString().ToUpperInvariant() + "}";
+        var places = new FakeIconPlaces();
+        places.Exes[@"C:\Fx\Foo App"] = [(@"C:\Fx\Foo App\unins000.exe", 900), (@"C:\Fx\Foo App\crashhelper.exe", 800), (@"C:\Fx\Foo App\foo.exe", 10), (@"C:\Fx\Foo App\tool.exe", 50)];
+        places.Installer[code] = @"C:\Windows\Installer\" + code + @"\product.ico";
+        places.Shortcuts["Foo App"] = @"C:\Start\fixture-icon\Foo App.lnk";
+        var foo = new InstalledProgram("k", code, "Foo App", "Foo", "1", 1, null, @"C:\Fx\Foo App", "\"C:\\Fx\\Foo App\\unins000.exe\" /S", false, false);
+        var specs = ProgramIcons.ProgramSpecs(foo, places).ToList();
+        check(specs.SequenceEqual([@"C:\Fx\Foo App\foo.exe,0", @"C:\Fx\Foo App\unins000.exe,0", places.Installer[code], places.Shortcuts["Foo App"]]),
+            $"A program's icon is looked for in order: its main program file, its uninstaller, Windows Installer's saved icon, a Start menu shortcut ({string.Join(" | ", specs)})");
+        check(ProgramIcons.ProgramSpecs(foo with { DisplayIcon = @"C:\Fx\listed.ico" }, places).First() == @"C:\Fx\listed.ico"
+            && !ProgramIcons.ProgramSpecs(foo with { UninstallCommand = "MsiExec.exe /X" + code }, places).Any(spec => spec.Contains("MsiExec", StringComparison.OrdinalIgnoreCase)),
+            "The icon it lists comes first; Windows' own uninstall helper never stands in for the program's icon");
+        var oldPlaces = ProgramIcons.Places;
+        ProgramIcons.Places = places;
+        try { check(ReferenceEquals(ProgramIcons.ForProgram(foo), FixtureIcon) && ProgramIcons.ForProgram(foo with { Name = "Bar" }) == null, "The first spec that gives an icon wins; without one the letter tile stays"); }
+        finally { ProgramIcons.Places = oldPlaces; }
+        check(RealIconPlaces.Packed("{12345678-ABCD-EF01-2345-6789ABCDEF01}") == "87654321DCBA10FE32547698BADCFE10", "Windows Installer's packed product code is built group by group");
+
+        // Store logos: the file nearest the tile, the unplated one first; high-contrast and light-theme copies are skipped.
+        string[] files = ["Square44x44Logo.scale-100.png", "Square44x44Logo.scale-200.png", "Square44x44Logo.targetsize-48.png", "Square44x44Logo.targetsize-48_altform-unplated.png",
+            "Square44x44Logo.targetsize-48_altform-lightunplated.png", "Square44x44Logo.scale-100_contrast-black.png", "Other.png"];
+        check(Path.GetFileName(ProgramIcons.BestStoreLogo(@"C:\App", @"Assets\Square44x44Logo.png", 44, 48, files)) == "Square44x44Logo.targetsize-48_altform-unplated.png"
+            && Path.GetFileName(ProgramIcons.BestStoreLogo(@"C:\App", @"Assets\Square44x44Logo.png", 44, 48, ["Square44x44Logo.scale-100.png", "Square44x44Logo.scale-200.png", "Square44x44Logo.scale-400.png"])) == "Square44x44Logo.scale-100.png"
+            && ProgramIcons.BestStoreLogo(@"C:\App", @"Assets\Square44x44Logo.png", 44, 48, ["Other.png"]) == null,
+            "A Store app's logo is the manifest's file nearest the tile's size, unplated first");
+
+        // Extensions: the size nearest the tile (the larger of two as near), from the folder (Chromium) or inside the .xpi (Firefox family).
+        using (var icons = System.Text.Json.JsonDocument.Parse("{\"16\":\"a.png\",\"48\":\"icons/b.png\",\"128\":\"c.png\"}"))
+        using (var even = System.Text.Json.JsonDocument.Parse("{\"32\":\"x.png\",\"64\":\"y.png\"}"))
+            check(ProgramIcons.BestExtensionIcon(icons.RootElement) == "icons/b.png" && ProgramIcons.BestExtensionIcon(even.RootElement) == "y.png", "An extension's icon is the size nearest the tile");
+        string root = Path.Combine(fixture, "icons-" + Guid.NewGuid().ToString("N"));
+        string chrome = Path.Combine(root, "User Data"), fox = Path.Combine(root, "Profiles");
+        Pc.Write(Path.Combine(chrome, "Default", "Preferences"), "{}");
+        string version = Path.Combine(chrome, "Default", "Extensions", new string('f', 32), "2.0_0");
+        Pc.Write(Path.Combine(version, "manifest.json"), "{\"name\":\"Shiny\",\"version\":\"2.0\",\"icons\":{\"48\":\"img/48.png\",\"128\":\"img/128.png\"}}");
+        string xpi = Path.Combine(fox, "p.default", "extensions", "shiny@example.xpi");
+        Directory.CreateDirectory(Path.GetDirectoryName(xpi)!);
+        using (var zip = System.IO.Compression.ZipFile.Open(xpi, System.IO.Compression.ZipArchiveMode.Create))
+        using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open())) writer.Write("{\"icons\":{\"32\":\"icons/i32.png\",\"48\":\"icons/i48.png\"}}");
+        Pc.Write(Path.Combine(fox, "p.default", "extensions.json"), "{\"addons\":[{\"id\":\"shiny@example\",\"type\":\"extension\",\"location\":\"app-profile\",\"version\":\"1\",\"path\":" + System.Text.Json.JsonSerializer.Serialize(xpi) + ",\"defaultLocale\":{\"name\":\"Fox Shiny\"}}]}");
+        var found = new BrowserExtensionFinder([new("Chrome", chrome, true, "chrome", null), new("Firefox", fox, false, "firefox", null)]).List();
+        check(found.Single(e => e.Name == "Shiny").IconSpec == Path.Combine(version, "img", "48.png") && found.Single(e => e.Name == "Fox Shiny").IconSpec == "zip|" + xpi + "|icons/i48.png",
+            $"An extension's own icon is found in its folder or inside its .xpi ({string.Join(" | ", found.Select(e => e.IconSpec))})");
+
+        // Store app groups: Leave alone = your organization, Windows' own Store parts, or needed by another app; Check first = the rest; nothing is ticked.
+        check(StoreAppRules.LeaveReason("Contoso.Notes_abc", false, false) == null && StoreAppRules.LeaveReason("Contoso.Notes_abc", true, false) == "Your organization installed it"
+            && StoreAppRules.LeaveReason("Microsoft.DesktopAppInstaller_8wekyb3d8bbwe", false, false) is { } part && part.Contains("install") && StoreAppRules.LeaveReason("Contoso.Core_abc", false, true) == "Another app needs it",
+            "A Store app is Leave alone only by the written rule");
+        var rows = new[] { new StoreAppRow(new("a", "Notes", "Contoso", "1", "", 100)), new StoreAppRow(new("b", "Core", "Contoso", "1", "", 50, LeaveReason: "Another app needs it")) };
+        var summary = MainWindow.StoreSummaryOf(rows);
+        check(summary is { Safe.Count: 0, First.Count: 1, Leave.Count: 1, CanTick: false } && summary.First.Bytes == 100 && rows[1] is { Locked: true, BadgeText: "Leave alone" } && rows[0].BadgeText == "Check first",
+            "The Store apps summary: nothing Safe, nothing ticked; each row's badge follows its group");
     }
 
     internal static void RunEngine(string fixture, Action<bool, string> check)
@@ -197,7 +367,7 @@ internal static class ToolsChecks
             // at most three things worth a look and reads nothing; the window keeps its one 920 size.
             var card = Find<Expander>("ToolsProgramsSection");
             var tiles = Find<ItemsControl>("ToolTiles");
-            check(window.ToolsHomeShown && tiles.IsVisible && tiles.Items.Count == 6 && window.ToolRail[0].Key == "Overview" && window.ToolRail[0].Open
+            check(window.ToolsHomeShown && tiles.IsVisible && tiles.Items.Count == 7 && window.ToolRail[0].Key == "Overview" && window.ToolRail[0].Open
                 && Find<FrameworkElement>("ToolsOverview").IsVisible && window.ToolSuggestions.Count is > 0 and <= 3 && !card.IsVisible
                 && window.ProgramRows.Count == 0 && window.StoreAppRows.Count == 0 && window.MaxWidth <= 921,
                 $"Tools opens on the Overview with the rail at the left ({tiles.Items.Count} entries, {window.ToolSuggestions.Count} suggestions) and reads nothing");
@@ -220,9 +390,71 @@ internal static class ToolsChecks
             Click("SortBySizeButton");
             check(window.ProgramRows.All(row => !row.HasIcon && row.TileBrush is System.Windows.Media.SolidColorBrush) && ReferenceEquals(ProgramIcons.TileFor("Zed Editor"), ProgramIcons.TileFor("Zed Editor")),
                 "A program without a readable icon gets a letter tile in a color that always follows its name");
+            // Phase 4C: the Removed programs tab (icon tabs, owner's pick A) reads only when opened; one row per removed program, closed, nothing ticked.
+            Pc.Write(Path.Combine(pc.Local, "Gonething", "Cache", "x.bin"), "c");
+            Pc.Write(Path.Combine(pc.AppData, "Gonething", "presets.dat"), "p");
+            var oldHunt = MainWindow.LeftoverHuntFactory;
+            MainWindow.LeftoverHuntFactory = _ => new LeftoverHunt(new LeftoverPlaces([pc.Local, pc.AppData], [], [], [], [pc.Local, pc.AppData]), new HuntWorld(["Foo App", "Other App", "Zed Editor", "Foo Software"], [], []), [], DateTime.UtcNow.AddDays(60));
+            try
+            {
+                check(window.ProgramsView == "installed" && Find<ItemsControl>("ProgramsViewTabs").Items.Count == 2 && window.HuntRows.Count == 0, "Programs opens on Installed; Removed programs reads nothing yet");
+                window.ShowProgramsView("removed");
+                UiLayoutChecks.PumpUntil(() => window.HuntRows.Count > 0 && !window.HuntBusy);
+                var gonething = window.HuntRows.SingleOrDefault(row => row.Name == "Gonething");
+                check(Find<FrameworkElement>("ProgramsRemovedView").IsVisible && !Find<FrameworkElement>("ProgramsInstalledView").IsVisible && gonething is { IsOpen: false, Checked: false } && gonething.Rows.Count == 2
+                    && Find<SummaryCard>("HuntSummaryCard").Summary is { Safe.Count: 1, First.Count: 1 } && !Find<Button>("HuntRemoveButton").IsEnabled,
+                    $"Removed programs shows one closed, unticked row per removed program and the summary ({string.Join(", ", window.HuntRows.Select(row => row.Name))})");
+                Find<SummaryCard>("HuntSummaryCard").PressTick();
+                check(gonething!.Checked == null && Find<Button>("HuntRemoveButton").IsEnabled && (string)Find<Button>("HuntRemoveButton").Content == "Remove 1 selected", "Tick the safe ones ticks only the Safe trace and enables Remove");
+                if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string huntShots)
+                {
+                    gonething.IsOpen = true; UiLayoutChecks.Wait(700); Find<ScrollViewer>("ToolsScroll").ScrollToVerticalOffset(330); UiLayoutChecks.Wait(400);
+                    UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(huntShots, "tools-removed-dark.png"));
+                    window.ToggleTheme(); UiLayoutChecks.Wait(600);
+                    UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(huntShots, "tools-removed-light.png"));
+                    window.ToggleTheme(); UiLayoutChecks.Wait(500); gonething.IsOpen = false;
+                }
+                gonething.Checked = false;
+                window.ShowProgramsView("installed");
+            }
+            finally { MainWindow.LeftoverHuntFactory = oldHunt; }
             // The 6-category pill bar swaps its category into the card, sub-tabs swap tools, and the choice is remembered for the next visit.
+            // Phase 4G: Store apps in the Software Updates row style: own logo, size, a badge, Size / Name / Date, the summary card, one More menu.
+            store.Apps.Add(new("Fabrikam.Paint_2.0.0.0_x64__xyz", "Fabrikam Paint", "Fabrikam", "2.0.0.0", @"C:\Program Files\WindowsApps\Fabrikam.Paint", 900L << 20, new DateTime(2026, 3, 1), @"C:\fixture-icon\Paint.targetsize-48.png"));
+            store.Apps.Add(new("Contoso.Core_1.0.0.0_x64__abc", "Contoso Core", "Contoso", "1.0.0.0", @"C:\Program Files\WindowsApps\Contoso.Core", 20L << 20, new DateTime(2026, 11, 1), null, "Another app needs it"));
             window.ShowTool("Store");
-            UiLayoutChecks.PumpUntil(() => window.StoreAppRows.Count == 1);
+            UiLayoutChecks.PumpUntil(() => window.StoreAppRows.Count == 3);
+            UiLayoutChecks.PumpUntil(() => window.StoreAppRows.Any(row => row.HasIcon));
+            var storeList = Find<ItemsControl>("StoreAppsList");
+            check(window.StoreSort == "size" && storeList.Items.Cast<StoreAppRow>().First().Name == "Fabrikam Paint" && Find<FrameworkElement>("StoreSortBar").Visibility == Visibility.Visible
+                && window.StoreAppRows.Single(row => row.Name == "Fabrikam Paint").HasIcon && !window.StoreAppRows.Single(row => row.Name == "Contoso Notes").HasIcon
+                && Find<SummaryCard>("StoreSummaryCard").Summary is { Safe.Count: 0, First.Count: 2, Leave.Count: 1, CanTick: false },
+                $"Store apps: largest first with its own logo (a letter tile when it has none), the sort at the left, and the summary card (nothing ticked) ({window.StoreSort}; {string.Join(", ", storeList.Items.Cast<StoreAppRow>().Select(row => row.Name + (row.HasIcon ? " +icon" : "")))}; {Find<SummaryCard>("StoreSummaryCard").Summary})");
+            Click("StoreSortDateButton");
+            check(storeList.Items.Cast<StoreAppRow>().First().Name == "Contoso Core", "The Date installed sort puts the newest first");
+            Click("StoreSortSizeButton");
+            var locked = window.StoreAppRows.Single(row => row.Name == "Contoso Core");
+            window.OpenStoreMenu(locked);
+            bool lockedMenu = Find<Button>("StoreMenuUninstallButton").Visibility == Visibility.Collapsed && Find<Button>("StoreMenuResetButton").Visibility == Visibility.Collapsed
+                && Find<Button>("StoreMenuCloseButton").Visibility == Visibility.Visible && Find<TextBlock>("StoreMenuLocked").Text.StartsWith("Another app needs it", StringComparison.Ordinal);
+            Find<System.Windows.Controls.Primitives.Popup>("StoreMorePopup").IsOpen = false;
+            window.OpenStoreMenu(window.StoreAppRows.Single(row => row.Name == "Fabrikam Paint"));
+            check(lockedMenu && Find<Button>("StoreMenuUninstallButton").Visibility == Visibility.Visible && Find<Button>("StoreMenuResetButton").Visibility == Visibility.Visible,
+                "More opens Uninstall / Reset / Close; a Leave alone app offers only Close and says why");
+            Click("StoreMenuCloseButton");
+            UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible);
+            bool askedClose = Find<TextBlock>("ConsentTitle").Text == "Close Fabrikam Paint?" && store.Calls.Count == 0;
+            Click("ConsentConfirmButton");
+            UiLayoutChecks.PumpUntil(() => store.Calls.Count == 1);
+            check(askedClose && store.Calls.SequenceEqual(["end Fabrikam Paint"]), "Close asks first, then closes only that app (through the fake)");
+            if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string storeShots)
+            {
+                UiLayoutChecks.Wait(600); Find<ScrollViewer>("ToolsScroll").ScrollToVerticalOffset(330); UiLayoutChecks.Wait(400);
+                UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(storeShots, "tools-store-dark.png"));
+                window.ToggleTheme(); UiLayoutChecks.Wait(600);
+                UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(storeShots, "tools-store-light.png"));
+                window.ToggleTheme(); UiLayoutChecks.Wait(500);
+            }
             check(Find<Expander>("ToolsStoreSection").IsVisible && !card.IsVisible && window.ToolRail.Single(entry => entry.Open).Key == "Apps"
                 && window.ToolSubTabsShown.Single(sub => sub.Open).Key == "Store"
                 && Preferences.Load(Path.Combine(pc.Root, "data", "preferences.json")).LastTool == "Store",
@@ -265,8 +497,8 @@ internal static class ToolsChecks
             var overviewEntry = UiLayoutChecks.Descendants<Button>(tiles).Single(button => (button.Tag as TweaksTab)?.Key == "Overview");
             overviewEntry.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             check(window.ToolsHomeShown && Find<FrameworkElement>("ToolsOverview").IsVisible && !Find<Expander>("ToolsExtensionsSection").IsVisible && Find<TextBlock>("ToolsTitle").Text == "Tools"
-                && window.ToolRail.Select(entry => entry.Key).SequenceEqual(["Overview", "Apps", "Storage", "Performance", "Registry", "Repair"]),
-                "The 6-category bar's Overview entry returns to the Overview");
+                && window.ToolRail.Select(entry => entry.Key).SequenceEqual(["Overview", "Apps", "Storage", "Performance", "Registry", "Repair", "History"]),
+                "The 7-category bar's Overview entry returns to the Overview");
             Click("ToolsButton");
             check(window.ToolsHomeShown, "The Tools tab while on the Overview stays there");
             window.ShowTool("Programs"); Click("ToolsButton");

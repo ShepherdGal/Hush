@@ -13,9 +13,11 @@ internal sealed class RegistryBackupRow(RegistryBackup backup)
     public string DeleteName => "Delete the registry backup of " + Name;
 }
 
-internal sealed class RegistryFindRow(RegistryFind find, bool elevated) : ToolRow
+internal sealed class RegistryFindRow(RegistryFind find, bool elevated, bool pointsToMissing = false) : ToolRow
 {
     internal RegistryFind Find { get; } = find;
+    // Phase 4B summary rule: a value whose text is a full local path to a file or folder that is certainly gone (Safe to remove).
+    internal bool PointsToMissing { get; } = pointsToMissing;
     public override string Name => Find.Path;
     public bool CanCheck => !Find.Protected && (!Find.AllUsers || elevated);
     public override string Detail => (Find.Match switch { RegistryMatch.KeyName => "Key name matches", RegistryMatch.ValueName => "Value name matches", _ => "Value matches" })
@@ -132,12 +134,13 @@ public partial class MainWindow
         RegistrySearchWait.AllowCancel(() => registrySearchCancellation?.Cancel());
         var roots = RegistrySearchRoots;
         List<RegistryFind> finds;
-        try { finds = await Task.Run(() => RegistrySearch.Search(text, roots, keys, values, data, token)); }
+        HashSet<RegistryFind> missing;
+        try { (finds, missing) = await Task.Run(() => { var found = RegistrySearch.Search(text, roots, keys, values, data, token); return (found, found.Where(RegistrySearch.PointsToMissingFile).ToHashSet()); }); }
         finally { registrySearchCancellation = null; RegistrySearchButton.IsEnabled = true; }
         if (token.IsCancellationRequested) RegistrySearchWait.Cancel(); else await RegistrySearchWait.FinishAsync();
         bool elevated = ToolsElevated;
         foreach (var old in registryFinds) old.PropertyChanged -= RegistryFindChanged;
-        registryFinds = finds.Select(find => new RegistryFindRow(find, elevated)).ToList();
+        registryFinds = finds.Select(find => new RegistryFindRow(find, elevated, missing.Contains(find))).ToList();
         foreach (var row in registryFinds) row.PropertyChanged += RegistryFindChanged;
         var names = ListGrouping.Names(registryFinds, row => row.Find.Match switch { RegistryMatch.KeyName => "Matching key names", RegistryMatch.ValueName => "Matching value names", _ => "Matching values" },
             row => row.Find.AllUsers ? "all users" : "this account");
@@ -145,10 +148,14 @@ public partial class MainWindow
         var view = new System.Windows.Data.ListCollectionView(registryFinds);
         if (registryFinds.Any(row => row.Topic.Length > 0)) view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(ToolRow.Topic)));
         RegistryFindsList.ItemsSource = view;
+        lastRegistrySearch = text;
+        RegistrySearchSummary.Summary = finds.Count > 0 ? RegistrySummaryOf(text, registryFinds) : null;
         ShowRegistrySearchStatus(finds.Count == 0 ? $"Nothing in the registry matches \"{text}\"." : $"{finds.Count:N0} match{(finds.Count == 1 ? "" : "es")}" + (finds.Count >= RegistrySearch.MaxFinds ? " (the first 2,000; search for something more exact)" : "") + (token.IsCancellationRequested ? " (stopped early)" : "") + ". Tick what you want to delete.");
         RegistryDeleteButton.Visibility = finds.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateRegistryDelete();
     }
+
+    private string lastRegistrySearch = "";
 
     private void RegistryFindChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => UpdateRegistryDelete();
 
@@ -181,6 +188,7 @@ public partial class MainWindow
         var view = new System.Windows.Data.ListCollectionView(registryFinds);
         if (registryFinds.Any(row => row.Topic.Length > 0)) view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(ToolRow.Topic)));
         RegistryFindsList.ItemsSource = view;
+        RegistrySearchSummary.Summary = registryFinds.Count > 0 ? RegistrySummaryOf(lastRegistrySearch, registryFinds) : null;
         ShowRegistrySearchStatus((token.IsCancellationRequested ? "Stopped. " : "") + $"Deleted {deleted} entr{(deleted == 1 ? "y" : "ies")}; each was exported first." + (token.IsCancellationRequested ? " The rest was left as it was." : "") + (problems.Count > 0 ? " Left alone: " + string.Join("; ", problems.Take(3)) + (problems.Count > 3 ? "…" : "") : ""));
         UpdateRegistryDelete();
     }

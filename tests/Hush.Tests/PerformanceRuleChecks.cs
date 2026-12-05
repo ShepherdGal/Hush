@@ -70,7 +70,7 @@ internal static class PerformanceRuleChecks
         check(Regex.IsMatch(app, @"ModalShadeBrush"" Color=""#[A-F0-9]{2}060B14"""), "Rule: popups sit on the shared ModalShadeBrush scrim");
         // 11. Phase 4A (owner, December 4, 2026): anything that takes time shows eased motion, and anything that can be stopped has a Cancel. Every async method
         // of a window must be listed in UI/LongActions.cs with its motion and its stop decision; what an entry names must exist and be used.
-        var asyncMethod = new Regex(@"async (?:void|Task(?:<[^>]+>)?) (\w+)\(");
+        var asyncMethod = new Regex(@"async (?:void|Task(?:<[^>]+>)?) (\w+)(?:<[^>]+>)?\(");   // a generic method (FillIcons<T>) counts too
         var windowCode = new Dictionary<string, string>();
         foreach (string path in files.Where(path => path.EndsWith(".cs") && Regex.IsMatch(Text(path), @"partial class MainWindow\b|class SetupWindow\b")))
         {

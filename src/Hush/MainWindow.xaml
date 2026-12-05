@@ -109,26 +109,23 @@
         <Border x:Name="StagedLine" Width="3" CornerRadius="2" Margin="0,10" Background="{DynamicResource TealTextBrush}" HorizontalAlignment="Left" Visibility="Collapsed"/>
         <Grid Margin="14,10,14,10">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto" SharedSizeGroup="OffSwitchLevel"/><ColumnDefinition Width="14"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
-            <TextBlock FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextWrapping="Wrap"><Run Text="{Binding Title, Mode=OneWay}"/><InlineUIContainer BaselineAlignment="Center"><local:HelpMark Style="{StaticResource HelpMark}" HelpText="{Binding HelpText}" AutomationProperties.Name="{Binding HelpName}"/></InlineUIContainer></TextBlock>
-            <TextBlock Text="{Binding Status}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}"/>
-          </StackPanel>
+          <DockPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+            <!-- Phase 4G: a Startup row's own program icon (only rows that have one show it). -->
+            <Image DockPanel.Dock="Left" Source="{Binding RowIcon}" Visibility="{Binding RowIconVisibility}" Width="28" Height="28" Margin="0,0,12,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextWrapping="Wrap"><Run Text="{Binding Title, Mode=OneWay}"/><InlineUIContainer BaselineAlignment="Center"><local:HelpMark Style="{StaticResource HelpMark}" HelpText="{Binding HelpText}" AutomationProperties.Name="{Binding HelpName}"/></InlineUIContainer></TextBlock>
+              <TextBlock Text="{Binding Status}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}"/>
+            </StackPanel>
+          </DockPanel>
           <!-- Stop now (services only): a quiet button before the chip, so the chips and switches line up whatever is shown. -->
           <Button x:Name="StopNowButton" Grid.Column="1" Content="Stop now" Click="StopService_Click" Style="{StaticResource TextButton}" Height="32" Padding="10,0" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="{Binding StopLabel}" ToolTip="Stop it now; it keeps its setting and can start again when needed"/>
-          <Grid Grid.Column="2" Height="24" VerticalAlignment="Center" HorizontalAlignment="Right">
-            <Border x:Name="ChipFill" CornerRadius="12" Background="{DynamicResource GoodSoftBrush}"/>
-            <StackPanel Orientation="Horizontal" Margin="10,0" VerticalAlignment="Center">
-              <Ellipse x:Name="ChipDot" Width="6" Height="6" Fill="{DynamicResource GoodBrush}" VerticalAlignment="Center"/>
-              <TextBlock x:Name="ChipText" Text="{Binding LevelLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource GoodBrush}" Margin="6,0,0,1" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Grid>
+          <local:StatusBadge x:Name="Chip" Grid.Column="2" Text="{Binding LevelLabel}" Tone="Good" HorizontalAlignment="Right"/>
           <CheckBox Grid.Column="4" Style="{StaticResource SwitchCheckBox}" IsChecked="{Binding On, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEdit}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Title}"/>
         </Grid>
       </Grid>
       <DataTemplate.Triggers>
-        <DataTrigger Binding="{Binding Amber}" Value="True">
-          <Setter TargetName="ChipFill" Property="Background" Value="{DynamicResource WarnSoftBrush}"/><Setter TargetName="ChipDot" Property="Fill" Value="{DynamicResource MeterWarnBrush}"/><Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource MeterWarnBrush}"/>
-        </DataTrigger>
+        <DataTrigger Binding="{Binding Amber}" Value="True"><Setter TargetName="Chip" Property="Tone" Value="Check"/></DataTrigger>
+        <DataTrigger Binding="{Binding LevelLabel}" Value=""><Setter TargetName="Chip" Property="Visibility" Value="Collapsed"/></DataTrigger>
         <DataTrigger Binding="{Binding CanStopNow}" Value="True"><Setter TargetName="StopNowButton" Property="Visibility" Value="Visible"/></DataTrigger>
         <Trigger SourceName="RowRoot" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/></Trigger>
         <DataTrigger Binding="{Binding Highlighted}" Value="True">
@@ -150,21 +147,13 @@
             <TextBlock FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextWrapping="Wrap"><Run Text="{Binding Title, Mode=OneWay}"/><InlineUIContainer BaselineAlignment="Center"><local:HelpMark Style="{StaticResource HelpMark}" HelpText="{Binding HelpText}" AutomationProperties.Name="More about this setting"/></InlineUIContainer></TextBlock>
             <TextBlock x:Name="RowStatus" Text="{Binding Topic}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
-          <Grid Grid.Column="1" Height="24" VerticalAlignment="Center" HorizontalAlignment="Right">
-            <Border x:Name="ChipFill" CornerRadius="12" Background="{DynamicResource GoodSoftBrush}"/>
-            <StackPanel Orientation="Horizontal" Margin="10,0" VerticalAlignment="Center">
-              <Ellipse x:Name="ChipDot" Width="6" Height="6" Fill="{DynamicResource GoodBrush}" VerticalAlignment="Center"/>
-              <TextBlock x:Name="ChipText" Text="{Binding LevelLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource GoodBrush}" Margin="6,0,0,1" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Grid>
+          <local:StatusBadge x:Name="Chip" Grid.Column="1" Text="{Binding LevelLabel}" Tone="Good" HorizontalAlignment="Right"/>
           <CheckBox Grid.Column="3" Style="{StaticResource SwitchCheckBox}" IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEdit}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Title}"/>
         </Grid>
       </Grid>
       <DataTemplate.Triggers>
         <DataTrigger Binding="{Binding IsBlocked}" Value="True"><Setter TargetName="RowStatus" Property="Text" Value="{Binding Status}"/><Setter TargetName="RowStatus" Property="Foreground" Value="{DynamicResource MeterWarnBrush}"/><Setter TargetName="RowStatus" Property="TextWrapping" Value="Wrap"/></DataTrigger>
-        <DataTrigger Binding="{Binding Advanced}" Value="True">
-          <Setter TargetName="ChipFill" Property="Background" Value="{DynamicResource WarnSoftBrush}"/><Setter TargetName="ChipDot" Property="Fill" Value="{DynamicResource MeterWarnBrush}"/><Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource MeterWarnBrush}"/>
-        </DataTrigger>
+        <DataTrigger Binding="{Binding Advanced}" Value="True"><Setter TargetName="Chip" Property="Tone" Value="Check"/></DataTrigger>
         <Trigger SourceName="RowRoot" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/></Trigger>
         <DataTrigger Binding="{Binding Highlighted}" Value="True">
           <Setter TargetName="Row" Property="Background" Value="{DynamicResource SoftAccentBrush}"/><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/><Setter TargetName="StagedLine" Property="Visibility" Value="Visible"/>
@@ -243,27 +232,6 @@
           <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
           <Setter TargetName="Icon" Property="Stroke" Value="{DynamicResource TealTextBrush}"/>
           <Setter TargetName="CountText" Property="Foreground" Value="{DynamicResource TealTextBrush}"/>
-        </DataTrigger>
-      </DataTemplate.Triggers>
-    </DataTemplate>
-    <!-- Option B wrapped category pill template (Tools, 11 entries across 2 clean rows so every tool is 1 click away and the card below gets the full ~856 DIP width). -->
-    <ItemsPanelTemplate x:Key="ToolPillsPanel"><WrapPanel Orientation="Horizontal" HorizontalAlignment="Center"/></ItemsPanelTemplate>
-    <DataTemplate x:Key="ToolPillTemplate">
-      <Border x:Name="Pill" CornerRadius="14" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Margin="2">
-        <Button Click="Rail_Select" Tag="{Binding}" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" Padding="12,0" Height="34" ToolTip="{Binding Hint}" AutomationProperties.Name="{Binding SpokenName}">
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Path x:Name="Icon" Data="{Binding RailIcon}" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="16" Height="16" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center"/>
-            <TextBlock x:Name="Label" Text="{Binding Label}" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
-            <Ellipse Width="6" Height="6" Fill="{DynamicResource TealTextBrush}" Margin="6,1,0,0" VerticalAlignment="Center" Visibility="{Binding StagedDot}"/>
-          </StackPanel>
-        </Button>
-      </Border>
-      <DataTemplate.Triggers>
-        <DataTrigger Binding="{Binding Open}" Value="True">
-          <Setter TargetName="Pill" Property="Background" Value="{DynamicResource AccentSelectedBrush}"/>
-          <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/>
-          <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
-          <Setter TargetName="Icon" Property="Stroke" Value="{DynamicResource TealTextBrush}"/>
         </DataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
@@ -447,6 +415,16 @@
             <TextBlock x:Name="StatusTitle" Text="Your files stay yours." Foreground="{DynamicResource HeadingBrush}" FontSize="16" FontWeight="Medium" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"/>
             <TextBlock x:Name="StatusDetail" Grid.Row="1" Text="Personal files and passwords are left alone." Foreground="{DynamicResource MutedBrush}" FontSize="15" FontWeight="Medium" TextWrapping="Wrap" TextAlignment="Center" LineHeight="22" VerticalAlignment="Top" Margin="0,2,0,0"/>
             <local:RollingFileCount x:Name="LiveFileCounter" Grid.Row="1" Visibility="Hidden" Height="22" Margin="0,4,0,0" HorizontalAlignment="Stretch" VerticalAlignment="Top" FontFamily="{Binding FontFamily, ElementName=StatusDetail}" FontSize="{Binding FontSize, ElementName=StatusDetail}" FontWeight="{Binding FontWeight, ElementName=StatusDetail}" Foreground="{Binding Foreground, ElementName=StatusDetail}"/>
+            <!-- Phase 4D (owner's pick A): one plain line saying what the gauge does, in the buttons' place while they are hidden and nothing is being counted. -->
+            <TextBlock x:Name="GaugeHint" Grid.Row="2" Text="Scan finds files to remove." FontSize="13" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Center" Margin="0,2,0,0">
+              <TextBlock.Style><Style TargetType="TextBlock">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Visibility, ElementName=CompletionLinkButton}" Value="Visible"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                  <DataTrigger Binding="{Binding Visibility, ElementName=HomeCleanButton}" Value="Visible"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                  <DataTrigger Binding="{Binding Visibility, ElementName=LiveFileCounter}" Value="Visible"><Setter Property="Visibility" Value="Hidden"/></DataTrigger>
+                </Style.Triggers>
+              </Style></TextBlock.Style>
+            </TextBlock>
             <!-- Below the details, two buttons of exactly the same size and font: Take a look (the theme's accent) and Clean (the Clean red), side by side. -->
             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
               <Button x:Name="CompletionLinkButton" Content="Take a look" Click="OpenResults_Click" Visibility="Collapsed" Style="{StaticResource AccentOutlineButton}" Width="140" Height="40" FontSize="16" Padding="20,0" Margin="0,3" ToolTip="Open the list of what was found" AutomationProperties.Name="Open scanned files"/>
@@ -507,14 +485,17 @@
                     <TextBlock Text="This PC" Style="{StaticResource FrostCardTitle}"/>
                     <TextBlock x:Name="InfoSummary" Text="Reading this PC…" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                   </StackPanel>
-                  <Button x:Name="BoostButton" Style="{StaticResource AccentOutlineButton}" Grid.Column="2" Content="Boost" Click="Boost_Click" Height="40" MinWidth="124" Padding="20,0" VerticalAlignment="Center" AutomationProperties.Name="Boost" ToolTip="Cleans safe temporary files and asks Windows to release idle memory. Closes nothing.">
-                    <!-- Heartbeat line, the stage or "Boost", and (at rest) the amount ready to clean, which ThisPc keeps in the button's Tag (" · 1.4 GB"). -->
-                    <Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal">
-                      <Path Width="18" Height="12" Stretch="None" Data="M0,6 L4,6 L6.2,1.2 L9,10.8 L11.6,3.4 L13.2,6 L18,6" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource Self}}" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                      <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
-                      <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
-                    </StackPanel></DataTemplate></Button.ContentTemplate>
-                  </Button>
+                  <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <Button x:Name="BoostButton" Style="{StaticResource AccentOutlineButton}" Content="Boost" Click="Boost_Click" Height="40" MinWidth="124" Padding="20,0" VerticalAlignment="Center" AutomationProperties.Name="Boost" ToolTip="Frees idle memory held by your programs, plus the extras you turned on in Settings. It removes no files.">
+                      <!-- Heartbeat line, the stage or "Boost", and (at rest) the amount ready to clean, which ThisPc keeps in the button's Tag (" · 1.4 GB"). -->
+                      <Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal">
+                        <Path Width="18" Height="12" Stretch="None" Data="M0,6 L4,6 L6.2,1.2 L9,10.8 L11.6,3.4 L13.2,6 L18,6" Stroke="{Binding (TextElement.Foreground), RelativeSource={RelativeSource Self}}" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center"/>
+                      </StackPanel></DataTemplate></Button.ContentTemplate>
+                    </Button>
+                    <TextBlock x:Name="BoostHint" Text="Boost frees memory now." FontSize="12" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Right" Margin="0,4,0,0"/>
+                  </StackPanel>
                 </Grid>
                 <Grid Height="5" Margin="0,10,0,10">
                   <Border Height="1" Background="{DynamicResource BorderBrush}" Opacity="0.7" VerticalAlignment="Center"/>
@@ -540,15 +521,18 @@
                       <TextBlock Text="Memory usage" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0"/>
                     </StackPanel>
                   </StackPanel>
-                  <StackPanel Grid.Column="3" Orientation="Horizontal">
-                    <Border Width="10" Height="44" CornerRadius="5" Background="{DynamicResource RaisedBrush}" VerticalAlignment="Center">
-                      <Border x:Name="TempFill" Height="44" CornerRadius="5" Background="{DynamicResource GoodBrush}" VerticalAlignment="Bottom" RenderTransformOrigin="0.5,1"><Border.RenderTransform><ScaleTransform ScaleY="0"/></Border.RenderTransform></Border>
-                    </Border>
-                    <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                      <TextBlock x:Name="TempText" Text="…" FontSize="17" FontWeight="Medium" Foreground="{DynamicResource HeadingBrush}"/>
-                      <TextBlock Text="Temporary files" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0"/>
+                  <!-- Phase 4D: files are the gauge's job, so the Temporary files meter is a link that starts a scan there (or opens Clean). -->
+                  <Button x:Name="TempMeterButton" Grid.Column="3" Style="{StaticResource StatusTile}" Background="Transparent" BorderBrush="Transparent" Padding="6,4" Margin="-6,-4,0,-4" HorizontalAlignment="Left" Click="TempMeter_Click" local:Motion.MouseOnly="True" AutomationProperties.Name="Temporary files: scan with the gauge" ToolTip="Scan finds files to remove. Click to scan with the gauge.">
+                    <StackPanel Orientation="Horizontal">
+                      <Border Width="10" Height="44" CornerRadius="5" Background="{DynamicResource RaisedBrush}" VerticalAlignment="Center">
+                        <Border x:Name="TempFill" Height="44" CornerRadius="5" Background="{DynamicResource GoodBrush}" VerticalAlignment="Bottom" RenderTransformOrigin="0.5,1"><Border.RenderTransform><ScaleTransform ScaleY="0"/></Border.RenderTransform></Border>
+                      </Border>
+                      <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="TempText" Text="…" FontSize="17" FontWeight="Medium" Foreground="{DynamicResource HeadingBrush}"/>
+                        <TextBlock Text="Temporary files ›" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0"/>
+                      </StackPanel>
                     </StackPanel>
-                  </StackPanel>
+                  </Button>
                   <StackPanel Grid.Column="2" Orientation="Horizontal">
                     <Border Width="10" Height="44" CornerRadius="5" Background="{DynamicResource RaisedBrush}" VerticalAlignment="Center">
                       <Border x:Name="DiskFill" Height="44" CornerRadius="5" Background="{DynamicResource GoodBrush}" VerticalAlignment="Bottom" RenderTransformOrigin="0.5,1"><Border.RenderTransform><ScaleTransform ScaleY="0"/></Border.RenderTransform></Border>
@@ -659,7 +643,7 @@
               </ItemsControl>
             </ScrollViewer>
             </Grid>
-            <TextBlock x:Name="OverviewNote" Grid.Row="2" Text="Only Safe items are selected for you. Review and Risky items are your choice, and Risky items ask for a confirmation tick." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="24,0,24,16"/>
+            <Border x:Name="OverviewNote" Grid.Row="2" Style="{StaticResource AdviceBox}" Margin="24,0,24,16"><TextBlock Text="Clean the green items. Look at amber ones first; red ones ask you to confirm." Style="{StaticResource AdviceText}"/></Border>
             </Grid></Border>
             <!-- The scan line (owner: clock time): when the scan ran and what it skipped; the details are in its tooltip. Scan again sits at its right. -->
             <Grid x:Name="ScanInfoLine" Grid.Row="1" Margin="4,10,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -822,9 +806,10 @@
             <!-- Appearance (both modes): interface size and main color. -->
             <Expander x:Name="SettingsSizeSection" Style="{StaticResource SettingsGroup}" IsExpanded="True" AutomationProperties.Name="Appearance">
               <Expander.Header>
-                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                   <StackPanel Orientation="Horizontal"><TextBlock Text="Appearance" Style="{StaticResource SectionLabel}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Interface size makes everything in Hush bigger or smaller together, so you never have to resize the window just to read it. Smart fits the size of your screen. Main color is the color of the gauge, links, switches and glows. The Morning theme uses a slightly darker shade of the same color so it stays easy to read. It does not change the green, amber and red that mark how safe something is." AutomationProperties.Name="More about Appearance"/></StackPanel>
                   <TextBlock x:Name="UiSizeSummary" Grid.Column="1" Style="{StaticResource SectionState}" Margin="12,0,0,0"/>
+                  <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource PlainLine}" local:PlainLine.Key="Settings:Appearance"/>
                 </Grid>
               </Expander.Header>
               <StackPanel>
@@ -852,9 +837,10 @@
             <!-- Administrator mode, the tray and starting with Windows. -->
             <Expander x:Name="SettingsAdminSection" Style="{StaticResource SettingsGroup}" IsExpanded="True" AutomationProperties.Name="Administrator mode">
               <Expander.Header>
-                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                   <TextBlock Text="Administrator" Style="{StaticResource SectionLabel}"/>
                   <TextBlock x:Name="AdminSummary" Grid.Column="1" Style="{StaticResource SectionState}" Margin="12,0,0,0"/>
+                  <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource PlainLine}" local:PlainLine.Key="Settings:Administrator"/>
                 </Grid>
               </Expander.Header>
               <StackPanel>
@@ -884,12 +870,13 @@
                 </Grid>
               </StackPanel>
             </Expander>
-            <!-- Smart Boost: Quick Boost, watching for junk, Automatic Boost with its threshold and interval, low-resource mode. -->
+            <!-- Smart Boost: Quick Boost, watching for junk, Automatic clean (code name AutoBoost) with its threshold and interval, low-resource mode. -->
             <Expander x:Name="SettingsBoostSection" Style="{StaticResource SettingsGroup}" IsExpanded="True" AutomationProperties.Name="Smart Boost">
               <Expander.Header>
-                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                   <TextBlock Text="Smart Boost" Style="{StaticResource SectionLabel}"/>
                   <TextBlock x:Name="BoostSummary" Grid.Column="1" Style="{StaticResource SectionState}" Margin="12,0,0,0"/>
+                  <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource PlainLine}" local:PlainLine.Key="Settings:SmartBoost"/>
                 </Grid>
               </Expander.Header>
               <StackPanel>
@@ -911,15 +898,30 @@
                 <Border Style="{StaticResource RowDivider}"/>
                 <Grid Margin="0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="Automatic Boost" Style="{StaticResource RowName}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="When Safe junk passes your threshold, Hush cleans those Safe items by itself. Review and Risky items are never included. Off unless you turn it on." AutomationProperties.Name="More about Automatic Boost"/></StackPanel>
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Automatic clean" Style="{StaticResource RowName}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="When Safe junk passes your threshold, Hush cleans those Safe items by itself. Review and Risky items are never included. Off unless you turn it on." AutomationProperties.Name="More about Automatic clean"/></StackPanel>
                     <TextBlock Text="Cleans safe files by itself after you agree once" Style="{StaticResource RowLine}"/>
                   </StackPanel>
-                  <CheckBox x:Name="AutoBoostBox" Grid.Column="2" Style="{StaticResource SwitchCheckBox}" Click="AutoBoost_Click" VerticalAlignment="Center" AutomationProperties.Name="Automatic Boost"/>
+                  <CheckBox x:Name="AutoBoostBox" Grid.Column="2" Style="{StaticResource SwitchCheckBox}" Click="AutoBoost_Click" VerticalAlignment="Center" AutomationProperties.Name="Automatic clean"/>
+                </Grid>
+                <Border Style="{StaticResource RowDivider}"/>
+                <!-- Phase 5: clean on a schedule while Hush is closed (a per-user task; Safe items only; one-time consent). The line under the name is the last run. -->
+                <Grid x:Name="ScheduleRow" Margin="0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Clean on a schedule" Style="{StaticResource RowName}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Windows starts Hush without a window at noon (every Sunday, or every day) and it cleans the Safe items only, with the same checks and log as a clean you start. If the PC was off, it runs when the PC is on again. It is skipped while Hush is open and on battery, and it stops when you open Hush." AutomationProperties.Name="More about Clean on a schedule"/></StackPanel>
+                    <TextBlock x:Name="ScheduleLine" Text="Cleans safe files while Hush is closed, after you agree once" Style="{StaticResource RowLine}" TextTrimming="CharacterEllipsis"/>
+                  </StackPanel>
+                  <Border Style="{StaticResource ChoicePill}" Grid.Column="2" VerticalAlignment="Center">
+                    <local:SegmentPanel Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16">
+                      <RadioButton x:Name="ScheduleOff" GroupName="Schedule" Content="Off" Tag="off" Style="{StaticResource ChoiceChip}" Click="Schedule_Click" AutomationProperties.Name="Clean on a schedule: off"/>
+                      <RadioButton x:Name="ScheduleWeekly" GroupName="Schedule" Content="Weekly" Tag="weekly" Style="{StaticResource ChoiceChip}" Click="Schedule_Click" AutomationProperties.Name="Clean on a schedule: weekly"/>
+                      <RadioButton x:Name="ScheduleDaily" GroupName="Schedule" Content="Daily" Tag="daily" Style="{StaticResource ChoiceChip}" Click="Schedule_Click" AutomationProperties.Name="Clean on a schedule: daily"/>
+                    </local:SegmentPanel>
+                  </Border>
                 </Grid>
                 <Border x:Name="ThresholdDivider" Style="{StaticResource RowDivider}"/>
                 <Grid x:Name="ThresholdRow" Margin="0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="Cleanup threshold" Style="{StaticResource RowName}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="How much Safe junk must build up before Hush mentions it (or cleans it, with Automatic Boost)." AutomationProperties.Name="More about Cleanup threshold"/></StackPanel>
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Cleanup threshold" Style="{StaticResource RowName}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="How much Safe junk must build up before Hush mentions it (or cleans it, with Automatic clean)." AutomationProperties.Name="More about Cleanup threshold"/></StackPanel>
                     <TextBlock Text="How much safe junk before Hush acts" Style="{StaticResource RowLine}"/>
                   </StackPanel>
                   <Border Style="{StaticResource ChoicePill}" Grid.Column="2" VerticalAlignment="Center">
@@ -965,14 +967,6 @@
                 <Border Style="{StaticResource RowDivider}"/>
                 <Grid Margin="0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="Include closed browser caches" Style="{StaticResource RowName}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Manual Boost only (never Automatic Boost). Cleans rebuildable page and code caches of browsers and web apps that are currently closed. Passwords, cookies, history and open tabs are never touched." AutomationProperties.Name="More about Include closed browser caches"/></StackPanel>
-                    <TextBlock Text="Manual Boost also cleans caches of closed browsers and web apps" Style="{StaticResource RowLine}"/>
-                  </StackPanel>
-                  <CheckBox x:Name="BoostBrowserCachesBox" Grid.Column="2" Style="{StaticResource SwitchCheckBox}" Click="BoostOption_Click" VerticalAlignment="Center" AutomationProperties.Name="Include closed browser caches"/>
-                </Grid>
-                <Border Style="{StaticResource RowDivider}"/>
-                <Grid Margin="0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <StackPanel VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal"><TextBlock Text="End leftover background helpers" Style="{StaticResource RowName}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="During Boost, closes verified helper processes whose main app has already closed (the same list shown under Open Apps). Running apps, tray apps, Windows and security software are never touched." AutomationProperties.Name="More about End leftover background helpers"/></StackPanel>
                     <TextBlock Text="Closes verified helpers left behind by closed apps during Boost" Style="{StaticResource RowLine}"/>
                   </StackPanel>
@@ -993,9 +987,10 @@
             <!-- Browser data: history and cookies are never part of a scan. They are chosen here, marked (amber / the one red) and confirmed with warnings. -->
             <Expander x:Name="SettingsBrowserSection" Style="{StaticResource SettingsGroup}" IsExpanded="True" AutomationProperties.Name="Browser data">
               <Expander.Header>
-                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                   <StackPanel Orientation="Horizontal"><TextBlock Text="Browser Data" Style="{StaticResource SectionLabel}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Hush never touches saved passwords, bookmarks or open tabs. History and cookies are not part of any scan: choose them here, close the browser first, and Hush shows you exactly what it found before anything is removed." AutomationProperties.Name="More about Browser data"/></StackPanel>
                   <TextBlock x:Name="BrowserSummary" Grid.Column="1" Text="Kept out of scans · nothing selected" Style="{StaticResource SectionState}" Margin="12,0,0,0"/>
+                  <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource PlainLine}" local:PlainLine.Key="Settings:BrowserData"/>
                 </Grid>
               </Expander.Header>
               <StackPanel>
@@ -1021,11 +1016,98 @@
                 </Grid>
               </StackPanel>
             </Expander>
+            <!-- Cleaning rules (Phase 5, owner, December 5, 2026: "recommended features"; Expert mode): empty folders after a clean, the keep-list, the person's own folders. -->
+            <Expander x:Name="SettingsRulesSection" Style="{StaticResource SettingsGroup}" IsExpanded="True" AutomationProperties.Name="Cleaning rules">
+              <Expander.Header>
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                  <StackPanel Orientation="Horizontal"><TextBlock Text="Cleaning Rules" Style="{StaticResource SectionLabel}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Your own rules for every scan and clean, Quick Boost and Automatic clean included. What you keep is never listed and never removed. Folders you add are found as Review items: nothing in them is ticked until you choose it. Hush never adds a personal, Windows or program folder." AutomationProperties.Name="More about Cleaning rules"/></StackPanel>
+                  <TextBlock x:Name="RulesSummary" Grid.Column="1" Style="{StaticResource SectionState}" Margin="12,0,0,0"/>
+                  <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource PlainLine}" local:PlainLine.Key="Settings:CleaningRules"/>
+                </Grid>
+              </Expander.Header>
+              <StackPanel>
+                <Grid Margin="0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Remove folders a clean leaves empty" Style="{StaticResource RowName}"/><local:HelpMark Style="{StaticResource HelpMark}" Margin="8,0,0,0" AutomationProperties.Name="More about removing empty folders" HelpText="After a clean, Hush removes the folders that clean emptied, but only inside the temporary and cache places it just cleaned. It never removes the place itself, a link, a folder that still holds anything, or anything on your Never clean list. Each removal is written to the clean's log."/></StackPanel>
+                    <TextBlock Text="Only inside places Hush just cleaned, never the place itself" Style="{StaticResource RowLine}"/>
+                  </StackPanel>
+                  <CheckBox x:Name="RemoveEmptyFoldersBox" Grid.Column="2" Style="{StaticResource SwitchCheckBox}" Click="RemoveEmptyFolders_Click" VerticalAlignment="Center" AutomationProperties.Name="Remove folders a clean leaves empty"/>
+                </Grid>
+                <Border Style="{StaticResource RowDivider}"/>
+                <Grid Margin="0,12,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Never clean these" Style="{StaticResource RowName}"/><local:HelpMark Style="{StaticResource HelpMark}" Margin="8,0,0,0" AutomationProperties.Name="More about Never clean these" HelpText="Files, folders and whole kinds of items Hush must leave alone. A kept folder is never even looked into. A clean started before you added something still checks this list and leaves it alone."/></StackPanel>
+                    <TextBlock x:Name="KeepSummary" Style="{StaticResource RowLine}"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="KeepAddFileButton" Content="Add a file…" Click="KeepAddFile_Click" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="14,0" AutomationProperties.Name="Add a file Hush never cleans"/>
+                    <Button x:Name="KeepAddFolderButton" Content="Add a folder…" Click="KeepAddFolder_Click" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="14,0" Margin="8,0,0,0" AutomationProperties.Name="Add a folder Hush never cleans"/>
+                  </StackPanel>
+                </Grid>
+                <ItemsControl x:Name="KeepRowsList" Focusable="False">
+                  <ItemsControl.ItemTemplate><DataTemplate>
+                    <Border CornerRadius="10" Background="{DynamicResource RaisedBrush}" Padding="14,8" Margin="0,3">
+                      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <local:StatusBadge Text="{Binding Kind}" Tone="Neutral" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" FontSize="{DynamicResource SupportFontSize}" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Detail}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/>
+                        </StackPanel>
+                        <Button Grid.Column="3" Content="Remove" Click="KeepRemove_Click" Tag="{Binding}" Style="{StaticResource TextButton}" VerticalAlignment="Center" AutomationProperties.Name="{Binding RemoveLabel}"/>
+                      </Grid>
+                    </Border>
+                  </DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBox x:Name="KeepCategorySearch" Style="{StaticResource SearchBox}" Tag="Find a kind of item to never clean…" TextChanged="KeepCategorySearch_Changed" Margin="0,8,0,0" AutomationProperties.Name="Find a kind of item to never clean"/>
+                <ItemsControl x:Name="KeepCategoryMatches" Focusable="False" Margin="0,4,0,0">
+                  <ItemsControl.ItemTemplate><DataTemplate>
+                    <Grid Margin="14,2,0,2"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Name}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                      <Button Grid.Column="1" Content="Never clean" Click="KeepCategoryAdd_Click" Tag="{Binding}" Style="{StaticResource TextButton}" AutomationProperties.Name="{Binding AddLabel}"/>
+                    </Grid>
+                  </DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Border Style="{StaticResource RowDivider}" Margin="6,12,6,0"/>
+                <Grid Margin="0,12,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Also clean these folders" Style="{StaticResource RowName}"/><local:HelpMark Style="{StaticResource HelpMark}" Margin="8,0,0,0" AutomationProperties.Name="More about your own folders" HelpText="Folders of your own that Hush may clean too, such as a render cache or an old export folder. Choose which files (for example *.tmp;*.log, or * for every file) and how old they must be, then pick the folder. Scans list what matches as Review items under Your Own Folders: nothing is ticked until you choose it. Hush refuses a drive, your personal folders (Documents, Pictures, Desktop, Downloads, synced cloud folders and the like), Windows, Program Files, your profile folder and links."/></StackPanel>
+                    <TextBlock x:Name="OwnFoldersSummary" Style="{StaticResource RowLine}"/>
+                  </StackPanel>
+                </Grid>
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="10"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBox x:Name="OwnPatternBox" Style="{StaticResource SearchBox}" Text="*" Tag="Which files, like *.tmp;*.log" VerticalAlignment="Center" AutomationProperties.Name="Which files to clean in the folder"/>
+                  <Border Style="{StaticResource ChoicePill}" Grid.Column="2" VerticalAlignment="Center">
+                    <local:SegmentPanel Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16">
+                      <RadioButton x:Name="OwnAge0" GroupName="OwnAge" Content="Any age" Tag="0" Style="{StaticResource ChoiceChip}" AutomationProperties.Name="Files of any age"/>
+                      <RadioButton x:Name="OwnAge7" GroupName="OwnAge" Content="7 days" Tag="7" Style="{StaticResource ChoiceChip}" AutomationProperties.Name="Files older than 7 days"/>
+                      <RadioButton x:Name="OwnAge30" GroupName="OwnAge" Content="30 days" Tag="30" Style="{StaticResource ChoiceChip}" IsChecked="True" AutomationProperties.Name="Files older than 30 days"/>
+                      <RadioButton x:Name="OwnAge90" GroupName="OwnAge" Content="90 days" Tag="90" Style="{StaticResource ChoiceChip}" AutomationProperties.Name="Files older than 90 days"/>
+                    </local:SegmentPanel>
+                  </Border>
+                  <Button x:Name="OwnAddFolderButton" Grid.Column="4" Content="Add a folder…" Click="OwnAddFolder_Click" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="14,0" VerticalAlignment="Center" AutomationProperties.Name="Add a folder of your own to clean"/>
+                </Grid>
+                <TextBlock x:Name="OwnFoldersNote" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,10,0,0"/>
+                <ItemsControl x:Name="OwnFolderList" Focusable="False" Margin="0,8,0,10">
+                  <ItemsControl.ItemTemplate><DataTemplate>
+                    <Border CornerRadius="10" Background="{DynamicResource RaisedBrush}" Padding="14,8" Margin="0,3">
+                      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" FontSize="{DynamicResource SupportFontSize}" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Detail}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Remove" Click="OwnRemove_Click" Tag="{Binding}" Style="{StaticResource TextButton}" VerticalAlignment="Center" AutomationProperties.Name="{Binding RemoveLabel}"/>
+                      </Grid>
+                    </Border>
+                  </DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Expander>
             <!-- Open apps (owner, November 20, 2026): the list shows straight away (it is read once the page has faded in, with the other live readings). -->
             <Expander x:Name="SettingsProcessSection" Style="{StaticResource SettingsGroup}" IsExpanded="True" AutomationProperties.Name="Open apps">
               <Expander.Header>
-                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                   <StackPanel Orientation="Horizontal"><TextBlock Text="Open Apps" Style="{StaticResource SectionLabel}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Apps with a window open right now, and helpers that closed apps left running. Ending one asks it to close first, so it can offer to save; anything unsaved in it can be lost." AutomationProperties.Name="More about Open apps"/></StackPanel>
+                  <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource PlainLine}" local:PlainLine.Key="Settings:OpenApps"/>
                 </Grid>
               </Expander.Header>
               <StackPanel>
@@ -1053,7 +1135,8 @@
             </StackPanel>
             <!-- About Hush (both modes; owner's pick): version with Check for updates, the terms and support; the wordmark still opens the full About popup. -->
             <StackPanel x:Name="SettingsAboutGroup">
-              <TextBlock Text="About Hush" Style="{StaticResource SectionLabel}" Margin="4,0,4,8"/>
+              <TextBlock Text="About Hush" Style="{StaticResource SectionLabel}" Margin="4,0,4,0"/>
+              <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Settings:About" Margin="4,3,4,8"/>
               <Border CornerRadius="18" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1" Padding="18,2">
                 <StackPanel>
                   <Grid Margin="0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -1105,7 +1188,8 @@
               <!-- Tweaks Overview (Option B + Evening/Morning, November 25, 2026): 3-column status strip separated by floating-fading vertical dividers that never touch card edges, followed by smart suggestions. -->
               <StackPanel x:Name="TweaksOverview" Margin="0,14,0,4">
                 <TextBlock Text="Overview" Style="{StaticResource CardTitle}"/>
-                <TextBlock Text="1. Pick a suggestion or tab  ·  2. Flip switches ON to protect or turn off  ·  3. Click Review Changes (Undo puts anything back)." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,12"/>
+                <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tweaks:Overview"/>
+                <TextBlock Text="1. Pick a suggestion or tab  ·  2. Flip switches ON to protect or turn off  ·  3. Click Review Changes (Undo puts anything back)." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,6,0,12"/>
                 <Border CornerRadius="14" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1" Margin="0,0,0,12">
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -1147,6 +1231,7 @@
               <Expander.Header>
                 <StackPanel>
                   <StackPanel Orientation="Horizontal"><TextBlock Text="Startup" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Everything that starts with Windows, including the hidden kinds: apps in the registry and the Startup folders, scheduled tasks that run when you sign in, and services of other programs. Switch one on to stop it starting with Windows: apps are turned off like Task Manager does it, tasks are disabled, services are set to start only when needed. Nothing is uninstalled or deleted, every original is saved first and Undo puts it back. Items a policy owns, or that could stop Windows from starting, are shown but locked. Changes for all users, tasks and services need administrator mode." AutomationProperties.Name="More about Startup"/></StackPanel>
+                  <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tweaks:Startup"/>
                   <TextBlock x:Name="StartupSummary" Text="Open to see what starts with Windows" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                 </StackPanel>
               </Expander.Header>
@@ -1155,6 +1240,7 @@
                 <Border x:Name="StartupBootSummaryBar" Visibility="Collapsed" CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,9" Margin="0,0,0,10">
                   <TextBlock x:Name="StartupBootText" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource HeadingBrush}" VerticalAlignment="Center"/>
                 </Border>
+                <local:SummaryCard x:Name="StartupSummaryCard" TickSafe="StartupSummary_TickSafe"/>
                 <Border x:Name="StartupTabsBar" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,8" Visibility="Collapsed">
                   <ItemsControl x:Name="StartupSourceTabs" Focusable="False" ItemsPanel="{StaticResource IconTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource IconTabTemplate}"/>
                 </Border>
@@ -1174,11 +1260,13 @@
               <Expander.Header>
                 <StackPanel>
                   <StackPanel Orientation="Horizontal"><TextBlock Text="Services" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Windows services are helpers that start with Windows. A few are rarely needed (fax, Xbox, offline maps) and some are left behind by programs you removed. Hush lists the ones it knows most home PCs do not need (Xbox, telemetry, phone, mixed reality, old networking and more), whether they run now or only start when asked, and disables the ones you switch off. A switch that is ON means the service is enabled, as Windows has it now; OFF means Hush will disable it after you review and confirm. It never touches security, update, core network, sign-in or driver services. Each line shows when it starts and what it uses right now; Hush does not promise a speed-up. Every original setting is saved first and Undo puts it back. Changing needs administrator mode." AutomationProperties.Name="More about Services"/></StackPanel>
+                  <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tweaks:Services"/>
                   <TextBlock x:Name="ServicesSummary" Text="Open to see what you can turn off" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                 </StackPanel>
               </Expander.Header>
               <StackPanel Margin="0,6,0,8">
                 <TextBlock x:Name="ServicesHint" Text="Switch ON to disable after review — nothing changes until you confirm." FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,8"/>
+                <local:SummaryCard x:Name="ServicesSummaryCard" TickSafe="ServicesSummary_TickSafe"/>
                 <ItemsControl Grid.IsSharedSizeScope="True" x:Name="ServicesList" AlternationCount="200" ItemTemplate="{StaticResource ServiceTemplate}"><ItemsControl.GroupStyle><StaticResource ResourceKey="AdjustmentGroups"/></ItemsControl.GroupStyle></ItemsControl>
                 <TextBlock x:Name="ServicesEmpty" Text="No service on this PC needs a second look." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,12,0,0"/>
                 <local:WaitSteps x:Name="ServicesWait" Margin="0,8,0,0"/>
@@ -1195,11 +1283,13 @@
               <Expander.Header>
                 <StackPanel>
                   <StackPanel Orientation="Horizontal"><TextBlock Text="Scheduled Tasks" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Scheduled tasks are jobs Windows runs by itself at set times, at start-up or when you sign in. Some only collect usage data for Microsoft or check for app updates in the background, and some are left behind by programs you removed. Hush lists the ones it knows most home PCs do not need and turns off the ones you switch off: the task stays on the PC, it just no longer runs. A switch that is ON means the task is enabled, as Windows has it now; OFF means Hush will turn it off after you review and confirm. It never touches Windows Update, security, backup, restore or other system tasks. Hush does not promise a speed-up. Every original setting is saved first and Undo turns the tasks back on. Changing needs administrator mode." AutomationProperties.Name="More about Scheduled tasks"/></StackPanel>
+                  <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tweaks:Tasks"/>
                   <TextBlock x:Name="TasksSummary" Text="Open to see what you can turn off" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                 </StackPanel>
               </Expander.Header>
               <StackPanel Margin="0,6,0,8">
                 <TextBlock x:Name="TasksHint" Text="Switch a task ON to disable it after you review." FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,10"/>
+                <local:SummaryCard x:Name="TasksSummaryCard" TickSafe="TasksSummary_TickSafe"/>
                 <ItemsControl Grid.IsSharedSizeScope="True" x:Name="TasksList" AlternationCount="200" ItemTemplate="{StaticResource ServiceTemplate}"><ItemsControl.GroupStyle><StaticResource ResourceKey="AdjustmentGroups"/></ItemsControl.GroupStyle></ItemsControl>
                 <TextBlock x:Name="TasksEmpty" Text="No scheduled task on this PC needs a second look." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,12,0,0"/>
                 <local:WaitSteps x:Name="TasksWait" Margin="0,8,0,0"/>
@@ -1216,6 +1306,7 @@
               <Expander.Header>
                 <StackPanel>
                   <StackPanel Orientation="Horizontal"><TextBlock Text="Windows Tweaks" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Small changes to how Windows looks and behaves: the right-click menu, File Explorer, the taskbar and Start, and the ads and tips Windows shows. Switch one on to apply it after you review; switch it off to put the original back. Hush saves every original first. Some show only after File Explorer restarts or you sign out. Tweaks for all users need administrator mode. No Bing in search, widgets off and Edge in the background are in Privacy &amp; telemetry." AutomationProperties.Name="More about Windows tweaks"/></StackPanel>
+                  <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tweaks:Tweaks"/>
                   <TextBlock x:Name="TweaksSummary" Text="Open to see the tweaks" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                 </StackPanel>
               </Expander.Header>
@@ -1232,6 +1323,7 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="Privacy &amp; Telemetry" Style="{StaticResource CardTitle}"/>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tweaks:Privacy"/>
                     <TextBlock x:Name="PrivacySummary" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                   <Button x:Name="PrivacyApplyRecommendedButton" Grid.Column="1" Content="Apply recommended" Click="ActionRecommended_Click" Style="{StaticResource QuietButton}" Height="36" Padding="16,0" VerticalAlignment="Center" ToolTip="Stage every safe recommended privacy setting for review"/>
@@ -1389,24 +1481,31 @@
                 <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource RaisedBrush}"/><Setter TargetName="Action" Property="Style" Value="{StaticResource AccentOutlineButton}"/></Trigger>
               </DataTemplate.Triggers>
             </DataTemplate>
-            <!-- One Store app (owner, November 20, 2026: the Software Updates row): a soft rounded row, a colored letter tile, name and details, Reset and End as
-                 quiet text buttons and its own Uninstall button; the row takes the soft accent tint while the pointer is on it. -->
+            <!-- One Store app (Phase 4G, the Software Updates row): its own logo from its manifest (a letter tile until it arrives, or when it has none), name,
+                 publisher and date installed, the badge of its group (a lock when it is Leave alone), its size, and one More button that opens Uninstall / Reset /
+                 Close (owner, December 5, 2026: 'finish it'; recommended option taken). The row takes the soft accent tint while the pointer is on it. -->
             <DataTemplate x:Key="StoreAppTemplate">
               <Grid x:Name="RowRoot" Margin="0,2" Background="Transparent">
                 <Border x:Name="Row" CornerRadius="12" Background="{DynamicResource RaisedBrush}" BorderBrush="Transparent" BorderThickness="1"/>
                 <Grid Margin="14,10,12,10">
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <Border Width="38" Height="38" CornerRadius="10" Background="{Binding TileBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"><TextBlock Text="{Binding Initial}" FontSize="16" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="84"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <Grid Width="38" Height="38" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <Border x:Name="LetterTile" CornerRadius="10" Background="{Binding TileBrush}"><TextBlock Text="{Binding Initial}" FontSize="16" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                    <Image x:Name="OwnIcon" Source="{Binding Icon}" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed"/>
+                  </Grid>
                   <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
                     <TextBlock Text="{Binding Name}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
-                    <TextBlock Text="{Binding Detail}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/>
+                    <TextBlock Text="{Binding Meta}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/>
                   </StackPanel>
-                  <Button Grid.Column="2" Content="Reset" Click="ResetStoreApp_Click" Tag="{Binding}" Style="{StaticResource TextButton}" VerticalAlignment="Center" ToolTip="Put the app back to how it was when installed (its data is cleared)"/>
-                  <Button Grid.Column="3" Content="End" Click="EndStoreApp_Click" Tag="{Binding}" Style="{StaticResource TextButton}" VerticalAlignment="Center" ToolTip="Close the app if it is running"/>
-                  <Button Grid.Column="4" Content="Uninstall" Click="UninstallStoreApp_Click" Tag="{Binding}" Style="{StaticResource QuietButton}" Height="32" Padding="14,0" Margin="8,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding ActionName}"/>
+                  <Path Grid.Column="2" Width="16" Height="16" Stretch="None" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,6,0"
+                        Visibility="{Binding LockVisibility}" ToolTip="{Binding BadgeTip}" Data="M4.2,7.2 L11.8,7.2 Q13,7.2 13,8.4 L13,13.2 Q13,14.4 11.8,14.4 L4.2,14.4 Q3,14.4 3,13.2 L3,8.4 Q3,7.2 4.2,7.2 Z M5.4,7.2 L5.4,5 A2.6,2.6 0 0 1 10.6,5 L10.6,7.2"/>
+                  <local:StatusBadge Grid.Column="3" Text="{Binding BadgeText}" Tone="{Binding BadgeTone}" ToolTip="{Binding BadgeTip}" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="4" Text="{Binding SizeLabel}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                  <Button Grid.Column="5" Content="More" Click="StoreMore_Click" Tag="{Binding}" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="16,0" Margin="14,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding ActionName}"/>
                 </Grid>
               </Grid>
               <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding HasIcon}" Value="True"><Setter TargetName="LetterTile" Property="Visibility" Value="Collapsed"/><Setter TargetName="OwnIcon" Property="Visibility" Value="Visible"/></DataTrigger>
                 <Trigger SourceName="RowRoot" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource SoftAccentBrush}"/><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/></Trigger>
               </DataTemplate.Triggers>
             </DataTemplate>
@@ -1417,17 +1516,21 @@
                 <Border x:Name="Row" CornerRadius="12" Background="{DynamicResource RaisedBrush}" BorderBrush="Transparent" BorderThickness="1"/>
                 <Grid Margin="14,10,12,10">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <Border Width="38" Height="38" CornerRadius="10" Background="{Binding TileBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"><TextBlock Text="{Binding Initial}" FontSize="16" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                  <Grid Width="38" Height="38" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <Border x:Name="LetterTile" CornerRadius="10" Background="{Binding TileBrush}"><TextBlock Text="{Binding Initial}" FontSize="16" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                    <Image x:Name="OwnIcon" Source="{Binding Icon}" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed"/>
+                  </Grid>
                   <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
                     <TextBlock Text="{Binding Name}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
                     <TextBlock Text="{Binding Detail}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/>
                   </StackPanel>
                   <Button x:Name="RemoveButton" Grid.Column="2" Content="{Binding ActionLabel}" Click="RemoveExtension_Click" Tag="{Binding}" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="16,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding ActionName}"/>
-                  <TextBlock x:Name="LockedNote" Grid.Column="2" Text="Locked by a policy" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                  <local:StatusBadge x:Name="LockedNote" Grid.Column="2" Text="Locked by a policy" Tone="Neutral" Visibility="Collapsed"/>
                 </Grid>
               </Grid>
               <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Locked}" Value="True"><Setter TargetName="RemoveButton" Property="Visibility" Value="Collapsed"/><Setter TargetName="LockedNote" Property="Visibility" Value="Visible"/></DataTrigger>
+                <DataTrigger Binding="{Binding HasIcon}" Value="True"><Setter TargetName="LetterTile" Property="Visibility" Value="Collapsed"/><Setter TargetName="OwnIcon" Property="Visibility" Value="Visible"/></DataTrigger>
                 <Trigger SourceName="RowRoot" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource SoftAccentBrush}"/><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/></Trigger>
               </DataTemplate.Triggers>
             </DataTemplate>
@@ -1441,6 +1544,55 @@
                 </StackPanel>
                 <Button Grid.Column="1" Content="Restore" Click="RestoreBackup_Click" Tag="{Binding}" Style="{StaticResource TextButton}" VerticalAlignment="Center" AutomationProperties.Name="{Binding RestoreName}"/>
                 <Button Grid.Column="2" Content="Delete" Click="DeleteBackup_Click" Tag="{Binding}" Style="{StaticResource TextButton}" VerticalAlignment="Center" AutomationProperties.Name="{Binding DeleteName}"/>
+              </Grid>
+            </DataTemplate>
+            <!-- Phase 5 (3-4): one thing Hush changed (Tools > Changes and Undo): the kind's line icon, what it is and when, and the one button that hands it to the
+                 code that owns its Undo or Restore. The Software Updates row look. -->
+            <DataTemplate x:Key="ChangeTemplate">
+              <Grid x:Name="RowRoot" Margin="0,2" Background="Transparent">
+                <Border x:Name="Row" CornerRadius="12" Background="{DynamicResource RaisedBrush}" BorderBrush="Transparent" BorderThickness="1"/>
+                <Grid Margin="14,10,12,10">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <Border Width="38" Height="38" CornerRadius="10" Background="{DynamicResource SoftAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <Path Data="{Binding Icon}" Width="20" Height="20" Stretch="Uniform" Stroke="{DynamicResource TealTextBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock Text="{Binding Name}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                    <TextBlock Text="{Binding Meta}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Meta}"/>
+                  </StackPanel>
+                  <Button x:Name="ActionButton" Grid.Column="2" Content="{Binding Action}" Click="ChangeAction_Click" Tag="{Binding}" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="16,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding ActionName}"/>
+                </Grid>
+              </Grid>
+              <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding HasAction}" Value="False"><Setter TargetName="ActionButton" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                <Trigger SourceName="RowRoot" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource SoftAccentBrush}"/><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/></Trigger>
+              </DataTemplate.Triggers>
+            </DataTemplate>
+            <!-- Phase 5 (3-4): one kind of item in Cleaning History: its name, a share-of-total bar and the logged size. -->
+            <DataTemplate x:Key="CleanKindTemplate">
+              <Grid Margin="0,5">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="*"/><ColumnDefinition Width="96"/></Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Name}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" VerticalAlignment="Center"/>
+                <Grid Grid.Column="1" Height="6" VerticalAlignment="Center" Margin="12,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="{Binding ShareStar}"/><ColumnDefinition Width="{Binding RestStar}"/></Grid.ColumnDefinitions>
+                  <Border Grid.ColumnSpan="2" CornerRadius="3" Background="{DynamicResource GlassEdgeBrush}"/>
+                  <Border CornerRadius="3" Background="{DynamicResource TealTextBrush}"/>
+                </Grid>
+                <TextBlock Grid.Column="2" Text="{Binding SizeLabel}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+              </Grid>
+            </DataTemplate>
+            <!-- Phase 5 (3-4): one clean in Cleaning History: when, about how much, how many items and the largest kinds. Nothing to press. -->
+            <DataTemplate x:Key="CleanRunTemplate">
+              <Grid Margin="0,2">
+                <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}"/>
+                <Grid Margin="16,10,16,10">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock Text="{Binding Name}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}"/>
+                    <TextBlock Text="{Binding Meta}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Meta}"/>
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="{Binding SizeLabel}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                </Grid>
               </Grid>
             </DataTemplate>
           </Grid.Resources>
@@ -1501,10 +1653,16 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="Programs" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Every desktop program Windows lists as installed. Uninstall runs the program's own uninstaller first (Windows may ask for permission), then Hush looks for what it left behind: folders, registry settings, shortcuts and start-up entries. You see the list grouped by kind and choose what goes. Only clear matches are ticked for you. Everything is backed up before it is removed, so it can be restored below. Items for all users need administrator mode." AutomationProperties.Name="More about Programs"/></StackPanel>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Programs"/>
                     <TextBlock x:Name="ProgramsSummary" Text="Open to see your installed programs" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
+                  <!-- Phase 4C (owner's pick A of the 4C mockup): icon tabs Installed | Removed programs, the Software Updates look. -->
+                  <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,10">
+                    <ItemsControl x:Name="ProgramsViewTabs" Focusable="False" ItemsPanel="{StaticResource IconTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource IconTabTemplate}"/>
+                  </Border>
+                  <StackPanel x:Name="ProgramsInstalledView">
                   <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <!-- Owner's pick: largest first, with a switch to name or date installed; the sort sits at the left in the top-bar pill (SortPill rule). -->
                     <Border Style="{StaticResource SortPill}">
@@ -1525,6 +1683,63 @@
                     <Button x:Name="RefreshProgramsButton" Content="Refresh" Click="RefreshPrograms_Click" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" Margin="-14,0,0,0" AutomationProperties.Name="Read the installed programs again"/>
                     <Button x:Name="UninstallSelectedButton" Grid.Column="2" Content="Uninstall selected" Click="UninstallSelected_Click" Style="{StaticResource AccentOutlineButton}" Padding="18,0" IsEnabled="False" AutomationProperties.Name="Uninstall the ticked programs one after another"/>
                   </Grid>
+                  </StackPanel>
+                  <!-- Removed programs (Phase 4C): what programs removed outside Hush left behind, one row per program that opens to its traces and their proof. -->
+                  <StackPanel x:Name="ProgramsRemovedView" Visibility="Collapsed">
+                    <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <TextBox x:Name="HuntSearch" Style="{StaticResource SearchBox}" Tag="Search by a program or company name…" KeyDown="HuntSearch_KeyDown" TextChanged="HuntSearch_Changed" AutomationProperties.Name="Search everything a program or company left, by name"/>
+                      <Button x:Name="HuntLookButton" Grid.Column="1" Content="Look" Click="HuntLook_Click" Style="{StaticResource AccentOutlineButton}" Height="36" Padding="18,0" Margin="12,0,0,0" AutomationProperties.Name="Look for what removed programs left, or for the name typed"/>
+                    </Grid>
+                    <local:WaitSteps x:Name="HuntWait" Margin="0,4,0,8"/>
+                    <TextBlock x:Name="HuntStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,4,0,8"/>
+                    <local:SummaryCard x:Name="HuntSummaryCard" Margin="0,4,0,12" TickSafe="HuntSummary_TickSafe"/>
+                    <ItemsControl x:Name="HuntList">
+                      <ItemsControl.ItemTemplate><DataTemplate>
+                        <StackPanel Margin="0,2">
+                          <Grid x:Name="RowRoot" Background="Transparent">
+                            <Border x:Name="Row" CornerRadius="12" Background="{DynamicResource RaisedBrush}" BorderBrush="Transparent" BorderThickness="1"/>
+                            <Grid Margin="12,10,10,10">
+                              <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="76"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                              <CheckBox IsThreeState="False" IsChecked="{Binding Checked, Mode=TwoWay}" IsEnabled="{Binding CanCheck}" VerticalAlignment="Center" AutomationProperties.Name="{Binding SelectName}"/>
+                              <Border Grid.Column="1" Width="38" Height="38" CornerRadius="10" Background="{Binding TileBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"><TextBlock Text="{Binding Initial}" FontSize="16" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                              <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,10,0">
+                                <TextBlock Text="{Binding Name}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                <TextBlock Text="{Binding Detail}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                              </StackPanel>
+                              <local:StatusBadge Grid.Column="3" Text="{Binding BadgeText}" Tone="{Binding BadgeTone}" VerticalAlignment="Center"/>
+                              <TextBlock Grid.Column="4" Text="{Binding SizeText}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                              <ToggleButton Grid.Column="5" Style="{StaticResource TopicHeader}" IsChecked="{Binding IsOpen, Mode=TwoWay}" Margin="8,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding OpenName}"><TextBlock/></ToggleButton>
+                            </Grid>
+                          </Grid>
+                          <local:AccordionBody Expanded="{Binding IsOpen}" IsEnabled="{Binding Expanded, RelativeSource={RelativeSource Self}}">
+                            <ItemsControl ItemsSource="{Binding Rows}">
+                              <ItemsControl.ItemTemplate><DataTemplate>
+                                <Border Margin="30,4,0,0" CornerRadius="10" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1" Padding="10,8">
+                                  <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <CheckBox IsChecked="{Binding Checked, Mode=TwoWay}" IsEnabled="{Binding CanCheck}" VerticalAlignment="Top" Margin="0,2,0,0" AutomationProperties.Name="{Binding Title}"/>
+                                    <StackPanel Grid.Column="1" Margin="0,0,10,0">
+                                      <TextBlock Text="{Binding Title}" FontSize="{DynamicResource SupportFontSize}" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FullPath}"/>
+                                      <TextBlock Text="{Binding Detail}" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                      <TextBlock Text="{Binding Proof}" FontSize="13" Foreground="{DynamicResource FaintBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <local:StatusBadge Grid.Column="2" Text="{Binding BadgeText}" Tone="{Binding BadgeTone}" VerticalAlignment="Top"/>
+                                  </Grid>
+                                </Border>
+                              </DataTemplate></ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </local:AccordionBody>
+                        </StackPanel>
+                        <DataTemplate.Triggers>
+                          <Trigger SourceName="RowRoot" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource SoftAccentBrush}"/><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/></Trigger>
+                        </DataTemplate.Triggers>
+                      </DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="HuntEmpty" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                    <Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <TextBlock Text="Nothing is ticked for you. Everything is backed up before it is removed." FontSize="13" Foreground="{DynamicResource FaintBrush}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                      <Button x:Name="HuntRemoveButton" Grid.Column="1" Content="Remove selected" Click="HuntRemove_Click" Style="{StaticResource AccentOutlineButton}" Padding="18,0" IsEnabled="False" AutomationProperties.Name="Remove the ticked leftovers, backed up first"/>
+                    </Grid>
+                  </StackPanel>
                   <!-- Kept backups of removed leftovers (closed at first). -->
                   <StackPanel x:Name="BackupsPanel" Visibility="Collapsed" Margin="0,14,0,0">
                     <ToggleButton x:Name="BackupsToggle" Style="{StaticResource TopicHeader}">
@@ -1536,27 +1751,52 @@
                   </StackPanel>
                 </StackPanel>
               </Expander>
-              <!-- Store apps: this account's Store apps (never the ones Windows needs). -->
+              <!-- Store apps: this account's Store apps (never the ones Windows needs). Phase 4G: the Software Updates rows, the summary card on top, a Size / Name /
+                   Date installed switch at the left of the top row, the search at its right, and one More menu for the whole list. -->
               <Expander x:Name="ToolsStoreSection" Style="{StaticResource ToolSection}" AutomationProperties.Name="Store apps" Expanded="StoreApps_Expanded" Collapsed="TopicCard_Collapsed">
                 <Expander.Header>
-                  <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
-                    <StackPanel VerticalAlignment="Center">
-                      <StackPanel Orientation="Horizontal"><TextBlock Text="Store Apps" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Apps from the Microsoft Store installed for your account. Uninstall removes one for your account. Reset puts it back to how it was when you installed it, which clears its data (the same as Settings > Apps > Advanced options > Reset). End closes it if it is running. Apps that are part of Windows are never listed. Each one asks first." AutomationProperties.Name="More about Store apps"/></StackPanel>
-                      <TextBlock x:Name="StoreAppsSummary" Text="Open to see your Store apps" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
-                    </StackPanel>
-                    <TextBox x:Name="StoreAppsSearch" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Tag="Find a Store app…" TextChanged="StoreAppsSearch_Changed" AutomationProperties.Name="Find a Store app"/>
-                  </Grid>
+                  <StackPanel VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Store Apps" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Apps from Windows' own Store installed for your account. More opens three actions: Uninstall removes one for your account, with its data. Reset puts it back to how it was when you installed it, which clears its data (the same as Windows' own Reset in Settings > Apps). Close ends it if it is running. Apps that are part of Windows are never listed; apps Windows or another app needs, or that your organization added, offer only Close. Each one asks first." AutomationProperties.Name="More about Store apps"/></StackPanel>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Store"/>
+                    <TextBlock x:Name="StoreAppsSummary" Text="Open to see your Store apps" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                  </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
-                  <Grid Margin="0,4,0,8">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <local:WaitSteps x:Name="StoreWait"/>
-                    <Button x:Name="StoreAppsCancelButton" Grid.Column="1" Content="Cancel" Click="StoreAppsCancel_Click" Style="{StaticResource QuietButton}" Height="34" Padding="16,0" Margin="12,0,0,0" VerticalAlignment="Top" Visibility="Collapsed"/>
+                  <local:WaitSteps x:Name="StoreWait" Margin="0,4,0,8"/>
+                  <local:SummaryCard x:Name="StoreSummaryCard" Margin="0,4,0,12"/>
+                  <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Border x:Name="StoreSortBar" Style="{StaticResource SortPill}" Visibility="Collapsed" Margin="0,0,14,0">
+                      <local:SegmentPanel Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16" AutomationProperties.Name="Sort Store apps by">
+                        <Button x:Name="StoreSortSizeButton" Content="Size" Tag="size" Click="StoreAppsSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort Store apps by size"/>
+                        <Button x:Name="StoreSortNameButton" Content="Name" Tag="name" Click="StoreAppsSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort Store apps by name"/>
+                        <Button x:Name="StoreSortDateButton" Content="Date installed" Tag="date" Click="StoreAppsSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort Store apps by the date they were installed, newest first"/>
+                      </local:SegmentPanel>
+                    </Border>
+                    <TextBox x:Name="StoreAppsSearch" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Tag="Find a Store app…" TextChanged="StoreAppsSearch_Changed" AutomationProperties.Name="Find a Store app"/>
                   </Grid>
-                  <ItemsControl x:Name="StoreAppsList" AlternationCount="2000" ItemTemplate="{StaticResource StoreAppTemplate}"><ItemsControl.GroupStyle><StaticResource ResourceKey="AdjustmentGroups"/></ItemsControl.GroupStyle></ItemsControl>
+                  <ItemsControl x:Name="StoreAppsList" ItemTemplate="{StaticResource StoreAppTemplate}"/>
+                  <TextBlock x:Name="StoreAppsEmpty" Text="No Store app matches." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,12,0,0"/>
                   <TextBlock x:Name="StoreAppsStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,12,0,0"/>
                   <Button x:Name="RefreshStoreAppsButton" Content="Refresh" Click="RefreshStoreApps_Click" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" HorizontalAlignment="Left" Margin="-14,12,0,0" AutomationProperties.Name="Read the Store apps again"/>
+                  <!-- The one More menu (never a popup per row): it opens under the pressed row's More button. Each action says in one line what it does. -->
+                  <Popup x:Name="StoreMorePopup" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" HorizontalOffset="-230">
+                    <Border Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="6" Margin="14,4,14,18">
+                      <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.35" Color="#000000"/></Border.Effect>
+                      <StackPanel Width="300">
+                        <TextBlock x:Name="StoreMenuTitle" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="14,8,14,4"/>
+                        <TextBlock x:Name="StoreMenuLocked" Visibility="Collapsed" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="14,0,14,6"/>
+                        <Button x:Name="StoreMenuUninstallButton" Style="{StaticResource MenuAction}" Click="StoreMenuUninstall_Click" AutomationProperties.Name="Uninstall this app">
+                          <StackPanel><TextBlock Text="Uninstall" FontWeight="SemiBold"/><TextBlock Text="Removes it for your account, with its data." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+                        </Button>
+                        <Button x:Name="StoreMenuResetButton" Style="{StaticResource MenuAction}" Click="StoreMenuReset_Click" AutomationProperties.Name="Reset this app">
+                          <StackPanel><TextBlock Text="Reset" FontWeight="SemiBold"/><TextBlock Text="Back to how it was installed; its settings and data are cleared." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+                        </Button>
+                        <Button x:Name="StoreMenuCloseButton" Style="{StaticResource MenuAction}" Click="StoreMenuClose_Click" AutomationProperties.Name="Close this app">
+                          <StackPanel><TextBlock Text="Close" FontWeight="SemiBold"/><TextBlock Text="Ends it if it is running; unsaved work in it is lost." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+                        </Button>
+                      </StackPanel>
+                    </Border>
+                  </Popup>
                 </StackPanel>
               </Expander>
               <!-- Browser extensions: per browser and profile. -->
@@ -1564,11 +1804,13 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="Browser Extensions" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="The extensions in each browser and profile on this PC. For Firefox and browsers built like it, Hush removes the extension itself while the browser is closed (its file is backed up first). Chrome, Edge, Brave, Vivaldi and Opera protect their extension settings, so a file removed behind their back can come back: for those Hush opens the browser's own Extensions page at that extension, where one click removes it for good. If you sync your browser, a removed extension may come back from your account; turn off extension sync first. Extensions a policy installed are locked." AutomationProperties.Name="More about Browser extensions"/></StackPanel>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Extensions"/>
                     <TextBlock x:Name="ExtensionsSummary" Text="Open to see your browser extensions" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
                   <!-- One icon tab per browser that has extensions (owner, November 20, 2026: the Software Updates layout); the badge counts its extensions. -->
+                  <local:SummaryCard x:Name="ExtensionsSummaryCard" Margin="0,4,0,12"/>
                   <Border x:Name="ExtensionTabsBar" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,8" Visibility="Collapsed">
                     <ItemsControl x:Name="ExtensionBrowserTabs" Focusable="False" ItemsPanel="{StaticResource IconTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource IconTabTemplate}"/>
                   </Border>
@@ -1584,7 +1826,7 @@
                 <Expander.Header>
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"><TextBlock Text="Software Updates" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Hush asks Windows which of your programs and device drivers have a newer version. Programs come from each publisher's official source through Windows' own app installer; drivers come from Windows Update for the devices in this PC (graphics, Bluetooth, audio, network and the rest). Each line shows the version you have and the new one. Tick what you want and press Update: programs update one by one, quietly; drivers need administrator mode and Windows may ask for a restart. The publisher's license is accepted for you. Nothing updates unless you press Update." AutomationProperties.Name="More about Software Updates"/></StackPanel>
+                    <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><TextBlock Text="Software Updates" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Hush asks Windows which of your programs and device drivers have a newer version. Programs come from each publisher's official source through Windows' own app installer; drivers come from Windows Update for the devices in this PC (graphics, Bluetooth, audio, network and the rest). Each line shows the version you have and the new one. Tick what you want and press Update: programs update one by one, quietly; drivers need administrator mode and Windows may ask for a restart. The publisher's license is accepted for you. Nothing updates unless you press Update." AutomationProperties.Name="More about Software Updates"/></StackPanel><TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Updates"/></StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,0">
                       <StackPanel x:Name="UpdatesProgressWrap" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed" Margin="0,0,12,0">
                         <Border Width="136" Height="5" CornerRadius="2.5" Background="{DynamicResource GlassEdgeBrush}" VerticalAlignment="Center" ClipToBounds="True">
@@ -1617,6 +1859,22 @@
                     <Button x:Name="UpdateSelectedButton" Grid.Column="3" Content="Update selected" Click="UpdateSelected_Click" Style="{StaticResource AccentOutlineButton}" Height="38" Padding="18,0" VerticalAlignment="Center" IsEnabled="False"/>
                   </Grid>
                   <TextBlock x:Name="UpdatesEmpty" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,10,0,4"/>
+                  <!-- Phase 4G: the Store apps tab. Windows gives a desktop program no supported way to check Store apps quietly, so this one honest row says so
+                       and opens the Store's own updates page. Hush never pretends to check them. -->
+                  <Grid x:Name="StoreUpdatesRow" Margin="0,2" Visibility="Collapsed">
+                    <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}"/>
+                    <Grid Margin="14,12,12,12">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <Border Width="38" Height="38" CornerRadius="10" Background="{DynamicResource AccentSelectedBrush}" BorderBrush="{DynamicResource AccentSelectedEdgeBrush}" BorderThickness="1" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <local:GlyphIcon Data="M5 8 H19 L18 20 H6 Z M9 8 V6.5 A3 3 0 0 1 15 6.5 V8" Stroke="{DynamicResource TealTextBrush}" Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Border>
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <TextBlock x:Name="StoreUpdatesTitle" Text="Store apps update in Windows' own Store" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextWrapping="Wrap"/>
+                        <TextBlock Text="Windows lets only the Store look for their updates, so Hush does not check them." FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                      </StackPanel>
+                      <Button x:Name="OpenStoreUpdatesButton" Grid.Column="2" Content="Open Store updates" Click="OpenStoreUpdates_Click" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="16,0" VerticalAlignment="Center" AutomationProperties.Name="Open the Store's own updates page"/>
+                    </Grid>
+                  </Grid>
                   <ItemsControl x:Name="UpdatesList" AlternationCount="2000">
                     <ItemsControl.ItemTemplate><DataTemplate>
                       <!-- One update that waits: a soft accent fill and edge, its icon (a device icon for a driver, a colored letter for a program), the version change, a
@@ -1644,13 +1902,8 @@
                             <TextBlock Text="{Binding Name}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
                             <TextBlock Text="{Binding Detail}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" ToolTip="{Binding Detail}"/>
                           </StackPanel>
-                          <Border Grid.Column="3" CornerRadius="11" Height="22" Padding="9,0" Background="{DynamicResource GoodSoftBrush}" BorderBrush="{DynamicResource GoodBrush}" BorderThickness="1" VerticalAlignment="Center" Visibility="{Binding NewVisibility}">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                              <Ellipse Width="6" Height="6" Fill="{DynamicResource GoodBrush}" VerticalAlignment="Center"/>
-                              <TextBlock Text="New" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource GoodBrush}" Margin="6,0,0,1" VerticalAlignment="Center"/>
-                            </StackPanel>
-                          </Border>
-                          <TextBlock Grid.Column="3" Text="Updated" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource GoodBrush}" VerticalAlignment="Center" Visibility="{Binding DoneVisibility}"/>
+                          <local:StatusBadge Grid.Column="3" Text="New" Tone="New" Visibility="{Binding NewVisibility}"/>
+                          <local:StatusBadge Grid.Column="3" Text="Updated" Tone="Good" Visibility="{Binding DoneVisibility}"/>
                           <Button Grid.Column="4" Content="{Binding ButtonText}" Click="UpdateRow_Click" Tag="{Binding}" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="16,0" Margin="12,0,0,0" VerticalAlignment="Center" IsEnabled="{Binding CanPress}" Visibility="{Binding UpdateVisibility}" AutomationProperties.Name="{Binding ButtonName}"/>
                         </Grid>
                       </Grid>
@@ -1685,6 +1938,7 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="Device Repair" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Fixes Bluetooth that stopped working. Hush first checks, without changing anything: is the adapter there and working, which driver it has, are Bluetooth's services on (including any Hush itself turned off earlier), and which old devices are left over. Then it offers the fixes one at a time, gentlest first, and checks again after each: a quick repair (services back on, adapter restarted), reinstalling the driver, removing old devices you choose, and as a last resort a force clean for devices Windows refuses to remove (their pairing is backed up first). Every fix asks first and needs administrator mode." AutomationProperties.Name="More about Device Repair"/></StackPanel>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Repair"/>
                     <TextBlock x:Name="RepairSummary" Text="Open to check Bluetooth" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
@@ -1706,21 +1960,18 @@
                               <Border CornerRadius="1.5" Background="{DynamicResource TealTextBrush}" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform ScaleX="0" ScaleY="1"/></Border.RenderTransform></Border>
                             </Border>
                           </StackPanel>
-                          <Grid Grid.Column="2" Height="24" VerticalAlignment="Center" Visibility="{Binding ChipVisible}">
-                            <Border x:Name="ChipFill" CornerRadius="12" Background="{DynamicResource MutedBrush}" Opacity="0.14"/>
-                            <TextBlock x:Name="ChipText" Text="{Binding Chip}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" Margin="10,0,10,1" VerticalAlignment="Center"/>
-                          </Grid>
+                          <local:StatusBadge x:Name="Chip" Grid.Column="2" Text="{Binding Chip}" Tone="Neutral" Visibility="{Binding ChipVisible}"/>
                         </Grid>
                       </Grid>
                       <DataTemplate.Triggers>
                         <DataTrigger Binding="{Binding IsCurrent}" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource SoftAccentBrush}"/><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/>
-                          <Setter TargetName="ChipFill" Property="Background" Value="{DynamicResource TealTextBrush}"/><Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource TealTextBrush}"/></DataTrigger>
+                          <Setter TargetName="Chip" Property="Tone" Value="New"/></DataTrigger>
                         <DataTrigger Binding="{Binding State}" Value="done"><Setter TargetName="NumberDisc" Property="Fill" Value="{DynamicResource GoodBrush}"/><Setter TargetName="NumberDisc" Property="Opacity" Value="0.2"/><Setter TargetName="NumberText" Property="Foreground" Value="{DynamicResource GoodBrush}"/>
-                          <Setter TargetName="ChipFill" Property="Background" Value="{DynamicResource GoodBrush}"/><Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource GoodBrush}"/></DataTrigger>
-                        <DataTrigger Binding="{Binding State}" Value="failed"><Setter TargetName="ChipFill" Property="Background" Value="{DynamicResource MeterWarnBrush}"/><Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource MeterWarnBrush}"/></DataTrigger>
+                          <Setter TargetName="Chip" Property="Tone" Value="Good"/></DataTrigger>
+                        <DataTrigger Binding="{Binding State}" Value="failed"><Setter TargetName="Chip" Property="Tone" Value="Check"/></DataTrigger>
                         <DataTrigger Binding="{Binding State}" Value="notneeded"><Setter TargetName="StepTitle" Property="Foreground" Value="{DynamicResource MutedBrush}"/></DataTrigger>
                         <MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Risky}" Value="True"/><Condition Binding="{Binding IsCurrent}" Value="True"/></MultiDataTrigger.Conditions>
-                          <Setter TargetName="ChipFill" Property="Background" Value="{DynamicResource CleanTextBrush}"/><Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource CleanTextBrush}"/></MultiDataTrigger>
+                          <Setter TargetName="Chip" Property="Tone" Value="Risk"/></MultiDataTrigger>
                       </DataTemplate.Triggers>
                     </DataTemplate></ItemsControl.ItemTemplate>
                   </ItemsControl>
@@ -1756,6 +2007,7 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="Duplicate &amp; Large Files" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Finds files that are exact copies of each other (the same content, checked byte for byte through a fingerprint, not just the same name) and the largest files in the folders you choose. Nothing is ticked for you, and Hush never lets you tick every copy of a file. What you remove goes to the Recycle Bin, so you can get it back. Windows, Program Files and ProgramData are skipped unless you choose them yourself." AutomationProperties.Name="More about Duplicate and Large Files"/></StackPanel>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Duplicates"/>
                     <TextBlock x:Name="DuplicatesSummary" Text="Choose folders to look in" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
@@ -1797,11 +2049,7 @@
                   </StackPanel>
                   <local:WaitSteps x:Name="DuplicatesWait" Margin="0,12,0,0"/>
                   <!-- Results: a summary first, then the copies and big files. -->
-                  <UniformGrid x:Name="DuplicateSummaryTiles" Columns="3" Margin="-4,14,-4,0" Visibility="Collapsed">
-                    <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}" Margin="4" Padding="14,10"><StackPanel><TextBlock x:Name="DuplicateCopiesValue" FontSize="22" FontWeight="Light" Foreground="{DynamicResource HeadingBrush}"/><TextBlock x:Name="DuplicateCopiesLabel" FontSize="13" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
-                    <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}" Margin="4" Padding="14,10"><StackPanel><TextBlock x:Name="DuplicateLargeValue" FontSize="22" FontWeight="Light" Foreground="{DynamicResource HeadingBrush}"/><TextBlock x:Name="DuplicateLargeLabel" FontSize="13" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
-                    <Border CornerRadius="12" Background="{DynamicResource SoftAccentBrush}" Margin="4" Padding="14,10"><StackPanel><TextBlock x:Name="DuplicateFreeValue" FontSize="22" FontWeight="Light" Foreground="{DynamicResource TealTextBrush}"/><TextBlock x:Name="DuplicateFreeLabel" FontSize="13" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
-                  </UniformGrid>
+                  <local:SummaryCard x:Name="DuplicateSummaryCard" Margin="0,14,0,0"/>
                   <TextBlock x:Name="DuplicatesEmptyResult" Text="No copies or big files found in those places." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" Margin="0,12,0,0"/>
                   <ItemsControl x:Name="DuplicateResultsList" AlternationCount="4000" Margin="0,8,0,0">
                     <ItemsControl.ItemTemplate><DataTemplate>
@@ -1824,7 +2072,8 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="Registry" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Full backups: a copy of this account's whole registry (and, in administrator mode, the all-users software part), made by Windows' own export. Hush makes one before each registry clean unless you turn that off, and keeps the newest five. Restoring puts the saved values back; keys created since then stay, and a restart is best afterwards. Search: finds a word in key names, value names and text values. You choose what to delete; each one is exported first. Places Windows needs are shown but can never be deleted, and all-users ones need administrator mode." AutomationProperties.Name="More about Registry"/></StackPanel>
-                    <TextBlock x:Name="RegistrySummary" Text="Full backups and search" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Registry"/>
+                    <TextBlock x:Name="RegistrySummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
@@ -1859,6 +2108,7 @@
                     <CheckBox x:Name="RegistrySearchValues" Content="Value names" IsChecked="True" IsEnabled="True" Margin="0,0,20,0"/>
                     <CheckBox x:Name="RegistrySearchData" Content="Text values" IsChecked="True" IsEnabled="True"/>
                   </StackPanel>
+                  <local:SummaryCard x:Name="RegistrySearchSummary" Margin="0,12,0,0" TickSafe="RegistrySummary_TickSafe"/>
                   <ItemsControl x:Name="RegistryFindsList" AlternationCount="4000" Margin="0,8,0,0">
                     <ItemsControl.ItemTemplate><DataTemplate>
                       <Grid Margin="0,5"><Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -1881,7 +2131,8 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="Disk Check" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Check runs Windows' own disk check in read-only mode: it looks for file system errors and changes nothing. If it finds any, you can let Windows repair the drive the next time the PC starts, before anything uses it. Health is what each drive reports about itself to Windows. Checking needs administrator mode." AutomationProperties.Name="More about Disk Check"/></StackPanel>
-                    <TextBlock x:Name="DiskSummary" Text="Check your drives for errors" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Disk"/>
+                    <TextBlock x:Name="DiskSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
@@ -1894,10 +2145,7 @@
                     <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}"/>
                     <Grid Margin="14,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                       <TextBlock x:Name="DiskHealthText" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                      <Grid Grid.Column="1" Height="24" Margin="12,0,0,0" VerticalAlignment="Center">
-                        <Border x:Name="DiskHealthChipFill" CornerRadius="12" Background="{DynamicResource GoodBrush}" Opacity="0.14"/>
-                        <TextBlock x:Name="DiskHealthChip" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource GoodBrush}" Margin="10,0,10,1" VerticalAlignment="Center"/>
-                      </Grid>
+                      <local:StatusBadge x:Name="DiskHealthChip" Grid.Column="1" Tone="Good" Margin="12,0,0,0"/>
                     </Grid>
                   </Grid>
                   <ItemsControl x:Name="DiskDrivesList" Focusable="False">
@@ -1920,10 +2168,7 @@
                               <TextBlock Text="{Binding FreeText}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0"/>
                               <TextBlock Text="{Binding Line}" Visibility="{Binding LineVisible}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,0"/>
                             </StackPanel>
-                            <Grid x:Name="Chip" Grid.Column="2" Height="24" VerticalAlignment="Center" Margin="0,0,10,0" Visibility="{Binding ChipVisible}">
-                              <Border x:Name="ChipFill" CornerRadius="12" Background="{DynamicResource TealTextBrush}" Opacity="0.14"/>
-                              <TextBlock x:Name="ChipText" Text="{Binding Chip}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TealTextBrush}" Margin="10,0,10,1" VerticalAlignment="Center"/>
-                            </Grid>
+                            <local:StatusBadge x:Name="Chip" Grid.Column="2" Text="{Binding Chip}" Tone="New" Margin="0,0,10,0" Visibility="{Binding ChipVisible}"/>
                             <Button Grid.Column="3" Content="Check" Click="DiskCheck_Click" Tag="{Binding}" IsEnabled="{Binding CanCheck}" Style="{StaticResource QuietButton}" Height="34" Padding="18,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding CheckName}"/>
                           </Grid>
                           <Border Height="3" CornerRadius="1.5" Margin="58,8,0,0" Background="{DynamicResource GlassEdgeBrush}" Visibility="Collapsed" local:EasedProgress.ExpectedSeconds="120" local:EasedProgress.State="{Binding FillState}">
@@ -1932,9 +2177,9 @@
                         </StackPanel>
                       </Grid>
                       <DataTemplate.Triggers>
-                        <DataTrigger Binding="{Binding State}" Value="good"><Setter TargetName="ChipFill" Property="Background" Value="{DynamicResource GoodBrush}"/><Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource GoodBrush}"/></DataTrigger>
-                        <DataTrigger Binding="{Binding State}" Value="problems"><Setter TargetName="ChipFill" Property="Background" Value="{DynamicResource MeterWarnBrush}"/><Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource MeterWarnBrush}"/><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource MeterWarnBrush}"/></DataTrigger>
-                        <DataTrigger Binding="{Binding State}" Value="failed"><Setter TargetName="ChipFill" Property="Background" Value="{DynamicResource MutedBrush}"/><Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource MutedBrush}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding State}" Value="good"><Setter TargetName="Chip" Property="Tone" Value="Good"/></DataTrigger>
+                        <DataTrigger Binding="{Binding State}" Value="problems"><Setter TargetName="Chip" Property="Tone" Value="Check"/><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource MeterWarnBrush}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding State}" Value="failed"><Setter TargetName="Chip" Property="Tone" Value="Neutral"/></DataTrigger>
                         <DataTrigger Binding="{Binding State}" Value="checking"><Setter TargetName="Card" Property="Background" Value="{DynamicResource SoftAccentBrush}"/><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/></DataTrigger>
                       </DataTemplate.Triggers>
                     </DataTemplate></ItemsControl.ItemTemplate>
@@ -1948,7 +2193,8 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="Registry Size" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Windows stores settings in database files that can collect empty gaps over time. Measure saves a fresh temporary copy using Windows' own export, compares its size with the active files, and deletes the temporary copy. Hush only shows the result: swapping live registry files is risky for minimal gain. Measuring needs administrator mode." AutomationProperties.Name="More about Registry Size"/></StackPanel>
-                    <TextBlock x:Name="RegistrySizeSummary" Text="Check how much empty space is inside Windows' settings files" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:RegistrySize"/>
+                    <TextBlock x:Name="RegistrySizeSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
@@ -1998,7 +2244,8 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="Context Menu" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Scans user and all-users right-click menu verbs for broken entries whose program is gone and custom entries you may want to remove. Every removal exports a .reg backup first so Undo puts it back. Core Windows handlers are always skipped." AutomationProperties.Name="More about Context Menu"/></StackPanel>
-                    <TextBlock x:Name="ContextMenuSummary" Text="Broken or custom right-click menu entries" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:ContextMenu"/>
+                    <TextBlock x:Name="ContextMenuSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
@@ -2010,6 +2257,7 @@
                   </Grid>
                   <local:WaitSteps x:Name="ContextMenuWait" Margin="0,0,0,10"/>
                   <TextBlock x:Name="ContextMenuStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,0,0,8"/>
+                  <local:SummaryCard x:Name="ContextMenuSummaryCard" TickSafe="ContextMenuSummary_TickSafe"/>
                   <ItemsControl x:Name="ContextMenuList" Focusable="False">
                     <ItemsControl.ItemTemplate><DataTemplate>
                       <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,10" Margin="0,3">
@@ -2020,10 +2268,7 @@
                             <TextBlock Text="{Binding Name}" FontSize="{DynamicResource SupportFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis"/>
                             <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding Detail}"/>
                           </StackPanel>
-                          <Grid Grid.Column="2" Height="24" VerticalAlignment="Center" Visibility="{Binding MissingVisibility}">
-                            <Border CornerRadius="12" Background="{DynamicResource MeterWarnBrush}" Opacity="0.16"/>
-                            <TextBlock Text="Missing file" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MeterWarnBrush}" Margin="10,0,10,1" VerticalAlignment="Center"/>
-                          </Grid>
+                          <local:StatusBadge Grid.Column="2" Text="Missing file" Tone="Check" Visibility="{Binding MissingVisibility}"/>
                         </Grid>
                       </Border>
                     </DataTemplate></ItemsControl.ItemTemplate>
@@ -2041,7 +2286,8 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center">
                       <StackPanel Orientation="Horizontal"><TextBlock Text="Shredder" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Shred overwrites every byte of the files you choose with random data and then deletes them, so ordinary recovery tools find nothing. Wipe free space fills a drive's free space with zeros for a moment and deletes that again, which overwrites the remains of files you deleted earlier. On a hard disk one pass is enough. On SSDs and USB sticks the drive itself moves data around, so no program can promise that every old copy is overwritten. Shredding cannot be undone: there is no backup and no Recycle Bin." AutomationProperties.Name="More about Shredder"/></StackPanel>
-                      <TextBlock x:Name="ShredderSummary" Text="Permanently erase files so recovery tools cannot bring them back" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                      <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Shredder"/>
+                      <TextBlock x:Name="ShredderSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                       <Border Style="{StaticResource SortPill}">
@@ -2104,7 +2350,8 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="Space Map" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Walks top-level folders on the drive you choose to show where disk space goes. Read-only: Hush never deletes anything here, and links or junctions are skipped so scanning never loops." AutomationProperties.Name="More about Space Map"/></StackPanel>
-                    <TextBlock x:Name="SpaceMapSummary" Text="See which folders take the most room on a drive" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:SpaceMap"/>
+                    <TextBlock x:Name="SpaceMapSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
@@ -2128,15 +2375,33 @@
                     <Button x:Name="SpaceMapCancelButton" Content="Cancel" Click="SpaceMapCancel_Click" Style="{StaticResource QuietButton}" Height="38" Padding="18,0" Margin="10,0,0,0" Visibility="Collapsed"/>
                   </StackPanel>
                   <local:WaitSteps x:Name="SpaceMapWait" Margin="0,4,0,8"/>
-                  <TextBlock x:Name="SpaceMapSummaryText" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,10"/>
+                  <TextBlock x:Name="SpaceMapSummaryText" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,10"/>
+                  <!-- Phase 4E (owner's pick A of the Space Map mockup): the shared summary (read-only, nothing ticked), then the view switch at the left (SortPill rule)
+                       and the path line beside it; a folder row goes one level deeper, a part of the path goes back. -->
+                  <local:SummaryCard x:Name="SpaceMapSummaryCard" Margin="0,0,0,12"/>
+                  <Grid x:Name="SpaceMapViewBar" Visibility="Collapsed" Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource SortPill}">
+                      <local:SegmentPanel Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16" AutomationProperties.Name="Show folders or the biggest files">
+                        <Button x:Name="SpaceMapFoldersButton" Content="Folders" Tag="folders" Click="SpaceMapView_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Show folders"/>
+                        <Button x:Name="SpaceMapFilesButton" Content="Biggest files" Tag="files" Click="SpaceMapView_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Show the biggest files"/>
+                      </local:SegmentPanel>
+                    </Border>
+                    <ItemsControl x:Name="SpaceMapCrumbList" Grid.Column="1" Focusable="False" Margin="14,0,0,0" VerticalAlignment="Center">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate><DataTemplate>
+                        <Button x:Name="Crumb" Content="{Binding Text}" Tag="{Binding}" Click="SpaceMapCrumb_Click" Style="{StaticResource AccentTextButton}" local:Motion.MouseOnly="True" FontSize="13" Padding="2,0" Margin="0,0,6,0" AutomationProperties.Name="{Binding Path}"/>
+                        <DataTemplate.Triggers><DataTrigger Binding="{Binding Last}" Value="True"><Setter TargetName="Crumb" Property="Style" Value="{StaticResource TextButton}"/><Setter TargetName="Crumb" Property="IsHitTestVisible" Value="False"/></DataTrigger></DataTemplate.Triggers>
+                      </DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </Grid>
                   <ItemsControl x:Name="SpaceMapList" Focusable="False">
                     <ItemsControl.ItemTemplate><DataTemplate>
-                      <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,10" Margin="0,3">
+                      <Button Click="SpaceMapRow_Click" Tag="{Binding}" Style="{StaticResource StatusTile}" Background="{DynamicResource RaisedBrush}" BorderBrush="Transparent" Padding="14,9" Margin="0,3" local:Motion.MouseOnly="True" AutomationProperties.Name="{Binding RowName}">
                         <Grid>
-                          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="140"/><ColumnDefinition Width="16"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="120"/><ColumnDefinition Width="12"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                           <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Name}" FontSize="{DynamicResource SupportFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FullPath}"/>
-                            <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0"/>
+                            <TextBlock Text="{Binding Title}" FontSize="{DynamicResource SupportFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FullPath}"/>
+                            <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
                           </StackPanel>
                           <StackPanel Grid.Column="2" VerticalAlignment="Center">
                             <Grid>
@@ -2150,9 +2415,10 @@
                               </Grid>
                             </Border>
                           </StackPanel>
-                          <Button Grid.Column="4" Content="Open in Explorer" Click="SpaceMapOpen_Click" Tag="{Binding}" Visibility="{Binding OpenVisibility}" Style="{StaticResource TextButton}" Height="32" Padding="12,0" VerticalAlignment="Center"/>
+                          <local:StatusBadge Grid.Column="4" Text="{Binding BadgeText}" Tone="{Binding BadgeTone}" VerticalAlignment="Center"/>
+                          <Button Grid.Column="5" Content="{Binding ActionLabel}" Click="SpaceMapAction_Click" Tag="{Binding}" Visibility="{Binding ActionVisibility}" Style="{StaticResource AccentOutlineButton}" Height="30" Padding="14,0" Margin="10,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding ActionName}"/>
                         </Grid>
-                      </Border>
+                      </Button>
                     </DataTemplate></ItemsControl.ItemTemplate>
                   </ItemsControl>
                   <TextBlock x:Name="SpaceMapEmpty" Text="No folders found on this drive." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,8,0,0"/>
@@ -2163,7 +2429,8 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="SSD TRIM" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="SSDs use TRIM instead of defragmentation to keep write speeds steady. Running TRIM tells the drive which blocks are no longer in use and never touches your files. Needs administrator mode." AutomationProperties.Name="More about SSD TRIM"/></StackPanel>
-                    <TextBlock x:Name="TrimSummary" Text="Keep SSD writes fast without defragmenting" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Trim"/>
+                    <TextBlock x:Name="TrimSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
@@ -2181,12 +2448,8 @@
                           <StackPanel VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal">
                               <TextBlock Text="{Binding Name}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}"/>
-                              <Border CornerRadius="10" Background="{DynamicResource SoftAccentBrush}" BorderBrush="{DynamicResource AccentSelectedEdgeBrush}" BorderThickness="1" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding MediaBadge}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TealTextBrush}"/>
-                              </Border>
-                              <Border x:Name="StatusChip" CornerRadius="10" Background="{DynamicResource GoodBrush}" Opacity="0.16" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="{Binding ChipVisible}">
-                                <TextBlock Text="{Binding ChipText}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}"/>
-                              </Border>
+                              <local:StatusBadge Text="{Binding MediaBadge}" Tone="Neutral" Margin="10,0,0,0"/>
+                              <local:StatusBadge x:Name="StatusChip" Text="{Binding ChipText}" Tone="{Binding ChipTone}" Margin="8,0,0,0" Visibility="{Binding ChipVisible}"/>
                             </StackPanel>
                             <TextBlock Text="{Binding FreeText}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0"/>
                             <TextBlock Text="{Binding Status}" FontSize="13" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
@@ -2203,23 +2466,26 @@
                   </ItemsControl>
                 </StackPanel>
               </Expander>
-              <!-- Performance > RAM & Leaks (Phase C): on-demand memory breakdown, leak flags, standby cache trim. -->
-              <Expander x:Name="ToolsRamLeaksSection" Style="{StaticResource ToolSection}" AutomationProperties.Name="RAM &amp; Leaks" Expanded="RamLeaks_Expanded" Collapsed="TopicCard_Collapsed">
+              <!-- Performance > Memory (Phase C, rebuilt in Phase 4F; owner, December 5, 2026: "Memory"): one verdict on top, cached memory apart, programs grouped
+                   by app (a row opens to its parts and its actions), Check again marks what grew since the last look. No polling. -->
+              <Expander x:Name="ToolsRamLeaksSection" Style="{StaticResource ToolSection}" AutomationProperties.Name="Memory" Expanded="RamLeaks_Expanded" Collapsed="TopicCard_Collapsed">
                 <Expander.Header>
                   <StackPanel>
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="RAM &amp; Leaks" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Shows an on-demand snapshot of Windows memory usage and per-process handle, GDI, and User object counts (no background polling). Processes with unusually high counts are marked so you can take a closer look." AutomationProperties.Name="More about RAM &amp; Leaks"/></StackPanel>
-                    <TextBlock x:Name="RamSummary" Text="Memory breakdown, handle/GDI leaks, and standby cache" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Memory" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Looks at your PC's memory when you open this or press Check again (nothing keeps measuring in the background). Each app is one row with all its parts; open a row to free its idle memory, close it, or close and reopen it. Check again compares with your last look and marks what grew. Windows' own programs and security software are never touched." AutomationProperties.Name="More about Memory"/></StackPanel>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:RamLeaks"/>
+                    <TextBlock x:Name="RamSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
+                  <TextBlock x:Name="RamVerdict" Text="" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextWrapping="Wrap" Margin="2,0,0,12" AutomationProperties.Name="Memory verdict"/>
                   <Border CornerRadius="14" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1" Margin="0,0,0,12">
                     <Grid>
                       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                       <StackPanel Margin="18,12" HorizontalAlignment="Center">
                         <TextBlock x:Name="RamInUseValue" Text="—" FontSize="26" FontWeight="Light" Foreground="{DynamicResource HeadingBrush}" HorizontalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,3,0,0">
-                          <TextBlock Text="In Use" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
-                          <local:HelpMark Style="{StaticResource HelpMark}" Margin="5,0,0,0" HelpText="Physical RAM actively held by Windows and running apps. High usage alone is normal when apps are open." AutomationProperties.Name="More about In Use memory"/>
+                          <TextBlock Text="In use" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                          <local:HelpMark Style="{StaticResource HelpMark}" Margin="5,0,0,0" HelpText="Memory that Windows and your programs hold right now. A high number alone is normal while programs are open." AutomationProperties.Name="More about memory in use"/>
                         </StackPanel>
                         <TextBlock x:Name="RamInUseNote" Text="Open to measure" FontSize="12" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                       </StackPanel>
@@ -2227,52 +2493,81 @@
                         <StackPanel Margin="18,12" HorizontalAlignment="Center">
                           <TextBlock x:Name="RamStandbyValue" Text="—" FontSize="26" FontWeight="Light" Foreground="{DynamicResource HeadingBrush}" HorizontalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
                           <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,3,0,0">
-                            <TextBlock Text="Standby Cache" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
-                            <local:HelpMark Style="{StaticResource HelpMark}" Margin="5,0,0,0" HelpText="Cached files kept in RAM so apps reopen faster. Windows releases this automatically when needed, though trimming can help if a game stutters." AutomationProperties.Name="More about Standby Cache"/>
+                            <TextBlock Text="Cached" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                            <local:HelpMark Style="{StaticResource HelpMark}" Margin="5,0,0,0" HelpText="Files Windows keeps in memory so they open again quickly. It is counted apart because Windows gives it back by itself the moment a program needs room." AutomationProperties.Name="More about cached memory"/>
                           </StackPanel>
-                          <TextBlock x:Name="RamStandbyNote" Text="Cached file list" FontSize="12" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                          <TextBlock x:Name="RamStandbyNote" Text="Windows gives it back when needed" FontSize="12" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                       </local:Divided>
                       <local:Divided Grid.Column="2" Lines="1,0,0,0">
                         <StackPanel Margin="18,12" HorizontalAlignment="Center">
                           <TextBlock x:Name="RamLeaksValue" Text="—" FontSize="26" FontWeight="Light" Foreground="{DynamicResource HeadingBrush}" HorizontalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
                           <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,3,0,0">
-                            <TextBlock Text="Unusually High" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
-                            <local:HelpMark Style="{StaticResource HelpMark}" Margin="5,0,0,0" HelpText="Processes holding 20,000 or more Windows handles, or 5,000 or more GDI or User objects. Big apps can be busy without a problem; a count that keeps climbing for hours is worth a look." AutomationProperties.Name="More about Unusually High"/>
+                            <TextBlock Text="Worth a look" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                            <local:HelpMark Style="{StaticResource HelpMark}" Margin="5,0,0,0" HelpText="Programs that grew since your last look (by 50 MB and a tenth or more), or that hold an unusual number of open items. Closing and reopening such a program usually clears it." AutomationProperties.Name="More about programs worth a look"/>
                           </StackPanel>
-                          <TextBlock x:Name="RamLeaksNote" Text="Handles or GDI objects" FontSize="12" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                          <TextBlock x:Name="RamLeaksNote" Text="Growing or holding a lot" FontSize="12" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                       </local:Divided>
                     </Grid>
                   </Border>
                   <Grid Margin="0,0,0,10">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBox x:Name="RamSearch" Style="{StaticResource SearchBox}" Tag="Filter processes…" TextChanged="RamSearch_Changed" AutomationProperties.Name="Filter processes"/>
-                    <Button x:Name="RamTrimStandbyButton" Grid.Column="1" Content="Trim Standby Cache" Click="RamTrimStandby_Click" Style="{StaticResource QuietButton}" Height="36" Padding="16,0" Margin="10,0,0,0"/>
-                    <local:HelpMark Grid.Column="2" Style="{StaticResource HelpMark}" Margin="6,0,0,0" VerticalAlignment="Center" HelpText="Clears Windows' cached file standby list (requires administrator mode). Nothing is closed and Windows refills it naturally during normal use." AutomationProperties.Name="More about Trim Standby Cache"/>
-                    <Button x:Name="RamRefreshButton" Grid.Column="3" Content="Refresh" Click="RamRefresh_Click" Style="{StaticResource QuietButton}" Height="36" Padding="16,0" Margin="8,0,0,0"/>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBox x:Name="RamSearch" Style="{StaticResource SearchBox}" Tag="Find a program…" TextChanged="RamSearch_Changed" AutomationProperties.Name="Find a program"/>
+                    <Button x:Name="RamTrimStandbyButton" Grid.Column="1" Content="Free cached memory" Click="RamTrimStandby_Click" Style="{StaticResource QuietButton}" Height="36" Padding="16,0" Margin="10,0,0,0" Visibility="Collapsed"/>
+                    <local:HelpMark x:Name="RamTrimStandbyHelp" Grid.Column="2" Style="{StaticResource HelpMark}" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" HelpText="Asks Windows to empty its cached memory now (administrator mode only). Nothing is closed; Windows fills it again as you use your PC. It rarely helps: Windows gives cached memory back by itself." AutomationProperties.Name="More about Free cached memory"/>
+                    <Button x:Name="RamRefreshButton" Grid.Column="3" Content="Check again" Click="RamRefresh_Click" Style="{StaticResource QuietButton}" Height="36" Padding="16,0" Margin="8,0,0,0" AutomationProperties.Name="Check again and mark what grew since the last look"/>
                   </Grid>
                   <local:WaitSteps x:Name="RamWait" Margin="0,0,0,10"/>
                   <TextBlock x:Name="RamStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,0,0,8"/>
+                  <local:SummaryCard x:Name="RamSummaryCard" Margin="0,0,0,12"/>
                   <ItemsControl x:Name="RamProcessesList" Focusable="False">
                     <ItemsControl.ItemTemplate><DataTemplate>
-                      <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,10" Margin="0,3">
-                        <Grid>
-                          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                          <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                            <TextBlock Text="{Binding Name}" FontSize="{DynamicResource SupportFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" Typography.NumeralAlignment="Tabular"/>
-                          </StackPanel>
-                          <Grid Grid.Column="1" Height="24" Margin="0,0,10,0" VerticalAlignment="Center" Visibility="{Binding HighVisibility}">
-                            <Border CornerRadius="12" Background="{DynamicResource MeterWarnBrush}" Opacity="0.16"/>
-                            <TextBlock Text="Unusually high" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MeterWarnBrush}" Margin="10,0,10,1" VerticalAlignment="Center"/>
+                      <StackPanel Margin="0,3">
+                        <Grid x:Name="RowRoot" Background="Transparent">
+                          <Border x:Name="Row" CornerRadius="12" Background="{DynamicResource RaisedBrush}" BorderBrush="Transparent" BorderThickness="1"/>
+                          <Grid Margin="14,9,10,9">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="84"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <DockPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                            <Grid DockPanel.Dock="Left" Width="28" Height="28" Margin="0,0,10,0" VerticalAlignment="Center">
+                              <Border x:Name="LetterTile" CornerRadius="8" Background="{Binding TileBrush}"><TextBlock Text="{Binding Initial}" FontSize="13" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                              <Image x:Name="OwnIcon" Source="{Binding Icon}" Width="24" Height="24" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed"/>
+                            </Grid>
+                            <StackPanel VerticalAlignment="Center">
+                              <TextBlock Text="{Binding Name}" FontSize="{DynamicResource SupportFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                              <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                            </DockPanel>
+                            <Path Grid.Column="1" Width="16" Height="16" Stretch="None" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,6,0"
+                                  Visibility="{Binding LockVisibility}" ToolTip="{Binding LockReason}" Data="M4.2,7.2 L11.8,7.2 Q13,7.2 13,8.4 L13,13.2 Q13,14.4 11.8,14.4 L4.2,14.4 Q3,14.4 3,13.2 L3,8.4 Q3,7.2 4.2,7.2 Z M5.4,7.2 L5.4,5 A2.6,2.6 0 0 1 10.6,5 L10.6,7.2"/>
+                            <local:StatusBadge Grid.Column="2" Text="{Binding BadgeText}" Tone="{Binding BadgeTone}" Visibility="{Binding BadgeVisibility}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="3" Text="{Binding SizeText}" FontSize="{DynamicResource SupportFontSize}" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                            <ToggleButton Grid.Column="4" Style="{StaticResource TopicHeader}" IsChecked="{Binding IsOpen, Mode=TwoWay}" Margin="8,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding OpenName}"><TextBlock/></ToggleButton>
                           </Grid>
-                          <Button Grid.Column="2" Content="End" Click="RamEndProcess_Click" Tag="{Binding}" Visibility="{Binding EndVisibility}" Style="{StaticResource TextButton}" Height="30" Padding="12,0" VerticalAlignment="Center"/>
                         </Grid>
-                      </Border>
+                        <local:AccordionBody Expanded="{Binding IsOpen}" IsEnabled="{Binding Expanded, RelativeSource={RelativeSource Self}}">
+                          <Border Margin="14,4,0,0" CornerRadius="10" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1" Padding="12,10">
+                            <StackPanel>
+                              <TextBlock Text="{Binding Note}" FontSize="13" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="19"/>
+                              <TextBlock Text="{Binding PartsText}" FontSize="12" Foreground="{DynamicResource FaintBrush}" TextWrapping="Wrap" LineHeight="18" Margin="0,6,0,0" Typography.NumeralAlignment="Tabular"/>
+                              <WrapPanel Visibility="{Binding ActionsVisibility}" Margin="0,10,0,0">
+                                <Button Content="Free its idle memory" Tag="{Binding}" Click="RamFree_Click" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="14,0" FontSize="14" Margin="0,0,8,0" AutomationProperties.Name="{Binding FreeName}"/>
+                                <Button Content="Close" Tag="{Binding}" Click="RamClose_Click" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="14,0" FontSize="14" Margin="0,0,8,0" AutomationProperties.Name="{Binding CloseName}"/>
+                                <Button Content="Close and reopen" Tag="{Binding}" Click="RamReopen_Click" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="14,0" FontSize="14" Visibility="{Binding ReopenVisibility}" AutomationProperties.Name="{Binding ReopenName}"/>
+                                <local:HelpMark Style="{StaticResource HelpMark}" Margin="8,0,0,0" VerticalAlignment="Center" HelpText="Free its idle memory asks Windows to set aside memory the program is not using right now (the same safe request Boost makes); nothing closes and the program takes back what it needs. Close asks it to close, then ends what is left after a moment. Close and reopen starts it again afterwards. Unsaved work in a closed program is lost." AutomationProperties.Name="More about these actions"/>
+                              </WrapPanel>
+                            </StackPanel>
+                          </Border>
+                        </local:AccordionBody>
+                      </StackPanel>
+                      <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding HasIcon}" Value="True"><Setter TargetName="LetterTile" Property="Visibility" Value="Collapsed"/><Setter TargetName="OwnIcon" Property="Visibility" Value="Visible"/></DataTrigger>
+                        <Trigger SourceName="RowRoot" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource SoftAccentBrush}"/><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/></Trigger>
+                      </DataTemplate.Triggers>
                     </DataTemplate></ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <TextBlock x:Name="RamEmpty" Text="No matching processes." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,8,0,0"/>
+                  <TextBlock x:Name="RamMore" Visibility="Collapsed" FontSize="13" Foreground="{DynamicResource FaintBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                  <TextBlock x:Name="RamEmpty" Text="No program matches." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,8,0,0"/>
                 </StackPanel>
               </Expander>
               <!-- Performance > GPU & Shaders (Phase C): shader caches + Win+Ctrl+Shift+B driver restart. -->
@@ -2280,7 +2575,8 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="GPU &amp; Shaders" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Lists compiled shader caches from NVIDIA, AMD, Intel, and DirectX. Clearing them can fix game stutter after a driver update (games rebuild shaders on next launch). Restart Graphics Driver triggers Win+Ctrl+Shift+B without closing your apps." AutomationProperties.Name="More about GPU &amp; Shaders"/></StackPanel>
-                    <TextBlock x:Name="GpuSummary" Text="GPU shader caches and graphics driver restart" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:GpuShaders"/>
+                    <TextBlock x:Name="GpuSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
@@ -2314,7 +2610,8 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="CPU &amp; Power" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Shows your Windows power plans (Balanced, High Performance, Power Saver) so you can switch with Undo, plus any active wake timers that can wake your PC from sleep." AutomationProperties.Name="More about CPU &amp; Power"/></StackPanel>
-                    <TextBlock x:Name="CpuPowerSummary" Text="Windows power plans and wake timers" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:CpuPower"/>
+                    <TextBlock x:Name="CpuPowerSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
@@ -2345,9 +2642,7 @@
                         <Grid>
                           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                           <TextBlock Text="{Binding Name}" FontSize="{DynamicResource SupportFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" VerticalAlignment="Center"/>
-                          <Border x:Name="ActiveChip" Grid.Column="1" CornerRadius="10" Background="{DynamicResource SoftAccentBrush}" BorderBrush="{DynamicResource AccentSelectedEdgeBrush}" BorderThickness="1" Padding="12,3" Visibility="Collapsed">
-                            <TextBlock Text="Active" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TealTextBrush}"/>
-                          </Border>
+                          <local:StatusBadge x:Name="ActiveChip" Grid.Column="1" Text="Active" Tone="New" Visibility="Collapsed"/>
                           <Button x:Name="SwitchBtn" Grid.Column="1" Content="Switch" Click="PowerPlanSelect_Click" Tag="{Binding}" IsEnabled="{Binding CanSwitch}" Style="{StaticResource QuietButton}" Height="32" Padding="16,0"/>
                         </Grid>
                       </Border>
@@ -2385,8 +2680,9 @@
               <Expander x:Name="ToolsUsageNowSection" Style="{StaticResource ToolSection}" AutomationProperties.Name="Usage Now" Expanded="UsageNow_Expanded" Collapsed="TopicCard_Collapsed">
                 <Expander.Header>
                   <StackPanel>
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="Usage Now" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Measures every running program for one second when you open this or press Measure again: processor, memory in use, disk reads and writes per second, and open network connections (a count, not speed). Nothing keeps measuring in the background. End asks the program to close first; Windows' own programs and security software are never offered." AutomationProperties.Name="More about Usage Now"/></StackPanel>
-                    <TextBlock x:Name="UsageSummary" Text="What uses your processor, memory, disk and network right now" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Usage Now" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Measures every running program for one second when you open this or press Measure again: processor, memory in use, disk reads and writes per second, and open network connections (a count, not speed). Nothing keeps measuring in the background. Each row says whether it is safe to close, your choice, or best left alone; Hush closes nothing by itself. Close program asks it to close first; Windows' own programs and security software are never offered." AutomationProperties.Name="More about Usage Now"/></StackPanel>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:UsageNow"/>
+                    <TextBlock x:Name="UsageSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
@@ -2403,19 +2699,50 @@
                     <Button x:Name="UsageRefreshButton" Grid.Column="2" Content="Measure again" Click="UsageRefresh_Click" Style="{StaticResource QuietButton}" Height="36" Padding="16,0" VerticalAlignment="Center"/>
                   </Grid>
                   <local:WaitSteps x:Name="UsageWait" Margin="0,0,0,10"/>
+                  <local:SummaryCard x:Name="UsageSummaryCard" Margin="0,0,0,12"/>
+                  <!-- Phase 4F: the column header says what each number is; a number over its written limit is the Clean red (UsageAdvice). -->
+                  <Grid x:Name="UsageHeader" Margin="14,0,10,4" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="62"/><ColumnDefinition Width="70"/><ColumnDefinition Width="72"/><ColumnDefinition Width="80"/><ColumnDefinition Width="136"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="Program and advice" FontSize="12" Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Bottom"/>
+                    <TextBlock Grid.Column="1" Text="Processor" FontSize="12" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Right" VerticalAlignment="Bottom" ToolTip="Share of the whole PC's processor over one second (red over 25 %)"/>
+                    <TextBlock Grid.Column="2" Text="Memory" FontSize="12" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Right" VerticalAlignment="Bottom" ToolTip="Memory it holds now (red over a fifth of your PC's memory or over 2 GB)"/>
+                    <TextBlock Grid.Column="3" Text="Disk a sec." FontSize="12" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Right" VerticalAlignment="Bottom" ToolTip="Reads and writes per second (red over 50 MB a second)"/>
+                    <TextBlock Grid.Column="4" Text="Connections" FontSize="12" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Right" VerticalAlignment="Bottom" ToolTip="Open network connections, a count and not a speed (red over 50)"/>
+                    <StackPanel Grid.Column="5" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                      <TextBlock Text="Close" FontSize="12" Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center"/>
+                      <local:HelpMark Style="{StaticResource HelpMark}" Margin="5,0,0,0" HelpText="Closing frees what it uses. Unsaved work in it is lost. Hush closes nothing by itself: Safe to close means a helper left behind by an app you closed, or a program without a window that uses a lot. A lock means Hush can never close it." AutomationProperties.Name="More about Close program"/>
+                    </StackPanel>
+                  </Grid>
                   <ItemsControl x:Name="UsageNowList" Focusable="False">
                     <ItemsControl.ItemTemplate><DataTemplate>
-                      <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,9" Margin="0,3">
+                      <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,9,10,9" Margin="0,3">
                         <Grid>
-                          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                          <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                            <TextBlock Text="{Binding Name}" FontSize="{DynamicResource SupportFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}"/>
-                            <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding Detail}"/>
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="62"/><ColumnDefinition Width="70"/><ColumnDefinition Width="72"/><ColumnDefinition Width="80"/><ColumnDefinition Width="136"/></Grid.ColumnDefinitions>
+                          <DockPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                          <Grid DockPanel.Dock="Left" Width="28" Height="28" Margin="0,0,10,0" VerticalAlignment="Center">
+                              <Border x:Name="LetterTile" CornerRadius="8" Background="{Binding TileBrush}"><TextBlock Text="{Binding Initial}" FontSize="13" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                              <Image x:Name="OwnIcon" Source="{Binding Icon}" Width="24" Height="24" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed"/>
+                            </Grid>
+                          <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}" FontSize="{DynamicResource SupportFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                            <DockPanel Margin="0,4,0,0">
+                              <local:StatusBadge DockPanel.Dock="Left" Text="{Binding AdviceText}" Tone="{Binding AdviceTone}" VerticalAlignment="Center"/>
+                              <TextBlock Text="{Binding Why}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="{Binding Why}"/>
+                            </DockPanel>
                           </StackPanel>
-                          <TextBlock Grid.Column="1" Text="{Binding Figure}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0"/>
-                          <Button Grid.Column="2" Content="End" Tag="{Binding}" Click="UsageEnd_Click" Style="{StaticResource TextButton}" Visibility="{Binding EndVisibility}" VerticalAlignment="Center" AutomationProperties.Name="{Binding EndName}"/>
+                          </DockPanel>
+                          <TextBlock Grid.Column="1" Text="{Binding CpuText}" Tag="{Binding CpuRed}" Style="{StaticResource UsageFigure}"/>
+                          <TextBlock Grid.Column="2" Text="{Binding MemoryText}" Tag="{Binding MemoryRed}" Style="{StaticResource UsageFigure}"/>
+                          <TextBlock Grid.Column="3" Text="{Binding DiskText}" Tag="{Binding DiskRed}" Style="{StaticResource UsageFigure}"/>
+                          <TextBlock Grid.Column="4" Text="{Binding NetworkText}" Tag="{Binding NetworkRed}" Style="{StaticResource UsageFigure}"/>
+                          <Button Grid.Column="5" Content="Close program" Tag="{Binding}" Click="UsageClose_Click" Style="{StaticResource TextButton}" FontSize="14" Visibility="{Binding CloseVisibility}" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="{Binding CloseName}"/>
+                          <Path Grid.Column="5" Width="16" Height="16" Stretch="None" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
+                                Visibility="{Binding LockVisibility}" ToolTip="{Binding Why}" AutomationProperties.Name="{Binding LockName}" Data="M4.2,7.2 L11.8,7.2 Q13,7.2 13,8.4 L13,13.2 Q13,14.4 11.8,14.4 L4.2,14.4 Q3,14.4 3,13.2 L3,8.4 Q3,7.2 4.2,7.2 Z M5.4,7.2 L5.4,5 A2.6,2.6 0 0 1 10.6,5 L10.6,7.2"/>
                         </Grid>
                       </Border>
+                      <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding HasIcon}" Value="True"><Setter TargetName="LetterTile" Property="Visibility" Value="Collapsed"/><Setter TargetName="OwnIcon" Property="Visibility" Value="Visible"/></DataTrigger>
+                      </DataTemplate.Triggers>
                     </DataTemplate></ItemsControl.ItemTemplate>
                   </ItemsControl>
                   <TextBlock x:Name="UsageEmpty" Text="Nothing measured yet." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,8,0,0"/>
@@ -2426,7 +2753,8 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="Game Session" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Tick the rarely needed services and left-behind helpers you do not need while you play, then start a session. Services are only paused: their start settings stay as they are, and every one starts again when you end the session (or the next time Hush opens, if it was closed in between). Left-behind helpers are leftovers of apps you closed; they are ended and do not come back. Nothing is ticked for you. It frees memory and background work; it does not make games run faster by itself. Pausing services needs administrator mode." AutomationProperties.Name="More about Game Session"/></StackPanel>
-                    <TextBlock x:Name="GameSummary" Text="Pause what you do not need while you play" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:GameSession"/>
+                    <TextBlock x:Name="GameSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
@@ -2457,7 +2785,8 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="System Health" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Checks Windows' component store (DISM CheckHealth) and protected system files (SFC verifyonly) in read-only mode. Nothing is changed unless problems are found and you choose Repair." AutomationProperties.Name="More about System Health"/></StackPanel>
-                    <TextBlock x:Name="SystemHealthSummary" Text="Read-only Windows file and component check" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:SystemHealth"/>
+                    <TextBlock x:Name="SystemHealthSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
@@ -2467,10 +2796,7 @@
                       <Button x:Name="SystemHealthCheckButton" Content="Check Windows Files" Click="SystemHealthCheck_Click" Style="{StaticResource PrimaryButton}" Height="38" Padding="22,0" ClipToBounds="False"/>
                       <Button x:Name="SystemHealthCancelButton" Content="Cancel" Click="SystemHealthCancel_Click" Style="{StaticResource QuietButton}" Height="38" Padding="18,0" Margin="10,0,0,0" Visibility="Collapsed"/>
                     </StackPanel>
-                    <Grid x:Name="SystemHealthChip" Grid.Column="2" Height="26" VerticalAlignment="Center" Visibility="Collapsed">
-                      <Border x:Name="SystemHealthChipFill" CornerRadius="13" Background="{DynamicResource GoodBrush}" Opacity="0.16"/>
-                      <TextBlock x:Name="SystemHealthChipText" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource GoodBrush}" Margin="12,0,12,1" VerticalAlignment="Center"/>
-                    </Grid>
+                    <local:StatusBadge x:Name="SystemHealthChip" Grid.Column="2" Tone="Good" Visibility="Collapsed"/>
                   </Grid>
                   <ItemsControl x:Name="SystemHealthStepsList" Focusable="False">
                     <ItemsControl.ItemTemplate><DataTemplate>
@@ -2489,16 +2815,13 @@
                               <Border CornerRadius="1.5" Background="{DynamicResource TealTextBrush}" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform ScaleX="0" ScaleY="1"/></Border.RenderTransform></Border>
                             </Border>
                           </StackPanel>
-                          <Grid Grid.Column="2" Height="24" VerticalAlignment="Center" Visibility="{Binding ChipVisible}">
-                            <Border x:Name="ChipFill" CornerRadius="12" Background="{DynamicResource MutedBrush}" Opacity="0.14"/>
-                            <TextBlock x:Name="ChipText" Text="{Binding Chip}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" Margin="10,0,10,1" VerticalAlignment="Center"/>
-                          </Grid>
+                          <local:StatusBadge x:Name="Chip" Grid.Column="2" Text="{Binding Chip}" Tone="Neutral" Visibility="{Binding ChipVisible}"/>
                         </Grid>
                       </Grid>
                       <DataTemplate.Triggers>
-                        <DataTrigger Binding="{Binding IsCurrent}" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource SoftAccentBrush}"/><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/><Setter TargetName="ChipFill" Property="Background" Value="{DynamicResource TealTextBrush}"/><Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource TealTextBrush}"/></DataTrigger>
-                        <DataTrigger Binding="{Binding State}" Value="done"><Setter TargetName="NumberDisc" Property="Fill" Value="{DynamicResource GoodBrush}"/><Setter TargetName="NumberDisc" Property="Opacity" Value="0.2"/><Setter TargetName="NumberText" Property="Foreground" Value="{DynamicResource GoodBrush}"/><Setter TargetName="ChipFill" Property="Background" Value="{DynamicResource GoodBrush}"/><Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource GoodBrush}"/></DataTrigger>
-                        <DataTrigger Binding="{Binding State}" Value="failed"><Setter TargetName="ChipFill" Property="Background" Value="{DynamicResource MeterWarnBrush}"/><Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource MeterWarnBrush}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding IsCurrent}" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource SoftAccentBrush}"/><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/><Setter TargetName="Chip" Property="Tone" Value="New"/></DataTrigger>
+                        <DataTrigger Binding="{Binding State}" Value="done"><Setter TargetName="NumberDisc" Property="Fill" Value="{DynamicResource GoodBrush}"/><Setter TargetName="NumberDisc" Property="Opacity" Value="0.2"/><Setter TargetName="NumberText" Property="Foreground" Value="{DynamicResource GoodBrush}"/><Setter TargetName="Chip" Property="Tone" Value="Good"/></DataTrigger>
+                        <DataTrigger Binding="{Binding State}" Value="failed"><Setter TargetName="Chip" Property="Tone" Value="Check"/></DataTrigger>
                         <DataTrigger Binding="{Binding State}" Value="notneeded"><Setter TargetName="StepTitle" Property="Foreground" Value="{DynamicResource MutedBrush}"/></DataTrigger>
                       </DataTemplate.Triggers>
                     </DataTemplate></ItemsControl.ItemTemplate>
@@ -2513,7 +2836,8 @@
                 <Expander.Header>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal"><TextBlock Text="Network" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Flush DNS clears cached website address lookups safely without disconnecting you. Reset network stack resets Winsock and TCP/IP (requires administrator mode and a PC restart). Active connections is an on-demand snapshot with no background polling." AutomationProperties.Name="More about Network"/></StackPanel>
-                    <TextBlock x:Name="NetworkSummary" Text="Flush DNS, reset network stack, and active connections" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Network"/>
+                    <TextBlock x:Name="NetworkSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
@@ -2539,14 +2863,93 @@
                             <TextBlock Text="{Binding AppName}" FontSize="{DynamicResource SupportFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis"/>
                             <TextBlock Text="{Binding RemoteSummary}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding RemoteSummary}"/>
                           </StackPanel>
-                          <Border Grid.Column="2" CornerRadius="10" Background="{DynamicResource SoftAccentBrush}" BorderBrush="{DynamicResource AccentSelectedEdgeBrush}" BorderThickness="1" Padding="10,3" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding ConnectionCount, StringFormat={}{0} conn}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TealTextBrush}" Typography.NumeralAlignment="Tabular"/>
-                          </Border>
+                          <local:StatusBadge Grid.Column="2" Text="{Binding ConnectionCount, StringFormat={}{0} conn}" Tone="Neutral"/>
                         </Grid>
                       </Border>
                     </DataTemplate></ItemsControl.ItemTemplate>
                   </ItemsControl>
                   <TextBlock x:Name="NetworkEmpty" Text="No active TCP connections match." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,8,0,0"/>
+                </StackPanel>
+              </Expander>
+              <!-- Phase 5 (3-4): Changes and Undo. Read only when opened (steps and Cancel); one icon tab per kind of change; one ordered list (Newest | Name);
+                   every Undo or Restore goes through the code that owns it, and asks first. -->
+              <Expander x:Name="ToolsChangesSection" Style="{StaticResource ToolSection}" AutomationProperties.Name="Changes and Undo" Expanded="Changes_Expanded" Collapsed="TopicCard_Collapsed">
+                <Expander.Header>
+                  <StackPanel>
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Changes and Undo" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Everything Hush changed in Windows that can still be put back, in one place: privacy settings, Windows Update, tweaks, services, scheduled tasks and startup items, plus the backups Hush kept of removed programs, of the registry and of removed browser add-ons. Undo uses the same confirmation as the Tweaks page, so it asks first and restarts as administrator when a change needs it. Restore puts a backup back. Nothing changes until you confirm." AutomationProperties.Name="More about Changes and Undo"/></StackPanel>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Changes"/>
+                    <TextBlock x:Name="ChangesSummary" Text="Open to see what Hush changed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </Expander.Header>
+                <StackPanel Margin="0,6,0,8">
+                  <local:WaitSteps x:Name="ChangesWait" Margin="0,4,0,8"/>
+                  <Border x:Name="ChangesTabsBar" Visibility="Collapsed" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,10">
+                    <ItemsControl x:Name="ChangesTabs" Focusable="False" ItemsPanel="{StaticResource IconTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource IconTabTemplate}"/>
+                  </Border>
+                  <Grid x:Name="ChangesListBar" Visibility="Collapsed" Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource SortPill}" Margin="0,0,14,0">
+                      <local:SegmentPanel Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16" AutomationProperties.Name="Sort changes by">
+                        <Button x:Name="ChangesSortNewestButton" Content="Newest" Tag="newest" Click="ChangesSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort changes, newest first"/>
+                        <Button x:Name="ChangesSortNameButton" Content="Name" Tag="name" Click="ChangesSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort changes by name"/>
+                      </local:SegmentPanel>
+                    </Border>
+                    <TextBlock x:Name="ChangesKindNote" Grid.Column="1" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  </Grid>
+                  <ItemsControl x:Name="ChangesList" ItemTemplate="{StaticResource ChangeTemplate}"/>
+                  <TextBlock x:Name="ChangesEmpty" Text="Hush has nothing changed in Windows right now, and keeps no backups. Changes you make in Tweaks and Tools show here." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                  <TextBlock x:Name="ChangesStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,12,0,0"/>
+                  <Button x:Name="RefreshChangesButton" Content="Refresh" Click="RefreshChanges_Click" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" HorizontalAlignment="Left" Margin="-14,12,0,0" AutomationProperties.Name="Read the changes again"/>
+                </StackPanel>
+              </Expander>
+              <!-- Phase 5 (3-4): Cleaning History. Read only when opened, newest logs first and bounded (steps and Cancel); honest totals of logged sizes. -->
+              <Expander x:Name="ToolsCleanHistorySection" Style="{StaticResource ToolSection}" AutomationProperties.Name="Cleaning History" Expanded="CleanHistory_Expanded" Collapsed="TopicCard_Collapsed">
+                <Expander.Header>
+                  <StackPanel>
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Cleaning History" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Hush writes a log of every clean on this PC. This adds up the size it logged for each file it deleted, by kind of item. It reads the newest 120 logs at most. Cleans made before this version logged no kind, so they show as Other. Boost frees memory rather than disk space, so it is not counted. Nothing here changes anything." AutomationProperties.Name="More about Cleaning History"/></StackPanel>
+                    <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:CleanHistory"/>
+                    <TextBlock x:Name="CleanHistorySummary" Text="Open to see what your cleans freed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </Expander.Header>
+                <StackPanel Margin="0,6,0,8">
+                  <local:WaitSteps x:Name="CleanHistoryWait" Margin="0,4,0,8"/>
+                  <Border x:Name="CleanHistoryStats" Visibility="Collapsed" CornerRadius="14" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1" Margin="0,4,0,14">
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                      <StackPanel Margin="18,14" HorizontalAlignment="Center">
+                        <TextBlock x:Name="CleanHistoryTotal" Text="—" FontSize="30" FontWeight="Light" Foreground="{DynamicResource TealTextBrush}" HorizontalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                        <TextBlock Text="Freed in total (about)" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                      </StackPanel>
+                      <local:Divided Grid.Column="1" Lines="1,0,0,0">
+                        <StackPanel Margin="18,14" HorizontalAlignment="Center">
+                          <TextBlock x:Name="CleanHistoryCount" Text="—" FontSize="30" FontWeight="Light" Foreground="{DynamicResource HeadingBrush}" HorizontalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                          <TextBlock Text="Cleans" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        </StackPanel>
+                      </local:Divided>
+                      <local:Divided Grid.Column="2" Lines="1,0,0,0">
+                        <StackPanel Margin="18,14" HorizontalAlignment="Center">
+                          <TextBlock x:Name="CleanHistorySince" Text="—" FontSize="30" FontWeight="Light" Foreground="{DynamicResource HeadingBrush}" HorizontalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                          <TextBlock Text="Since" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        </StackPanel>
+                      </local:Divided>
+                    </Grid>
+                  </Border>
+                  <StackPanel x:Name="CleanHistoryKinds" Visibility="Collapsed" Margin="0,0,0,14">
+                    <TextBlock Text="By kind of item" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,6"/>
+                    <ItemsControl x:Name="CleanHistoryCategories" ItemTemplate="{StaticResource CleanKindTemplate}"/>
+                  </StackPanel>
+                  <Grid x:Name="CleanHistoryRunsBar" Visibility="Collapsed" Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource SortPill}" Margin="0,0,14,0">
+                      <local:SegmentPanel Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16" AutomationProperties.Name="Sort cleans by">
+                        <Button x:Name="CleanHistoryNewestButton" Content="Newest" Tag="newest" Click="CleanHistorySort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort cleans, newest first"/>
+                        <Button x:Name="CleanHistoryLargestButton" Content="Largest" Tag="largest" Click="CleanHistorySort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort cleans, largest first"/>
+                      </local:SegmentPanel>
+                    </Border>
+                    <TextBlock Grid.Column="1" Text="Each clean" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                  </Grid>
+                  <ItemsControl x:Name="CleanHistoryRuns" ItemTemplate="{StaticResource CleanRunTemplate}"/>
+                  <TextBlock x:Name="CleanHistoryEmpty" Text="No clean has been logged yet. After you clean, what was freed shows here." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                  <TextBlock x:Name="CleanHistoryNote" FontSize="13" Foreground="{DynamicResource FaintBrush}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                  <Button x:Name="RefreshCleanHistoryButton" Content="Refresh" Click="RefreshCleanHistory_Click" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" HorizontalAlignment="Left" Margin="-14,8,0,0" AutomationProperties.Name="Read the clean logs again"/>
                 </StackPanel>
               </Expander>
             </StackPanel>
@@ -2715,6 +3118,7 @@
               </StackPanel>
               <TextBlock x:Name="UninstallDepthNote" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,4,0,0"/>
             </StackPanel>
+            <local:SummaryCard x:Name="LeftoverSummary" Margin="0,14,0,0" TickSafe="LeftoverSummary_TickSafe"/>
             <ScrollViewer x:Name="LeftoverScroll" MaxHeight="330" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed" Margin="0,14,0,0">
               <Border Background="{DynamicResource RaisedBrush}" CornerRadius="14" Padding="10,6" Margin="0,0,10,0">
               <ItemsControl x:Name="LeftoverGroups">

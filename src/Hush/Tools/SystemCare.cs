@@ -215,7 +215,30 @@ internal sealed class WingetUpdater : ISoftwareUpdater
 // ----- Disk check (read-only) and drive health -----
 
 internal sealed record DiskCheckResult(bool Ran, bool Problems, string Summary, string Details);
-internal sealed record DriveHealth(string Name, string Media, string Health);
+// Phase 4E: besides Windows' own word, the few numbers that matter (owner's pick), from the drive's reliability counters when Windows gives them
+// (usually only in administrator mode): temperature in °C, wear in % of its life used, read errors it could not correct, hours switched on.
+internal sealed record DriveHealth(string Name, string Media, string Health, int? Temperature = null, int? Wear = null, long? ReadErrors = null, long? Hours = null)
+{
+    internal bool HasNumbers => Temperature is not null || Wear is not null || ReadErrors is not null || Hours is not null;
+    internal string Numbers => string.Join(" · ", new[]
+    {
+        Temperature is int t and > 0 ? $"{t} °C" : "", Wear is int w ? $"{w} % worn" : "",
+        ReadErrors is long e ? $"{e:N0} read error{(e == 1 ? "" : "s")}" : "", Hours is long h and > 0 ? $"{h:N0} hours used" : "",
+    }.Where(part => part.Length > 0));
+}
+
+// Windows' health word in plain words with a badge and what to do (Phase 4E). The drive's own report, kept apart from the file check (chkdsk).
+internal static class DiskHealthWords
+{
+    internal static (string Word, BadgeTone Tone, string Advice) Of(string health) => health.Trim().ToLowerInvariant() switch
+    {
+        "healthy" => ("Healthy", BadgeTone.Good, "The drive reports no hardware problem. Nothing to do."),
+        "warning" => ("Worth a look", BadgeTone.Check, "The drive reports a warning. Back up your files, then run the file check below."),
+        "unhealthy" => ("Failing", BadgeTone.Risk, "The drive reports it may stop working. Back up now and plan to replace it."),
+        _ => ("Unknown", BadgeTone.Neutral, "Windows did not say how this drive is doing."),
+    };
+    internal static int Rank(BadgeTone tone) => tone switch { BadgeTone.Risk => 3, BadgeTone.Check => 2, BadgeTone.Neutral => 1, _ => 0 };
+}
 
 internal interface IDiskCheck
 {
@@ -254,9 +277,19 @@ internal sealed class WindowsDiskCheck : IDiskCheck
     public async Task<IReadOnlyList<DriveHealth>> HealthAsync()
     {
         var (code, output) = await Hidden(System32(@"WindowsPowerShell\v1.0\powershell.exe"),
-            "-NoProfile -NonInteractive -Command \"Get-PhysicalDisk | ForEach-Object { $_.FriendlyName + '|' + $_.MediaType + '|' + $_.HealthStatus }\"", CancellationToken.None, TimeSpan.FromSeconds(30));
+            "-NoProfile -NonInteractive -Command \"Get-PhysicalDisk | ForEach-Object { $r = $_ | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue; $_.FriendlyName + '|' + $_.MediaType + '|' + $_.HealthStatus + '|' + $r.Temperature + '|' + $r.Wear + '|' + $r.ReadErrorsUncorrected + '|' + $r.PowerOnHours }\"", CancellationToken.None, TimeSpan.FromSeconds(45));
         if (code != 0) return [];
-        return output.Split('\n').Select(line => line.Trim().Split('|')).Where(parts => parts.Length == 3 && parts[0].Length > 0).Select(parts => new DriveHealth(parts[0], parts[1], parts[2])).ToList();
+        return ParseHealth(output);
+    }
+
+    // One line per disk: name|media|health|temperature|wear|read errors|hours (the numbers are empty when Windows does not give them).
+    internal static List<DriveHealth> ParseHealth(string output)
+    {
+        static int? Int(string text) => int.TryParse(text.Trim(), out int value) ? value : null;
+        static long? Long(string text) => long.TryParse(text.Trim(), out long value) ? value : null;
+        return output.Split('\n').Select(line => line.Trim().Split('|')).Where(parts => parts.Length >= 3 && parts[0].Length > 0)
+            .Select(parts => new DriveHealth(parts[0], parts[1], parts[2],
+                parts.Length > 3 ? Int(parts[3]) : null, parts.Length > 4 ? Int(parts[4]) : null, parts.Length > 5 ? Long(parts[5]) : null, parts.Length > 6 ? Long(parts[6]) : null)).ToList();
     }
 
     internal static async Task<(int Code, string Output)> Hidden(string exe, string arguments, CancellationToken token, TimeSpan limit)

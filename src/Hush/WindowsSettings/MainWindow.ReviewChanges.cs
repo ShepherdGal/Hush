@@ -26,14 +26,17 @@ public partial class MainWindow
 
     private sealed record ReviewPayload(List<string> W, List<string> S, List<string> T, List<string>? U = null, List<string>? K = null);
 
-    private async void ReviewChanges_Click(object sender, RoutedEventArgs e)
+    private void ReviewChanges_Click(object sender, RoutedEventArgs e) => _ = ReviewChangesAsync();
+
+    // Phase 5 (3-4): awaitable, so Tools > Changes and Undo can stage one row, open this same confirmation and read its list again afterwards.
+    internal async Task ReviewChangesAsync()
     {
         if (busy || windowsSettingsBusy || servicesBusy || tasksBusy || startupBusy || tweaksBusy) return;
         var services = serviceChoices.Where(choice => choice.Selected).ToList();
         var tasks = taskChoices.Where(choice => choice.Selected).ToList();
         var startup = startupChoices.Where(choice => choice.Selected).ToList();
         var tweaks = tweakChoices.Where(choice => choice.Selected).ToList();
-        if (services.Count == 0 && tasks.Count == 0 && startup.Count == 0 && tweaks.Count == 0) { ApplyWindowsSettings_Click(sender, e); return; } // only Windows choices: the usual popup
+        if (services.Count == 0 && tasks.Count == 0 && startup.Count == 0 && tweaks.Count == 0) { ApplyWindowsSettings_Click(this, new RoutedEventArgs()); return; } // only Windows choices: the usual popup
 
         AdjustmentPlan? plan = null;
         if (PendingWindows > 0)

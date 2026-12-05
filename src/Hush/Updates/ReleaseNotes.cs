@@ -5,7 +5,7 @@ namespace Hush;
 internal static class ReleaseNotes
 {
     // What is new in the installed version: at most about five one-line bullets, plain words, no technical detail. The long notes stay on the release page.
-    internal const string Current = "• A new look across Home, Clean, Tools, Tweaks and Settings\n• Tools: uninstall programs and what they leave behind\n• Software Updates for your programs and drivers\n• Registry backup and search, more Windows tweaks\n• A livelier gauge while scanning and cleaning";
+    internal const string Current = "• Finds what removed programs left behind\n• Boost frees memory; the gauge does all cleaning\n• Space Map, Disk check and SSD Trim in plain words\n• Memory and Usage Now with clear advice\n• History: undo changes and see what was cleaned";
 
     // The short list for a release found online: its "In brief" section (the release notes template has one), or else the first bullet lines.
     // At most five lines, each cut to one line's worth of text, with markdown marks removed.

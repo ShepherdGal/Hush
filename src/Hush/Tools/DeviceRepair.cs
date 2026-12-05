@@ -76,8 +76,6 @@ internal sealed class DeviceRepair(IDeviceSystem pc, IServiceSystem services, Se
         ("bthserv", "Bluetooth Support Service", 3), ("BthAvctpSvc", "Bluetooth AVCTP Service", 3), ("BTAGService", "Bluetooth Audio Gateway Service", 3),
     ];
 
-    internal bool CanRepair => pc.IsAdministrator;
-
     // Windows' device problem codes in plain words (the ones Bluetooth adapters show).
     internal static string ProblemText(int code) => code switch
     {

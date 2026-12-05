@@ -18,7 +18,6 @@ public partial class MainWindow
     private IInputElement? resultReturnFocus;
     private bool resultSurfaceWasEnabled = true;
 
-    internal bool ResultPopupOpen => ResultOverlay.Visibility == Visibility.Visible;
     internal IReadOnlyList<ResultLine> ResultLinesShown => ResultLines.ItemsSource as IReadOnlyList<ResultLine> ?? [];
 
     internal Task ShowResultAsync(string title, string subtitle, IReadOnlyList<ResultLine> lines, string advice)

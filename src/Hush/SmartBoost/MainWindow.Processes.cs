@@ -42,7 +42,6 @@ public partial class MainWindow
     private IProcessManager processManager = new WindowsProcessManager();
     private bool processesLoading, endingProcess;
     private List<ProcessRow> processRows = [], backgroundRows = [];
-    private readonly Dictionary<string, ImageSource?> processIcons = new(StringComparer.OrdinalIgnoreCase);
     // Tests point this at a fixture folder so the log is not written to the real one.
     internal static string? ProcessLogDirectory;
     internal IReadOnlyList<ProcessRow> ProcessRowsShown => processRows;
@@ -96,23 +95,8 @@ public partial class MainWindow
         EndLeftBehindText.Text = $"End all left behind ({endable})";
     }
 
-    private ImageSource? IconFor(string path)
-    {
-        if (processIcons.TryGetValue(path, out var known)) return known;
-        ImageSource? image = null;
-        try
-        {
-            using var icon = System.Drawing.Icon.ExtractAssociatedIcon(path);
-            if (icon != null)
-            {
-                var source = Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-                source.Freeze();
-                image = source;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or Win32Exception or NotSupportedException) { }
-        return processIcons[path] = image;
-    }
+    // Phase 4G: the shared, cached icon source (a fake in every test window).
+    private static ImageSource? IconFor(string path) => ProgramIcons.ForFile(path);
 
     private async void EndProcess_Click(object sender, RoutedEventArgs e)
     {

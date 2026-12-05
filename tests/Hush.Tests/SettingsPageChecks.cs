@@ -23,10 +23,10 @@ internal static class SettingsPageChecks
             Click("SettingsButton"); UiLayoutChecks.PumpUntil(() => !window.IsPageTransitioning); UiLayoutChecks.Wait(300);
             UiLayoutChecks.Layout(root, new Size(920, 820));
             var index = window.SettingsIndexItems;
-            check(index.Select(item => item.Name).SequenceEqual(["Appearance", "Administrator", "Smart Boost", "Browser data", "Open apps", "About Hush"])
+            check(index.Select(item => item.Name).SequenceEqual(["Appearance", "Administrator", "Smart Boost", "Browser data", "Cleaning rules", "Open apps", "About Hush"])
                 && index.All(item => item.Shown == Visibility.Visible) && index.Count(item => item.Selected) == 1 && index[0].Selected,
-                "Expert Settings lists its six sections in the index (no Windows Update: its switch is in Tweaks), the first one lit");
-            check(new[] { "SettingsSizeSection", "SettingsAdminSection", "SettingsBoostSection", "SettingsBrowserSection", "SettingsProcessSection", "SettingsAboutGroup" }
+                "Expert Settings lists its seven sections in the index (no Windows Update: its switch is in Tweaks), the first one lit");
+            check(new[] { "SettingsSizeSection", "SettingsAdminSection", "SettingsBoostSection", "SettingsBrowserSection", "SettingsRulesSection", "SettingsProcessSection", "SettingsAboutGroup" }
                 .All(name => Find<FrameworkElement>(name).IsVisible) && window.FindName("SettingsUpdateGroup") == null && window.FindName("SettingsUpdateButton") == null,
                 "Every section is on the page without opening anything, and nothing sends you to another page");
 
@@ -41,6 +41,39 @@ internal static class SettingsPageChecks
                 && Find<FrameworkElement>("IntervalRow").Visibility == Find<FrameworkElement>("ThresholdRow").Visibility
                 && Find<FrameworkElement>("ThresholdDivider").Visibility == Find<FrameworkElement>("ThresholdRow").Visibility,
                 "Cleanup threshold and Check every show only while Watch for junk is on (no dimmed rows that do nothing)");
+
+            // Cleaning rules (Phase 5): empty folders on by default; keep-list and own folders reach the engine at once; a refused folder says why in plain words.
+            check(Find<CheckBox>("RemoveEmptyFoldersBox").IsChecked == true && engine.RemoveEmptyFolders && engine.Keep.IsEmpty && engine.OwnFolders.Count == 0,
+                "Cleaning rules start with empty-folder removal on and nothing kept or added");
+            string keepFolder = Path.Combine(fixture, "settings-keep"); Directory.CreateDirectory(keepFolder);
+            window.PickKeepFolder = () => keepFolder;
+            Click("KeepAddFolderButton");
+            Find<TextBox>("KeepCategorySearch").Text = "Temporary";
+            var matches = (IEnumerable<KeepCategoryMatch>)Find<ItemsControl>("KeepCategoryMatches").ItemsSource;
+            check(Find<ItemsControl>("KeepRowsList").Items.Count == 1 && engine.Keep.Covers(Path.Combine(keepFolder, "x.tmp")) && matches.Any(match => match.Name == "Temporary Files")
+                && Preferences.Load(preferences).KeepFolders.Count == 1, "Adding a folder to Never clean saves it, lists it and reaches the engine; the search offers kinds of items");
+            string? refused = window.AddOwnFolder(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "*", 30);
+            check(refused != null && refused.Contains("personal") && Find<TextBlock>("OwnFoldersNote").IsVisible && Find<ItemsControl>("OwnFolderList").Items.Count == 0 && engine.OwnFolders.Count == 0,
+                "Adding Documents as your own folder is refused with a plain reason shown under the row");
+            string ownFolder = Path.Combine(fixture, "settings-own"); Directory.CreateDirectory(ownFolder);
+            check(window.AddOwnFolder(ownFolder, "*.tmp; *.log", 7) == null && Find<ItemsControl>("OwnFolderList").Items.Count == 1 && engine.OwnFolders.Single().Pattern == "*.tmp;*.log"
+                && engine.OwnFolders.Single().Days == 7 && !Find<TextBlock>("OwnFoldersNote").IsVisible, "An ordinary folder is added with its pattern and age and reaches the engine");
+            if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string rulesShots)
+            {
+                UiLayoutChecks.Wait(200); UiLayoutChecks.Layout(root, new Size(920, 820));
+                var rulesScroll = Find<ScrollViewer>("WindowsSettingsScroll");
+                rulesScroll.ScrollToVerticalOffset(Find<FrameworkElement>("SettingsRulesSection").TranslatePoint(new Point(0, 0), Find<FrameworkElement>("SettingsSectionsPanel")).Y);
+                UiLayoutChecks.Wait(300); UiLayoutChecks.Layout(root, new Size(920, 820));
+                UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(rulesShots, "settings-rules-dark.png"));
+                window.ToggleTheme(); UiLayoutChecks.Wait(500); UiLayoutChecks.Layout(root, new Size(920, 820));
+                UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(rulesShots, "settings-rules-light.png"));
+                window.ToggleTheme(); UiLayoutChecks.Wait(500); rulesScroll.ScrollToTop(); UiLayoutChecks.Wait(200);
+            }
+            UiLayoutChecks.Wait(100); UiLayoutChecks.Layout(root, new Size(920, 820));
+            foreach (var button in UiLayoutChecks.Descendants<Button>(Find<ItemsControl>("KeepRowsList")).Concat(UiLayoutChecks.Descendants<Button>(Find<ItemsControl>("OwnFolderList"))).ToList())
+                button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Find<TextBox>("KeepCategorySearch").Text = "";
+            check(engine.Keep.IsEmpty && engine.OwnFolders.Count == 0 && Find<ItemsControl>("KeepRowsList").Items.Count == 0, "Remove takes each entry off the lists and out of the engine");
 
             // An index click lights its entry and jumps there (owner, November 20, 2026, remade): one ~350 ms slow-fast-slow glide, the highlight never leaves
             // the clicked entry on the way or after landing, and it lands exactly (re-clamped to the page's end).

@@ -15,7 +15,11 @@ internal enum DriveMediaKind
     Hdd
 }
 
-internal sealed record DriveOptimizeInfo(string Root, string Letter, string Label, DriveMediaKind Media, long TotalBytes, long FreeBytes, string StatusNote);
+internal sealed record DriveOptimizeInfo(string Root, string Letter, string Label, DriveMediaKind Media, long TotalBytes, long FreeBytes, string StatusNote)
+{
+    // Phase 4E: when Windows last trimmed this drive, from its own record (Application log, the storage optimizer's event 258); null when not found.
+    internal DateTime? LastTrim { get; init; }
+}
 
 internal sealed record DriveOptimizeResult(bool Ok, string Message);
 
@@ -41,6 +45,7 @@ internal sealed class RealDriveOptimizeSystem : IDriveOptimizeSystem
     {
         var drives = await Task.Run(MainWindow.DiskDrivesFactory, token);
         var mediaByLetter = await QueryMediaTypesAsync(token);
+        var trims = await Task.Run(LastTrims, token);
         var result = new List<DriveOptimizeInfo>(drives.Count);
         foreach (var drive in drives)
         {
@@ -52,7 +57,7 @@ internal sealed class RealDriveOptimizeSystem : IDriveOptimizeSystem
                 DriveMediaKind.Hdd => "Hard disk drive — TRIM applies to SSDs only.",
                 _ => "Media type could not be confirmed; TRIM is safe to run on SSDs."
             };
-            result.Add(new(drive.Root, letter, drive.Label, media, drive.TotalBytes, drive.FreeBytes, note));
+            result.Add(new(drive.Root, letter, drive.Label, media, drive.TotalBytes, drive.FreeBytes, note) { LastTrim = trims.GetValueOrDefault(letter.ToUpperInvariant()) });
         }
         return result;
     }
@@ -74,7 +79,7 @@ internal sealed class RealDriveOptimizeSystem : IDriveOptimizeSystem
             if (result.End == ToolEnd.Canceled) return new(false, "TRIM was canceled.");
             if (result.End == ToolEnd.TimedOut) return new(false, "TRIM took too long and was stopped.");
             if (result.ExitCode == 0)
-                return new(true, $"TRIM completed on drive {cleanLetter}:.");
+                return new(true, TrimSaid(result.Output + "\n" + result.Error, cleanLetter));
             string err = result.Error.Trim();
             if (err.Length == 0) err = result.Output.Trim();
             return new(false, err.Length > 0 ? err : $"Windows returned exit code {result.ExitCode}.");
@@ -87,6 +92,43 @@ internal sealed class RealDriveOptimizeSystem : IDriveOptimizeSystem
         {
             return new(false, ex.Message);
         }
+    }
+
+    // The tool's own answer in plain words: the amount of free space the SSD was told about when the verbose output names one, otherwise just "Done".
+    internal static string TrimSaid(string output, string letter)
+    {
+        foreach (string line in output.Split('\n').Reverse())
+        {
+            if (!line.Contains("trim", StringComparison.OrdinalIgnoreCase) || line.Contains("slab", StringComparison.OrdinalIgnoreCase)) continue;
+            var amount = System.Text.RegularExpressions.Regex.Match(line, @"(\d[\d.,]*)\s*(KB|MB|GB|TB)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (amount.Success) return $"Done: Windows told the SSD in {letter}: about {amount.Groups[1].Value} {amount.Groups[2].Value.ToUpperInvariant()} of free space.";
+        }
+        return $"Done: drive {letter}: was trimmed.";
+    }
+
+    // Each drive's last completed retrim in the last 90 days, by letter, from the storage optimizer's own record (event 258 in the Application log).
+    internal static Dictionary<string, DateTime> LastTrims()
+    {
+        var found = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var query = new System.Diagnostics.Eventing.Reader.EventLogQuery("Application", System.Diagnostics.Eventing.Reader.PathType.LogName,
+                "*[System[Provider[@Name='Microsoft-Windows-Defrag'] and (EventID=258) and TimeCreated[timediff(@SystemTime) <= 7776000000]]]") { ReverseDirection = true };
+            using var reader = new System.Diagnostics.Eventing.Reader.EventLogReader(query);
+            for (int read = 0; read < 500 && reader.ReadEvent() is { } record; read++)
+                using (record)
+                {
+                    var values = record.Properties.Select(property => property.Value?.ToString() ?? "").ToList();
+                    if (!values.Any(value => value.Contains("trim", StringComparison.OrdinalIgnoreCase)) || record.TimeCreated is not { } when) continue;
+                    foreach (string value in values)
+                    {
+                        var letter = System.Text.RegularExpressions.Regex.Match(value, @"\(([A-Za-z]):\)");
+                        if (letter.Success && !found.ContainsKey(letter.Groups[1].Value)) found[letter.Groups[1].Value.ToUpperInvariant()] = when;
+                    }
+                }
+        }
+        catch (Exception ex) when (ex is System.Diagnostics.Eventing.Reader.EventLogException or UnauthorizedAccessException or IOException or InvalidOperationException) { }
+        return found;
     }
 
     private static async Task<Dictionary<string, DriveMediaKind>> QueryMediaTypesAsync(CancellationToken token)

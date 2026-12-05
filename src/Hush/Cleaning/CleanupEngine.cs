@@ -18,9 +18,27 @@ internal sealed class CleanupEngine
     // Runs once, before the first registry entry of a clean is touched (owner, November 19, 2026: a full registry backup before each registry clean).
     // Null = done (or turned off); otherwise the reason it failed, and then every registry entry of that clean is left alone.
     internal Func<string?>? BeforeRegistryChanges { get; set; }
+    // Phase 4C (owner, December 5, 2026): the Risky "Left behind by removed programs" group. The hunt (Tools/LeftoverHunt.cs) runs beside the scan as a
+    // guarded step; only its Safe-to-remove findings are offered here (owner's pick A), never ticked. The clean hunts again and removes only what is
+    // still Safe, through LeftoverRemover (backup first, Restore in Tools > Programs). Null = off (tests, and the window until it sets them).
+    internal Func<CancellationToken, IReadOnlyList<HuntFinding>>? RemovedPrograms { get; set; }
+    internal Func<string, IReadOnlyList<Leftover>, LeftoverReport>? RemoveLeftovers { get; set; }
+    internal const string LeftoverToolId = "removed-program", LeftoverRoot = "Removed programs", LeftoverCategory = "RemovedPrograms";
     // Measuring hook for `Hush.Tests.exe --scan-report --timing` (Phase 2 of the work plan): told how long each location (target set) and each extra
     // step (target null) took, in milliseconds, once it ends. Called from the scan's own threads; null in the app, so it costs nothing there.
     internal Action<string, CleanupTarget?, double>? Timed { get; set; }
+    // Phase 5 (owner, December 5, 2026: "recommended features"; Settings > Cleaning rules, see Cleaning/OwnRules.cs). Snapshots the window replaces as the
+    // person changes them: the keep-list every scan and clean skips, the person's own folders (Review targets, checked by the root guard before every scan
+    // and clean), and whether a clean removes the folders it left empty (on by default). OwnFolderRules: tests only (null = the real root rules).
+    internal KeepList Keep { get; set; } = KeepList.Empty;
+    internal IReadOnlyList<OwnFolder> OwnFolders { get; set; } = [];
+    internal RootRules? OwnFolderRules { get; set; }
+    internal bool RemoveEmptyFolders { get; set; } = true;
+    private List<CleanupTarget> OwnTargets() =>
+        OwnFolders.Count == 0 ? [] : Hush.OwnFolders.Targets(OwnFolders, OwnFolderRules ?? CurrentRootRules(), LogScanIssue);
+    // The person's own folders as the current clean approves them (checked again at the start of each clean, so a folder removed from the list since the
+    // scan is no longer an approved location).
+    private volatile Dictionary<string, Approved>? ownApproved;
     internal static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hush");
     // Targets (and the delete-time lookup of the approved target for an item) are built on first use: the default list
     // looks at the disk, which must not slow window startup, and the lookup is never a per-file scan of the list.
@@ -419,7 +437,8 @@ internal sealed class CleanupEngine
     }
 
     // The folders a cleanup location may never be, contain or (for the first group) lie inside. Injectable so tests need no real folders.
-    internal sealed record RootRules(IReadOnlyList<string> Personal, IReadOnlyList<string> Containers);
+    // Sealed (Phase 5): folders the person's own folders may not lie inside (Windows, Program Files, Hush's own data); Hush's own locations ignore it.
+    internal sealed record RootRules(IReadOnlyList<string> Personal, IReadOnlyList<string> Containers, IReadOnlyList<string>? Sealed = null);
 
     internal static RootRules CurrentRootRules()
     {
@@ -441,7 +460,12 @@ internal sealed class CleanupEngine
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetFolderPath(Environment.SpecialFolder.System),
             Environment.GetFolderPath(Environment.SpecialFolder.SystemX86), Environment.GetFolderPath(Environment.SpecialFolder.Windows)
         };
-        return new(personal, containers);
+        var sealedFolders = new List<string>
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), DataDirectory
+        };
+        return new(personal, containers, sealedFolders);
     }
 
     private static string Normalizable(string path) => Path.TrimEndingDirectorySeparator(path);
@@ -575,6 +599,9 @@ internal sealed class CleanupEngine
     internal ScanResult Scan(IProgress<ScanProgress>? progress, CancellationToken token, ScanOptions? options = null)
     {
         options ??= new();
+        var keep = options.Keep ?? Keep;
+        options = options with { Keep = keep };
+        var own = OwnTargets();
         using var background = options.Background ? LowResourceMode.BackgroundScope() : null;
         var scanClock = Stopwatch.StartNew();
         progress?.Report(new("Preparing scan", 0, 0, 0, 0));
@@ -588,16 +615,18 @@ internal sealed class CleanupEngine
             if (includeRegistry) steps.Add(ScanStep.Start("App registry leftovers", options.StepTimeoutMilliseconds, options.Background, list => { ScanRegistry(list, token); Traces.Scan(list, token); }));
             if (recycleBin != null) steps.Add(ScanStep.Start("Recycle Bin", options.StepTimeoutMilliseconds, options.Background, ScanRecycleBin));
             if (systemTools != null) steps.Add(ScanStep.Start("Windows cleanup tools", options.StepTimeoutMilliseconds * 3, options.Background, list => ScanSystemTools(list, token)));
+            if (RemovedPrograms != null) steps.Add(ScanStep.Start("Removed programs", options.StepTimeoutMilliseconds * 3, options.Background, list => ScanRemovedPrograms(list, token)));
         }
         // A normal scan leaves out the Settings-only categories (browser history and cookies); they are scanned only when Settings asks for them.
-        List<CleanupTarget> Pick(IEnumerable<CleanupTarget> source) => options.Include == null
-            ? source.Where(target => !ReviewCategory.SettingsOnly.Contains(target.Category ?? "")).ToList()
-            : source.Where(options.Include).ToList();
+        // The keep-list (Phase 5) leaves out a whole location when its category is kept or its root is (inside) a kept folder.
+        List<CleanupTarget> Pick(IEnumerable<CleanupTarget> source) => (options.Include == null
+            ? source.Where(target => !ReviewCategory.SettingsOnly.Contains(target.Category ?? ""))
+            : source.Where(options.Include)).Where(target => keep.IsEmpty || !keep.KeepsTarget(target)).ToList();
         List<CleanupTarget> first;
         Task<List<CleanupTarget>>? later = null;
         if (staged != null)
         {
-            first = Pick(staged.HandWritten);
+            first = Pick(staged.HandWritten.Concat(own));
             Timed?.Invoke("Hand-written list ready (at)", null, scanClock.Elapsed.TotalMilliseconds);
             var stagedTargets = staged;
             later = Task.Factory.StartNew(() =>
@@ -607,7 +636,7 @@ internal sealed class CleanupEngine
                 return discovered;
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
-        else first = Pick(targets);
+        else first = Pick(targets.Concat(own));
         // One list of running programs for the whole scan (Phase 2), taken the first time a location names a program (a list the engine read less than half a
         // second ago is used as it is, as before). The clean asks again before it deletes anything.
         var running = new Lazy<HashSet<string>?>(() => processes.Current(500), LazyThreadSafetyMode.ExecutionAndPublication);
@@ -635,6 +664,16 @@ internal sealed class CleanupEngine
             else if (!token.IsCancellationRequested) Timed?.Invoke(step.Name, null, step.Elapsed);
             pool.StepDone();
         }
+        // A removed program's folder that is or holds or sits inside one of this scan's locations is left to that location's own rows (both in one clean
+        // would remove the same files twice); it stays in Tools > Programs > Removed programs.
+        if (found.Any(IsLeftover))
+        {
+            var roots = first.Concat(later is { IsCompletedSuccessfully: true } ? later.Result : []).Select(target => Normalize(target.Root)).ToList();
+            found.RemoveAll(item => IsLeftover(item) && Path.IsPathFullyQualified(item.Path) && roots.Any(root => string.Equals(Normalize(item.Path), root, StringComparison.OrdinalIgnoreCase)
+                || UnderRoot(Normalize(item.Path), root) || UnderRoot(root, Normalize(item.Path))));
+        }
+        // The Windows steps (registry, Recycle Bin, tools, removed programs) know nothing of the keep-list; their kept items are dropped here.
+        if (!keep.IsEmpty) found.RemoveAll(item => item.Kind is CleanupKind.Registry or CleanupKind.RecycleBin or CleanupKind.SystemTool && keep.Skips(item));
         if (!token.IsCancellationRequested) progress?.Report(new("Complete", examined, found.Count, bytes, 1,
             RegistryEntries: found.Count(item => item.Kind is CleanupKind.Registry or CleanupKind.RecycleBin or CleanupKind.SystemTool)));
         return new(found.OrderByDescending(x => x.Bytes).ToList(), inaccessible, busy, token.IsCancellationRequested, fileCount, bytes, stalled, protectedFiles);
@@ -983,8 +1022,15 @@ internal sealed class CleanupEngine
         long cutoff = (DateTime.UtcNow - target.MinimumAge).Ticks;
         string[]? excludedNames = target.ExcludeFolders;
         bool selected = SelectedByDefault(target);
-        // Only locations that need the full path of every file (protected probe, shortcut check, duplicate guard) pay for building it.
-        bool needPath = target.DeletableOnly || target.Kind == CleanupKind.Shortcut || seenSet != null;
+        // The keep-list (Phase 5): kept folders inside this location are never entered and kept files never listed. A location without any pays nothing.
+        HashSet<string>? keptFolders = null, keptFiles = null;
+        if (options.Keep is { IsEmpty: false } keep)
+        {
+            if (keep.KeepsTarget(target)) return;
+            (keptFolders, keptFiles) = keep.Under(fullRoot);
+        }
+        // Only locations that need the full path of every file (protected probe, shortcut check, duplicate guard, kept files) pay for building it.
+        bool needPath = target.DeletableOnly || target.Kind == CleanupKind.Shortcut || seenSet != null || keptFiles != null;
         bool wantName = !countOnly || needPath;
         bool firstReported = false;
         var reportClock = Stopwatch.StartNew();
@@ -1029,7 +1075,7 @@ internal sealed class CleanupEngine
                     if (raw.IsDirectory)
                     {
                         string sub = Path.Combine(directory, raw.Name!);
-                        if (skipSet == null || !skipSet.Contains(sub)) pending.Push(sub);
+                        if ((skipSet == null || !skipSet.Contains(sub)) && (keptFolders == null || !keptFolders.Contains(sub))) pending.Push(sub);
                         continue;
                     }
                     try
@@ -1038,6 +1084,7 @@ internal sealed class CleanupEngine
                         if (needPath)
                         {
                             full = Path.Combine(directory, raw.Name!);
+                            if (keptFiles != null && keptFiles.Contains(full)) continue;
                             if (seenSet != null)
                             {
                                 bool? added = AddSeen(seenSet, full, run);
@@ -1104,6 +1151,29 @@ internal sealed class CleanupEngine
     }
 
     // Read-only probe of the Windows tools that apply to this PC (Disk Cleanup, DISM, clipboard history). Always opt-in.
+    internal static bool IsLeftover(CleanupItem item) => item.Kind == CleanupKind.SystemTool && item.ToolId == LeftoverToolId;
+
+    // Only the Safe group (empty, or only caches and logs, nothing matches, untouched 30 days). Start menu folders are left to Broken shortcuts and
+    // empty keys of this account to Empty program keys, which already offer them.
+    private void ScanRemovedPrograms(List<CleanupItem> found, CancellationToken token)
+    {
+        var shortcutRoots = new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.CommonPrograms }.Select(Environment.GetFolderPath).Where(path => path.Length > 0).ToList();
+        foreach (var finding in RemovedPrograms!(token))
+        {
+            if (finding.Group != HuntGroup.Safe || finding.Item.Kind is LeftoverKind.File or LeftoverKind.RunValue) continue;
+            if (finding.Item.Kind == LeftoverKind.Folder && shortcutRoots.Any(root => LeftoverPlaces.IsInside(finding.Item.Path, root))) continue;
+            if (finding.Item.Kind == LeftoverKind.RegistryKey && finding.Item.Path.StartsWith(@"HKCU\Software\", StringComparison.OrdinalIgnoreCase)
+                && finding.Item.Path.Count(c => c == '\\') == 2 && finding.Inside == "Empty") continue;
+            bool locked = finding.Item.NeedsAdministrator && !Elevated;
+            found.Add(new CleanupItem
+            {
+                Path = finding.Item.Path, Root = LeftoverRoot, Group = finding.Program, Kind = CleanupKind.SystemTool, CategoryId = LeftoverCategory,
+                Bytes = finding.Item.Bytes, ItemCount = 1, ToolId = LeftoverToolId, Selected = false, Locked = locked,
+                Detail = finding.Inside + " · " + finding.Item.Why + (locked ? " · needs administrator mode" : ""),
+            });
+        }
+    }
+
     private void ScanSystemTools(List<CleanupItem> found, CancellationToken token)
     {
         try
@@ -1150,8 +1220,10 @@ internal sealed class CleanupEngine
     private sealed class AuditLog(StreamWriter writer)
     {
         // A line holds the time, the path and a status. Intent lines are written, then flushed, before a batch is touched.
-        public void Write(string path, string status, long bytes = -1) =>
-            writer.WriteLine($"{{\"utc\":\"{DateTime.UtcNow:O}\",\"path\":{JsonSerializer.Serialize(path)},\"status\":{JsonSerializer.Serialize(status)}{(bytes >= 0 ? $",\"bytes\":{bytes}" : "")}}}");
+        // Phase 5 (3-4): an outcome line also names the item's review category, so Tools > Cleaning History can say what kind of item was freed
+        // (older logs have no category; the history shows those as "Other").
+        public void Write(string path, string status, long bytes = -1, string? category = null) =>
+            writer.WriteLine($"{{\"utc\":\"{DateTime.UtcNow:O}\",\"path\":{JsonSerializer.Serialize(path)},\"status\":{JsonSerializer.Serialize(status)}{(bytes >= 0 ? $",\"bytes\":{bytes}" : "")}{(category != null ? $",\"category\":{JsonSerializer.Serialize(category)}" : "")}}}");
         public void Flush() => writer.Flush();
     }
 
@@ -1185,7 +1257,7 @@ internal sealed class CleanupEngine
             {
                 if (reason == null) { deleted++; bytes += item.Bytes; }
                 else { skipped++; reasons[reason] = reasons.GetValueOrDefault(reason) + 1; }
-                audit.Write(item.Path, outcome, item.Bytes);
+                audit.Write(item.Path, outcome, item.Bytes, ReviewCategory.CategoryFor(item));
                 // Progress reaches the UI thread a few times a second, not once per file.
                 if (deleted + skipped == 1 || reportClock.ElapsedMilliseconds >= 50) { progress?.Report(deleted + skipped); reportClock.Restart(); }
             }
@@ -1220,9 +1292,52 @@ internal sealed class CleanupEngine
         const int batchSize = 64;
         static bool Ordered(CleanupItem item) => item.Kind is CleanupKind.Registry or CleanupKind.RecycleBin or CleanupKind.SystemTool;
         // Registry entries, the Recycle Bin and Windows tools run one after another, in order, on this thread (each has its own backup or re-check).
-        var ordered = items.Where(Ordered).ToList();
-        var files = items.Where(item => !Ordered(item)).ToList();
         foreach (var item in items) if (item.Outcome.Length > 0) item.Outcome = ""; // an item skipped by an earlier clean starts fresh
+        // Phase 5: the keep-list as it is now (it may have grown since the scan) and the person's own folders, checked again, are this clean's rules.
+        var keep = Keep;
+        var own = new Dictionary<string, Approved>(StringComparer.OrdinalIgnoreCase);
+        foreach (var target in OwnTargets())
+            try { own.TryAdd(ApprovalKey(Path.GetFullPath(target.Root), target.Kind, target.Group), new(target, Patterns(target.Pattern))); }
+            catch (ArgumentException) { }
+        ownApproved = own;
+        var work = items;
+        if (!keep.IsEmpty)
+        {
+            var kept = items.Where(keep.Skips).ToHashSet();
+            foreach (var item in kept) Record(item, "Skipped: on your Never clean list", "On your Never clean list");
+            if (kept.Count > 0) work = items.Where(item => !kept.Contains(item)).ToList();
+        }
+        var ordered = work.Where(Ordered).ToList();
+        var files = work.Where(item => !Ordered(item)).ToList();
+        // Leftovers of removed programs (Phase 4C) go first, one backup per program: the hunt runs again and only what is still Safe is removed.
+        var leftovers = ordered.Where(IsLeftover).ToList();
+        if (leftovers.Count > 0 && !token.IsCancellationRequested)
+        {
+            ordered.RemoveAll(IsLeftover);
+            lock (gate) { foreach (var item in leftovers) audit.Write(item.Path, "requested"); audit.Flush(); }
+            Dictionary<string, HuntFinding> still;
+            try { still = (RemovedPrograms?.Invoke(token) ?? []).Where(finding => finding.Group == HuntGroup.Safe).DistinctBy(finding => finding.Item.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(finding => finding.Item.Path, StringComparer.OrdinalIgnoreCase); }
+            catch (Exception ex) when (IsFileError(ex) || ex is OperationCanceledException or InvalidOperationException) { still = []; }
+            foreach (var program in leftovers.GroupBy(item => item.Group))
+            {
+                if (token.IsCancellationRequested) break;
+                var chosen = new List<(CleanupItem Item, Leftover Leftover)>();
+                foreach (var item in program)
+                {
+                    if (still.TryGetValue(item.Path, out var finding) && RemoveLeftovers != null && !(finding.Item.NeedsAdministrator && !Elevated)) chosen.Add((item, finding.Item));
+                    else Record(item, "Skipped: no longer a leftover of a removed program; scan again", "no longer a leftover of a removed program; scan again");
+                }
+                if (chosen.Count == 0) continue;
+                LeftoverReport report;
+                try { report = RemoveLeftovers!(program.Key, chosen.Select(pair => pair.Leftover).ToList()); }
+                catch (Exception ex) when (IsFileError(ex) || ex is InvalidOperationException) { foreach (var (item, _) in chosen) Record(item, "Skipped: " + ex.Message, ex.Message); continue; }
+                foreach (var (item, leftover) in chosen)
+                {
+                    string? reason = report.Outcomes is { } outcomes && outcomes.TryGetValue(leftover.Path, out var why) ? why : "not removed";
+                    if (reason == null) Record(item, "Deleted", null); else Record(item, "Skipped: " + reason, reason);
+                }
+            }
+        }
         var mainContext = new CleanContext();
         var mainBuffer = new char[32768];
         for (int from = 0; from < ordered.Count && !token.IsCancellationRequested; from += batchSize)
@@ -1255,12 +1370,98 @@ internal sealed class CleanupEngine
             foreach (var thread in threads) thread.Join();
             if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
         }
+        // Phase 5: the folders this clean left empty, inside the Temp and cache locations it cleaned (a stop before this point skips it; a stop during it
+        // ends it between two folders).
+        int emptyFolders = RemoveEmptyFolders && !token.IsCancellationRequested ? RemoveEmptiedFolders(files, keep, audit, token) : 0;
         // A stop leaves the rest unprocessed, and the log says so for each item.
         if (token.IsCancellationRequested)
             foreach (var item in items) if (item.Outcome.Length == 0) { item.Outcome = NotProcessed; audit.Write(item.Path, NotProcessed); }
         progress?.Report(deleted + skipped);
         audit.Flush();
-        return new(deleted, skipped, bytes, token.IsCancellationRequested, logPath, freeBefore, FreeSpace(), reasons);
+        return new(deleted, skipped, bytes, token.IsCancellationRequested, logPath, freeBefore, FreeSpace(), reasons, emptyFolders);
+    }
+
+    // Remove the folders a clean left empty (Phase 5, owner, December 5, 2026: "recommended features"). Only:
+    // - folders that held a file this clean deleted, and their parents, up to but never including the location's own root;
+    // - inside a location that is Temp or cache, recursive, not Risky and not system-protected (DeletableOnly), whose app is not running right now;
+    // - never inside a kept or excluded folder, never through or at a link (the chain is checked, the folder is opened without following a link and its
+    //   real path must equal the checked one), and only when it is empty right now (Windows itself refuses to delete a folder that is not).
+    // Deepest first, so a parent emptied by its children goes too. Each removal is written to the clean's audit log (intent, then result).
+    private int RemoveEmptiedFolders(List<CleanupItem> cleaned, KeepList keep, AuditLog audit, CancellationToken token)
+    {
+        var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var owners = new Dictionary<string, (Approved Entry, string Root)>(StringComparer.OrdinalIgnoreCase);
+        var verdicts = new Dictionary<Approved, bool>(ReferenceEqualityComparer.Instance);
+        // Items arrive grouped by folder and share one folder string, so the work below runs once per folder, not once per file.
+        var entries = new Dictionary<(string Root, CleanupKind Kind, string Group), Approved?>();
+        string? lastFolder = null;
+        foreach (var item in cleaned)
+        {
+            if (item.Kind is not (CleanupKind.Temp or CleanupKind.Cache) || item.Outcome != "Deleted" || item.Folder is not { } itemFolder) continue;
+            if (ReferenceEquals(itemFolder, lastFolder)) continue;
+            lastFolder = itemFolder;
+            var key = (item.Root, item.Kind, item.Group);
+            if (!entries.TryGetValue(key, out var entry)) entries[key] = entry = approved.GetValueOrDefault(ApprovalKey(item.Root, item.Kind, item.Group));
+            if (entry == null) continue;
+            if (!verdicts.TryGetValue(entry, out bool allowed)) verdicts[entry] = allowed = EmptyFoldersAllowed(entry.Target);
+            if (!allowed) continue;
+            string root, folder;
+            try { root = Normalize(entry.Target.Root); folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(itemFolder)); }
+            catch (ArgumentException) { continue; }
+            while (folder.Length > root.Length && UnderRoot(folder, root) && !folder.Equals(root, StringComparison.OrdinalIgnoreCase) && candidates.Add(folder))
+            {
+                owners[folder] = (entry, root);
+                folder = Path.GetDirectoryName(folder) ?? "";
+            }
+        }
+        if (candidates.Count == 0) return 0;
+        int removed = 0;
+        var context = new CleanContext();
+        var buffer = new char[32768];
+        foreach (string folder in candidates.OrderByDescending(path => path.Count(c => c == Path.DirectorySeparatorChar)).ThenBy(path => path, StringComparer.OrdinalIgnoreCase))
+        {
+            if (token.IsCancellationRequested) break;
+            var (entry, root) = owners[folder];
+            if (keep.Covers(folder) || Excluded(folder, root, entry.Target.ExcludeFolders)) continue;
+            if (!FolderChainSafe(Path.GetDirectoryName(folder)!, context)) continue;
+            try { if (Directory.EnumerateFileSystemEntries(folder).Any()) continue; }
+            catch (Exception ex) when (IsFileError(ex)) { continue; }
+            audit.Write(folder, "requested: remove empty folder");
+            audit.Flush();
+            string? refused = RemoveEmptyFolder(folder, buffer);
+            audit.Write(folder, refused == null ? "Removed empty folder" : "Kept folder: " + refused);
+            if (refused == null) removed++;
+        }
+        audit.Flush();
+        return removed;
+
+        static bool Excluded(string folder, string root, string[]? names) =>
+            names != null && folder[(root.Length + 1)..].Split(Path.DirectorySeparatorChar).Any(part => names.Contains(part, StringComparer.OrdinalIgnoreCase));
+    }
+
+    // Safe and Review Temp/cache locations only (owner's recommended default); never a system-protected or Risky one, and not while its app runs.
+    private bool EmptyFoldersAllowed(CleanupTarget target) =>
+        target.Recursive && !target.DeletableOnly && target.Kind is (CleanupKind.Temp or CleanupKind.Cache)
+        && ReviewCategory.SafetyOf(ReviewCategory.CategoryFor(target.Kind, target.Group, target.Category)) != SafetyLevel.Advanced
+        && !BrowserRunning(target) && !AppOpen(target);
+
+    // Opens the folder itself (never what a link points to) with nobody else holding it, checks it is a plain folder at exactly this path, and asks Windows
+    // to delete it, which Windows refuses while anything is inside. Null = removed; otherwise why it stays.
+    private static string? RemoveEmptyFolder(string folder, char[] pathBuffer)
+    {
+        const uint backupSemantics = 0x02000000, openReparsePoint = 0x00200000;
+        using SafeFileHandle handle = Native.CreateFile(folder, DeleteAccess, 0, IntPtr.Zero, 3, backupSemantics | openReparsePoint, IntPtr.Zero);
+        if (handle.IsInvalid) return "in use";
+        if (!Native.GetFileInformationByHandle(handle, out var info)) return "cannot verify";
+        if ((info.Attributes & (uint)FileAttributes.Directory) == 0
+            || (info.Attributes & (uint)(FileAttributes.ReparsePoint | FileAttributes.System | FileAttributes.ReadOnly)) != 0) return "a link or a protected folder";
+        uint written = Native.GetFinalPathNameByHandle(handle, pathBuffer, (uint)pathBuffer.Length, 0);
+        if (written == 0 || written >= pathBuffer.Length) return "cannot verify";
+        string resolved = new(pathBuffer, 0, (int)written);
+        if (resolved.StartsWith(@"\\?\", StringComparison.Ordinal)) resolved = resolved[4..];
+        if (!string.Equals(Path.TrimEndingDirectorySeparator(resolved), folder, StringComparison.OrdinalIgnoreCase)) return "its location changed";
+        Native.Disposition disposition = new() { Delete = true };
+        return Native.SetFileInformationByHandle(handle, 4, ref disposition, (uint)Marshal.SizeOf<Native.Disposition>()) ? null : "not empty";
     }
 
     // Per-clean caches: directory chains already proven free of links, and the approved target of each (root, kind, group).
@@ -1292,7 +1493,8 @@ internal sealed class CleanupEngine
     {
         var key = (item.Root, item.Kind, item.Group);
         if (!context.Targets.TryGetValue(key, out var entry))
-            context.Targets[key] = entry = approved.GetValueOrDefault(ApprovalKey(item.Root, item.Kind, item.Group));
+            context.Targets[key] = entry = approved.GetValueOrDefault(ApprovalKey(item.Root, item.Kind, item.Group))
+                ?? ownApproved?.GetValueOrDefault(ApprovalKey(item.Root, item.Kind, item.Group));
         if (entry == null) throw new IOException("Outside approved cleanup locations.");
         var target = entry.Target;
         string full = Path.GetFullPath(itemPath);

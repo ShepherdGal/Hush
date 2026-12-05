@@ -55,6 +55,10 @@ internal abstract class OffSwitchChoice : INotifyPropertyChanged
     public bool Highlighted { get => highlighted; set { if (highlighted == value) return; highlighted = value; PropertyChanged?.Invoke(this, new(nameof(Highlighted))); } }
         // The switch is ON when the thing is (or will be) turned off: a line Hush offers starts OFF, a line Hush already turned off starts ON.
     public bool On { get => selected != WasOff; set => Selected = value != WasOff; }
+    // Phase 4G: a row's own program icon (Startup rows; the others have none and show no icon).
+    private System.Windows.Media.ImageSource? rowIcon;
+    public System.Windows.Media.ImageSource? RowIcon { get => rowIcon; internal set { rowIcon = value; Changed(nameof(RowIcon)); Changed(nameof(RowIconVisibility)); } }
+    public Visibility RowIconVisibility => rowIcon != null ? Visibility.Visible : Visibility.Collapsed;
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
@@ -95,6 +99,7 @@ public partial class MainWindow
             var view = new System.Windows.Data.ListCollectionView(serviceChoices);
             if (names.Any(name => name.Length > 0)) view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(ServiceChoice.Topic)));
             ServicesList.ItemsSource = view;
+            ServicesSummaryCard.Summary = serviceChoices.Any(choice => !choice.WasOff) ? ServiceSummaryOf(serviceChoices) : null;
             int changed = serviceTuning.ChangedCount;
             int offered = serviceChoices.Count(choice => !choice.WasOff);
             // Owner, November 20, 2026: what is used and what is turned off, not only a total ("50 of 77 enabled · 27 turned off · 12 running now").

@@ -95,6 +95,8 @@ public partial class MainWindow
             StartupTabsBar.Visibility = startupTabs.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             if (!startupTabs.Any(tab => tab.Key == openStartupTab)) openStartupTab = startupTabs.FirstOrDefault()?.Key ?? "";
             StartupList.ItemsSource = new System.Windows.Data.ListCollectionView(startupChoices);
+            FillIcons(startupChoices, choice => choice.Candidate.FileMissing ? null : ProgramIcons.ForFile(ContextMenuScanner.ExtractExecutable(choice.Candidate.Command)), (choice, icon) => choice.RowIcon = icon);
+            StartupSummaryCard.Summary = startupChoices.Count > 0 ? StartupSummaryOf(startupChoices) : null;
             ApplyStartupView();
             int starting = startupChoices.Count(choice => choice.Candidate.StartsNow && !choice.Candidate.Locked);
             SetStartupItemCount(starting);   // Home's Startup items tile follows the card

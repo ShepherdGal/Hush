@@ -32,10 +32,6 @@ internal static class DriverCategories
 {
     // The device tabs, in this order, after Programs. A tab shows only while it holds an update.
     internal static readonly string[] Order = ["Graphics", "Bluetooth", "Audio", "Network", "Other devices"];
-    internal static string Singular(string category) => category switch
-    {
-        "Graphics" => "graphics", "Bluetooth" => "Bluetooth", "Audio" => "audio", "Network" => "network", _ => "device"
-    };
 
     // Bluetooth is recognised by every signal there is (owner, November 20, 2026: a Bluetooth driver landed under Other devices or Graphics): the updates
     // class, the devices own class, a Bluetooth hardware id (BTH...), or the word in its title; only a real display driver beats it.
@@ -68,7 +64,7 @@ internal sealed class WindowsDriverUpdates : IDriverUpdates
     // Microsoft Update: the wider catalog Windows uses for optional drivers ("Receive updates for other Microsoft products"). Hush searches it only when it is
     // already turned on; it never turns it on by itself (that is a Windows setting).
     internal const string MicrosoftUpdateService = "7971f918-a847-4430-9279-4a52d1efe18d";
-    private const int SearchDefault = 0, SearchWindowsUpdate = 2, SearchOthers = 3;
+    private const int SearchWindowsUpdate = 2, SearchOthers = 3;
 
     // Owner's pick (November 20, 2026, "add optional + Microsoft Update"): the drivers come from every source Windows has, merged without duplicates: the
     // PC's own setting (Windows Update, or a company's update server), Windows Update asked directly (a company server often hides drivers), and Microsoft

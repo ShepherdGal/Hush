@@ -15,8 +15,6 @@ public sealed partial class MainWindow
     internal static readonly TimeSpan StartupTileDelay = TimeSpan.FromSeconds(5);
     private int? startupItemCount;
 
-    internal int? StartupItemCount => startupItemCount;
-
     // One quiet read of what starts with Windows, a few seconds after the real app window starts (never in test windows).
     private void ScheduleStartupTileRead()
     {

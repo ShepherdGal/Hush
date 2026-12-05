@@ -3,22 +3,25 @@ using System.Windows;
 using System.Windows.Controls;
 using Hush;
 
-// Performance > RAM & Leaks, GPU & Shaders, CPU & Power (Phase C): fakes and temp-folder fixtures only.
+// Performance > Memory (Phase 4F), GPU & Shaders, CPU & Power (Phase C): fakes and temp-folder fixtures only.
 internal static class PerformanceToolsChecks
 {
     internal sealed class FakeMemoryInspector : IMemoryInspectorSystem
     {
         public bool Admin = true;
         public List<string> Calls = [];
+        // Phase 4F: two parts of one browser-like app (one with a window), a program holding many open items, a quiet helper and a locked one.
         public MemorySnapshot Snapshot = new(
             32L << 30,
             14L << 30,
             6L << 30,
             18L << 30,
             [
-                new(4001, "LeakyApp", 1500L << 20, 24000, 420, 180, false, DateTime.UtcNow),
-                new(4002, "NormalApp", 400L << 20, 6200, 45, 22, false, DateTime.UtcNow),
-                new(4, "System", 200L << 20, 1200, 0, 0, true),
+                new(4001, "LeakyApp", 1500L << 20, 24000, 420, 180, false, DateTime.UtcNow, @"C:\Apps\leaky.exe", true, "Leaky App"),
+                new(4002, "NormalApp", 400L << 20, 6200, 45, 22, false, DateTime.UtcNow, @"C:\Apps\normal.exe", true, "Normal App"),
+                new(4003, "NormalApp", 300L << 20, 900, 0, 0, false, DateTime.UtcNow, @"C:\Apps\normal.exe", false, "Normal App"),
+                new(4004, "TrayHelper", 90L << 20, 300, 0, 0, false, DateTime.UtcNow, @"C:\Apps\tray.exe", false, "Tray Helper"),
+                new(4, "System", 200L << 20, 1200, 0, 0, true, null, null, false, "System", "Part of Windows"),
             ]);
         public bool IsAdministrator => Admin;
         public Task<MemorySnapshot> SnapshotAsync(CancellationToken token) { Calls.Add("snapshot"); return Task.FromResult(Snapshot); }
@@ -30,7 +33,17 @@ internal static class PerformanceToolsChecks
         public Task<MemoryActionResult> TrimStandbyCacheAsync(CancellationToken token)
         {
             Calls.Add("trim-standby");
-            return Task.FromResult(new MemoryActionResult(true, "Standby cache cleared. Windows will refill it naturally as you use your PC."));
+            return Task.FromResult(new MemoryActionResult(true, "Cached memory freed. Windows fills it again as you use your PC."));
+        }
+        public Task<MemoryActionResult> FreeIdleMemoryAsync(string appName, IReadOnlyList<ProcessLeakInfo> parts, CancellationToken token)
+        {
+            Calls.Add($"free:{appName}:{parts.Count}");
+            return Task.FromResult(new MemoryActionResult(true, $"Windows set 300 MB of {appName}'s idle memory aside."));
+        }
+        public Task<MemoryActionResult> CloseAppAsync(string appName, IReadOnlyList<ProcessLeakInfo> parts, bool reopen, CancellationToken token)
+        {
+            Calls.Add($"{(reopen ? "reopen" : "close")}:{appName}:{parts.Count}");
+            return Task.FromResult(new MemoryActionResult(true, reopen ? $"Closed {appName} and started it again." : $"Closed {appName}."));
         }
     }
 
@@ -167,30 +180,77 @@ internal static class PerformanceToolsChecks
             Click("ToolsButton");
             UiLayoutChecks.PumpUntil(() => !window.IsPageTransitioning);
 
-            // C1. RAM & Leaks
+            // C1. Memory (Phase 4F): one row per app, a verdict on top, plain words, Check again marks what grew, actions per app.
             window.ShowTool("RamLeaks");
-            UiLayoutChecks.PumpUntil(() => window.RamProcessRows.Count == 3);
-            check(window.OpenToolCategory == "Performance" && window.RamProcessRows[0].UnusuallyHigh && !window.RamProcessRows[1].UnusuallyHigh && !window.RamProcessRows[2].CanEnd,
-                "RAM & Leaks loads on demand, marks only unusually high counts (6,200 handles is normal), and protects System");
+            UiLayoutChecks.PumpUntil(() => window.RamAppRows.Count == 4);
+            var normal = window.RamAppRows.Single(r => r.Name == "Normal App");
+            var leaky = window.RamAppRows.Single(r => r.Name == "Leaky App");
+            var system = window.RamAppRows.Single(r => r.Name == "System");
+            var tray = window.RamAppRows.Single(r => r.Name == "Tray Helper");
+            check(window.OpenToolCategory == "Performance" && normal.Parts.Count == 2 && normal.Bytes == 700L << 20 && leaky.ManyItems && leaky.WorthALook && !normal.ManyItems
+                && system.Locked && system.LockVisibility == Visibility.Visible && system.ActionsVisibility == Visibility.Collapsed && system.BadgeText == "Leave it",
+                "Memory groups the parts of one app into one row, marks only unusually many open items (6,200 is normal), and locks Windows' own");
+            check(Find<TextBlock>("RamVerdict").Text == "Memory is fine: 44 % used"
+                && leaky.Note.Contains("unusual number of open items", StringComparison.Ordinal) && !leaky.Note.Contains("handle", StringComparison.OrdinalIgnoreCase)
+                && !leaky.Note.Contains("GDI", StringComparison.Ordinal) && !leaky.Detail.Contains("handle", StringComparison.OrdinalIgnoreCase),
+                "Memory gives one verdict line on top and plain words instead of handles and GDI" + $" (verdict \"{Find<TextBlock>("RamVerdict").Text}\")");
+            check(normal.ReopenVisibility == Visibility.Visible && tray.ReopenVisibility == Visibility.Collapsed && tray.ActionsVisibility == Visibility.Visible
+                && Find<Button>("RamTrimStandbyButton").Visibility == Visibility.Visible && Find<SummaryCard>("RamSummaryCard").Summary is { CanTick: false, Leave.Count: 1, First.Count: 1, Safe.Count: 2 },
+                "Close and reopen is offered only for an app with a window; Free cached memory shows in administrator mode; the summary groups by the written rule");
+            check(MemoryRules.Verdict(fakeMem.Snapshot with { InUseBytes = 28L << 30 }, [10L << 30, 6L << 30, 4L << 30, 1L << 30]) == "Memory is tight: 88 % used, and 3 programs hold 71 % of it"
+                && MemoryRules.Grew(1000L << 20, 1100L << 20) && !MemoryRules.Grew(1000L << 20, 1040L << 20) && !MemoryRules.Grew(4000L << 20, 4300L << 20),
+                "Memory is tight from 80 %, naming the share of the three biggest; growth needs 50 MB and a tenth");
             UiLayoutChecks.Wait(600);
             check(Find<Button>("RamRefreshButton").IsEnabled && Find<Button>("RamRefreshButton").Opacity > 0.99,
                 "A button disabled and enabled again within a moment (a fast refresh) is drawn fully, never left dim");
 
+            // Check again: what grew since the last look is marked; nothing polls in between.
+            var grown = fakeMem.Snapshot.Processes.Select(p => p.ProcessId == 4004 ? p with { WorkingSetBytes = 400L << 20 } : p).ToList();
+            fakeMem.Snapshot = fakeMem.Snapshot with { Processes = grown };
+            int snapshots = fakeMem.Calls.Count(c => c == "snapshot");
+            Click("RamRefreshButton");
+            UiLayoutChecks.PumpUntil(() => fakeMem.Calls.Count(c => c == "snapshot") == snapshots + 1 && window.RamAppRows.Any(r => r.Name == "Tray Helper" && r.GrewBy != null));
+            var trayAgain = window.RamAppRows.Single(r => r.Name == "Tray Helper");
+            check(trayAgain.GrewBy == 310L << 20 && trayAgain.BadgeText == "Grew 310 MB" && window.RamAppRows.Single(r => r.Name == "Normal App").GrewBy == null
+                && Find<TextBlock>("RamSummary").Text.Contains("compared with", StringComparison.Ordinal),
+                "Check again compares with the last look and marks only what grew");
+
             if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string ramShots)
             {
+                window.RamAppRows.Single(r => r.Name == "Leaky App").IsOpen = true;
                 UiLayoutChecks.Wait(800);
                 Find<FrameworkElement>("ToolFocusCard").BeginAnimation(UIElement.OpacityProperty, null);
                 UiLayoutChecks.Layout(root, new Size(920, 820));
                 UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(ramShots, "tools-ram-dark.png"));
+                var toolsScroll = Find<ScrollViewer>("ToolsScroll");
+                toolsScroll.ScrollToVerticalOffset(520); UiLayoutChecks.Wait(300); UiLayoutChecks.Layout(root, new Size(920, 820));
+                UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(ramShots, "tools-ram-rows-dark.png"));
                 window.ToggleTheme(); UiLayoutChecks.Wait(500); UiLayoutChecks.Layout(root, new Size(920, 820));
+                UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(ramShots, "tools-ram-rows-light.png"));
+                toolsScroll.ScrollToVerticalOffset(0); UiLayoutChecks.Wait(300); UiLayoutChecks.Layout(root, new Size(920, 820));
                 UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(ramShots, "tools-ram-light.png"));
                 window.ToggleTheme(); UiLayoutChecks.Wait(500);
             }
 
+            // The actions go through the fake only: free asks nothing (nothing closes); close and reopen ask first.
+            _ = window.FreeRamAppAsync(window.RamAppRows.Single(r => r.Name == "Normal App"));
+            UiLayoutChecks.PumpUntil(() => fakeMem.Calls.Contains("free:Normal App:2") && !window.ToolActionBusy);
+            _ = window.CloseRamAppAsync(window.RamAppRows.Single(r => r.Name == "Tray Helper"), reopen: true);   // no window: refused, nothing asked
+            UiLayoutChecks.Wait(200);
+            bool trayRefused = !fakeMem.Calls.Any(c => c.StartsWith("reopen:Tray", StringComparison.Ordinal)) && Find<FrameworkElement>("ConsentOverlay").Visibility != Visibility.Visible;
+            _ = window.CloseRamAppAsync(window.RamAppRows.Single(r => r.Name == "Normal App"), reopen: true);
+            UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible);
+            UiLayoutChecks.Wait(340);
+            bool askedReopen = Find<TextBlock>("ConsentTitle").Text == "Close and reopen Normal App?";
+            Click("ConsentConfirmButton");
+            UiLayoutChecks.PumpUntil(() => fakeMem.Calls.Contains("reopen:Normal App:2") && !window.ToolActionBusy);
+            check(trayRefused && askedReopen && Find<TextBlock>("RamStatus").Text == "Closed Normal App and started it again." && !fakeMem.Calls.Any(c => c.Contains("System", StringComparison.Ordinal)),
+                "Free its idle memory acts on all parts of one app; Close and reopen asks first, only for an app with a window, and never touches a locked one");
+
             Click("RamTrimStandbyButton");
             UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible);
             UiLayoutChecks.Wait(340);
-            check(Find<TextBlock>("ConsentTitle").Text == "Trim standby cache?", "Trim Standby Cache asks for consent");
+            check(Find<TextBlock>("ConsentTitle").Text == "Free cached memory?", "Free cached memory asks for consent");
             Click("ConsentConfirmButton");
             UiLayoutChecks.PumpUntil(() => fakeMem.Calls.Contains("trim-standby"));
             UiLayoutChecks.PumpUntil(() => !window.ToolActionBusy);   // the steps finish and the list is read again before the next action (Phase 4A)

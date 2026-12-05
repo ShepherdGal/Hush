@@ -15,14 +15,15 @@ internal static class CareToolsChecks
         public EndOutcome End(AppProcess app, CancellationToken token) { OnEnd?.Invoke(); Ended.Add(app.Name); return new(1, 0, 0); }
     }
 
-    // Usage now without measuring this PC: three programs.
+    // Usage now without measuring this PC (Phase 4F): a busy program without a window, a big one with a window, Windows' own and a left-behind helper.
     internal sealed class FakeUsage : IUsageSystem
     {
         public Task<IReadOnlyList<UsageRow>> SampleAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<UsageRow>>(
         [
-            new(11, "Busy", @"C:\Apps\busy.exe", 42.5, 300L << 20, 1000, 2, DateTime.UtcNow, false),
-            new(12, "Big", @"C:\Apps\big.exe", 1.0, 2L << 30, 0, 0, DateTime.UtcNow, false),
-            new(4, "System", null, 3.0, 1L << 20, 5L << 20, 0, null, true),
+            new(11, "Busy", @"C:\Apps\busy.exe", 42.5, 300L << 20, 1000, 2, DateTime.UtcNow.AddHours(-1), false),
+            new(12, "Big", @"C:\Apps\big.exe", 1.0, 2L << 30, 0, 0, DateTime.UtcNow.AddHours(-1), false, HasWindow: true),
+            new(4, "System", null, 3.0, 1L << 20, 5L << 20, 0, null, true, LockReason: "Part of Windows"),
+            new(13, "OldHelper", @"C:\Apps\helper.exe", 0.5, 40L << 20, 0, 0, DateTime.UtcNow.AddMinutes(-5), false, LeftBehind: "Its app has closed"),
         ]);
     }
 
@@ -121,6 +122,31 @@ internal static class CareToolsChecks
             var slow = SlowStarts.ByExe([new("app.exe", "App", TimeSpan.FromSeconds(1), t1), new("APP.EXE", "App", TimeSpan.FromSeconds(4), t2), new("b.exe", "B", TimeSpan.FromSeconds(2), t1)]);
             check(slow.Count == 2 && slow["app.exe"].Delay == TimeSpan.FromSeconds(4), "Slow starts keep the worst measured delay for each program");
 
+            // 8. Usage Now's written rules (Phase 4F): the owner's red limits, and the close advice per row; the program in front and anything started in
+            //    the last minute are never "Safe to close", and a protected program is "Leave it" with its reason.
+            long ram = 16L << 30; var now = DateTime.UtcNow; var longAgo = now.AddHours(-1);
+            UsageRow Usage(double cpu = 0, long memory = 1L << 20, double disk = 0, int links = 0, bool window = false, string? left = null, bool front = false, DateTime? started = null, string? locked = null) =>
+                new(99, "app", @"C:\Apps\app.exe", cpu, memory, disk, links, locked != null ? null : started ?? longAgo, locked != null, window, left, front, locked);
+            check(UsageAdvice.CpuRed(Usage(cpu: 25.1)) && !UsageAdvice.CpuRed(Usage(cpu: 25)) && UsageAdvice.MemoryRed(Usage(memory: (2L << 30) + 1), 64L << 30)
+                && UsageAdvice.MemoryRed(Usage(memory: 1700L << 20), 8L << 30) && !UsageAdvice.MemoryRed(Usage(memory: 1500L << 20), 8L << 30) && !UsageAdvice.MemoryRed(Usage(memory: 2L << 30), 64L << 30)
+                && UsageAdvice.DiskRed(Usage(disk: 51L << 20)) && !UsageAdvice.DiskRed(Usage(disk: 50L << 20)) && UsageAdvice.NetworkRed(Usage(links: 51)) && !UsageAdvice.NetworkRed(Usage(links: 50)),
+                "Usage Now's red limits: processor over 25 %, memory over a fifth of the PC or over 2 GB, disk over 50 MB a second, more than 50 connections");
+            check(UsageAdvice.Advise(Usage(left: "gone"), ram, now).Kind == CloseAdviceKind.Safe
+                && UsageAdvice.Advise(Usage(cpu: 60), ram, now).Kind == CloseAdviceKind.Safe
+                && UsageAdvice.Advise(Usage(cpu: 60, front: true), ram, now).Kind == CloseAdviceKind.Choice
+                && UsageAdvice.Advise(Usage(left: "gone", started: now.AddSeconds(-20)), ram, now).Kind == CloseAdviceKind.Choice
+                && UsageAdvice.Advise(Usage(cpu: 60, window: true), ram, now) == (CloseAdviceKind.Choice, "Has a window, so it may hold unsaved work")
+                && UsageAdvice.Advise(Usage(), ram, now).Kind == CloseAdviceKind.Choice
+                && UsageAdvice.Advise(Usage(cpu: 60, locked: "Security software"), ram, now) == (CloseAdviceKind.Leave, "Security software")
+                && UsageAdvice.Advise(Usage(cpu: 60) with { Path = @"C:\Windows\System32\DriverStore\FileRepository\x\helper.exe" }, ram, now).Kind == CloseAdviceKind.Leave,
+                "Close advice: a left-behind helper or a busy windowless program is Safe to close, never when in front or just started; a window is your choice; protected and driver helpers are Leave it");
+            check(RealMemoryInspectorSystem.ProtectionReason(Environment.ProcessId, "anything", @"C:\Apps\a.exe", 1, 1) == "Hush itself"
+                && RealMemoryInspectorSystem.ProtectionReason(500, "explorer", @"C:\Windows\explorer.exe", 1, 1) == "Part of Windows"
+                && RealMemoryInspectorSystem.ProtectionReason(500, "scanner", @"C:\Program Files\Antivirus\scanner.exe", 1, 1) == "Security software"
+                && RealMemoryInspectorSystem.ProtectionReason(500, "tool", @"C:\Apps\tool.exe", 0, 1) == "Another account's program"
+                && RealMemoryInspectorSystem.ProtectionReason(500, "tool", @"C:\Apps\tool.exe", 1, 1) == null,
+                "The lock badge names why a program cannot be closed: Hush itself, Part of Windows, Security software, Another account's program");
+
             // 4. The categories are in the catalog at the levels the owner chose.
             check(ReviewCategory.SafetyOf("OldDrivers") == SafetyLevel.Advanced && ReviewCategory.SafetyOf("InstallerOrphans") == SafetyLevel.Advanced
                 && ReviewCategory.SafetyOf("WebsiteIcons") == SafetyLevel.Advanced && ReviewCategory.SafetyOf("BrowserCompact") == SafetyLevel.Review,
@@ -148,12 +174,26 @@ internal static class CareToolsChecks
             UiLayoutChecks.PumpUntil(() => !window.IsPageTransitioning);
 
             window.ShowTool("UsageNow");
-            UiLayoutChecks.PumpUntil(() => window.UsageShown.Count == 3);
-            bool cpuFirst = window.UsageShown[0].Name == "Busy" && window.UsageShown[1].Name == "System" && window.UsageShown.Single(r => r.Name == "System").EndVisibility == System.Windows.Visibility.Collapsed;
+            UiLayoutChecks.PumpUntil(() => window.UsageShown.Count == 4);
+            bool cpuFirst = window.UsageShown[0].Name == "Busy" && window.UsageShown[1].Name == "System" && window.UsageShown.Single(r => r.Name == "System").CloseVisibility == System.Windows.Visibility.Collapsed;
+            var busy = window.UsageShown.Single(r => r.Name == "Busy");
+            var systemRow = window.UsageShown.Single(r => r.Name == "System");
+            check(busy.CpuRed && !busy.MemoryRed && busy.AdviceText == "Safe to close" && window.UsageShown.Single(r => r.Name == "OldHelper").AdviceText == "Safe to close"
+                && window.UsageShown.Single(r => r.Name == "Big").AdviceText == "Your choice" && !window.UsageShown.Single(r => r.Name == "Big").MemoryRed
+                && systemRow.AdviceText == "Leave it" && systemRow.Why == "Part of Windows" && systemRow.LockVisibility == System.Windows.Visibility.Visible
+                && Find<System.Windows.FrameworkElement>("UsageHeader").Visibility == System.Windows.Visibility.Visible
+                && Find<SummaryCard>("UsageSummaryCard").Summary is { Safe.Count: 2, First.Count: 1, Leave.Count: 1, CanTick: false, SafeName: "Safe to close", FirstName: "Your choice", LeaveName: "Leave it" },
+                "Usage Now shows the column header, red only over a limit, and a close-advice badge per row with the lock reason for Windows' own");
             Click("UsageByMemoryButton");
-            check(window.OpenToolCategory == "Performance" && cpuFirst && window.UsageShown[0].Name == "Big" && window.UsageShown[0].Figure == "2.0 GB",
-                "Usage Now measures on opening, lists the busiest first, re-sorts by memory, and never offers End for Windows' own programs"
-                + (cpuFirst && window.UsageShown.Count > 0 && window.UsageShown[0].Name == "Big" ? "" : $" (saw {window.OpenToolCategory}, {window.UsageShown.Count} rows, first {window.UsageShown.FirstOrDefault()?.Name} {window.UsageShown.FirstOrDefault()?.Figure}, cpuFirst {cpuFirst})"));
+            check(window.OpenToolCategory == "Performance" && cpuFirst && window.UsageShown[0].Name == "Big" && window.UsageShown[0].MemoryText == "2.0 GB",
+                "Usage Now measures on opening, lists the busiest first, re-sorts by memory, and never offers Close for Windows' own programs"
+                + (cpuFirst && window.UsageShown.Count > 0 && window.UsageShown[0].Name == "Big" ? "" : $" (saw {window.OpenToolCategory}, {window.UsageShown.Count} rows, first {window.UsageShown.FirstOrDefault()?.Name} {window.UsageShown.FirstOrDefault()?.MemoryText}, cpuFirst {cpuFirst})"));
+            _ = window.CloseUsageProgramAsync(window.UsageShown.Single(r => r.Name == "Big"));
+            UiLayoutChecks.PumpUntil(() => Find<System.Windows.FrameworkElement>("ConsentOverlay").Visibility == System.Windows.Visibility.Visible);
+            UiLayoutChecks.Wait(340);
+            check(Find<System.Windows.Controls.TextBlock>("ConsentTitle").Text == "Close Big?", "Close program always asks first");
+            Click("ConsentCancelButton");
+            UiLayoutChecks.PumpUntil(() => !window.ToolActionBusy);
 
             window.ShowTool("GameSession");
             UiLayoutChecks.PumpUntil(() => Find<System.Windows.Controls.TextBlock>("GameSummary").Text != "Pause what you do not need while you play");
@@ -168,6 +208,12 @@ internal static class CareToolsChecks
             {
                 window.ShowTool("UsageNow"); UiLayoutChecks.Wait(900);
                 UiLayoutChecks.Layout(root, new System.Windows.Size(920, 820)); UiLayoutChecks.Save(root, new System.Windows.Size(920, 820), Path.Combine(shots, "tools-usage-dark.png"));
+                Find<System.Windows.Controls.ScrollViewer>("ToolsScroll").ScrollToVerticalOffset(330); UiLayoutChecks.Wait(300);
+                UiLayoutChecks.Layout(root, new System.Windows.Size(920, 820)); UiLayoutChecks.Save(root, new System.Windows.Size(920, 820), Path.Combine(shots, "tools-usage-rows-dark.png"));
+                window.ToggleTheme(); UiLayoutChecks.Wait(600);
+                UiLayoutChecks.Layout(root, new System.Windows.Size(920, 820)); UiLayoutChecks.Save(root, new System.Windows.Size(920, 820), Path.Combine(shots, "tools-usage-rows-light.png"));
+                window.ToggleTheme(); UiLayoutChecks.Wait(500);
+                Find<System.Windows.Controls.ScrollViewer>("ToolsScroll").ScrollToVerticalOffset(0);
                 window.ShowTool("GameSession"); UiLayoutChecks.Wait(900);
                 UiLayoutChecks.Layout(root, new System.Windows.Size(920, 820)); UiLayoutChecks.Save(root, new System.Windows.Size(920, 820), Path.Combine(shots, "tools-game-dark.png"));
                 window.ShowTool("Programs"); UiLayoutChecks.Wait(900); window.ToggleTheme(); UiLayoutChecks.Wait(600);

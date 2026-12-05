@@ -85,6 +85,7 @@ public partial class MainWindow
             ? contextMenuRows
             : contextMenuRows.Where(r => r.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || r.Detail.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
         ContextMenuList.ItemsSource = filtered;
+        ContextMenuSummaryCard.Summary = contextMenuRows.Count > 0 ? ContextMenuSummaryOf(contextMenuRows) : null;
         ContextMenuEmpty.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

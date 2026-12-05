@@ -288,6 +288,9 @@ public sealed class ReviewCategory(string id, string title, SafetyLevel safety, 
             "Things Windows tries to start when you sign in, but their program is gone. A backup copy is saved first.", "System"),
         new("RegEmptyKeys", "Empty Program Keys", SafetyLevel.Advanced, "Keys directly under this account's Software key that hold nothing at all (never Microsoft, Classes or Policies); recorded before removal",
             "Empty settings folders left by programs. They hold nothing. A record is saved first.", "System"),
+        // Phase 4C (owner, December 5, 2026): what programs removed outside Hush left behind; only the Safe-to-remove ones (owner's pick A).
+        new("RemovedPrograms", "Left Behind by Removed Programs", SafetyLevel.Advanced, "Folders, settings and tasks of programs that are no longer installed: nothing installed, running or starting matches them, they hold nothing but caches and logs (or nothing at all), and nothing changed them for 30 days. Backed up first; restore them in Tools > Programs",
+            "Empty folders, old caches and logs of programs you already removed. Everything is backed up first.", "System"),
         // Phase C (owner, November 19, 2026): the font cache and Explorer's own caches (Explorer forgets folder views, start menu order, tray icons and usage history).
         new("FontCache", "Windows Font Cache", SafetyLevel.Advanced, "Windows' font cache files (FontCache\\*.dat); Windows rebuilds them and the first start after can be slower. Files the font service is using are skipped",
             "A list Windows keeps to show fonts faster. Windows builds it again by itself.", "System"),
@@ -360,6 +363,9 @@ public sealed class ReviewCategory(string id, string title, SafetyLevel safety, 
             "The small files websites use to remember you. Removing them signs you out of websites.", "Privacy"),
         new("BrowserCompact", "Compact Browser Databases", SafetyLevel.Review, "Browser history, icon, form and cookie databases rewritten without their unused space (SQLite VACUUM with Windows' own SQLite). No entry is removed; only while that browser is closed",
             "Browsers keep the room of what they deleted inside their own files. This gives that room back without removing anything.", "Apps"),
+        // Phase 5 (owner, December 5, 2026: "recommended features"): folders the person added in Settings > Cleaning rules, with their own file pattern and age.
+        new("OwnFolders", "Your Own Folders", SafetyLevel.Review, "Files in folders you added in Settings > Cleaning rules that match your pattern and age; never a personal, Windows or program folder",
+            "Files in the folders you asked Hush to clean, matching your pattern and age.", "System"),
         // Last on purpose (0.9): people with many tabs open are least likely to tick it by accident.
         new("BrowserOther", "Other Browsers", SafetyLevel.Review, "Brave, Vivaldi, Opera and other Chromium browser caches; passwords, cookies and saved sessions are never included. The browser must be closed",
             "Saved copies of web pages kept by your other browsers. Passwords and logins are not touched.", "Apps"),

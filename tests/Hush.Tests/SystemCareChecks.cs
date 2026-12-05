@@ -152,6 +152,7 @@ internal static class SystemCareChecks
             T Find<T>(string name) where T : class => (T)window.FindName(name);
             void Click(string name) => Find<Button>(name).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             string Text(string name) => Find<TextBlock>(name).Text;
+            string Badge(string name) => Find<StatusBadge>(name).Text;
             Click("ToolsButton");
             UiLayoutChecks.PumpUntil(() => !window.IsPageTransitioning); UiLayoutChecks.Wait(300);
             // The four system-care tools live under Apps, Storage, and Registry categories, not yet read, and nothing has run.
@@ -166,7 +167,7 @@ internal static class SystemCareChecks
             installedFake.Installed.Add(new InstalledProgram("k1", "k1", "Mozilla Firefox (x64 en-US)", "Mozilla", "1", 300, null, null, "u", false, false, "C:\\fx.exe,0"));
             installedFake.Installed.Add(new InstalledProgram("k2", "k2", "Zed", "Zed", "1", 10, null, null, "u", false, false, "C:\\zed.exe"));
             var iconImage = new System.Windows.Media.DrawingImage(); iconImage.Freeze();
-            var matched = MainWindow.MatchInstalled(installedFake, ["Mozilla Firefox", "Zed", "Unknown Tool"], path => path.StartsWith("C:\\fx.exe") ? iconImage : null);
+            var matched = MainWindow.MatchInstalled(installedFake, ["Mozilla Firefox", "Zed", "Unknown Tool"], program => program.DisplayIcon?.StartsWith("C:\\fx.exe") == true ? iconImage : null);
             check(matched.TryGetValue("Mozilla Firefox", out var fox) && ReferenceEquals(fox.Icon, iconImage) && fox.Bytes == 300 && !matched.ContainsKey("Zed") && !matched.ContainsKey("Unknown Tool"),
                 "An update finds its installed program's own icon and size by name; short or unknown names keep the letter tile");
 
@@ -180,9 +181,9 @@ internal static class SystemCareChecks
                 && wait.Shown[0].Detail == "2 updates found" && wait.Shown[1].Detail == "2 driver updates found" && !wait.IsSpinning,
                 $"The search shows its steps ticking off with what each found ({string.Join(" | ", wait.Shown.Select(step => step.Title + ": " + step.Detail))})");
             UiLayoutChecks.PumpUntil(() => !wait.IsVisible);
-            check(window.UpdateTabs.Select(tab => tab.Key).SequenceEqual(["Programs", "Graphics", "Bluetooth"]) && window.UpdateTabs.All(tab => tab.Count == (tab.Key == "Programs" ? "2" : "1"))
+            check(window.UpdateTabs.Select(tab => tab.Key).SequenceEqual(["Programs", "Graphics", "Bluetooth", "Store"]) && window.UpdateTabs.All(tab => tab.Count == (tab.Key == "Programs" ? "2" : tab.Key == "Store" ? "" : "1"))
                 && window.OpenUpdatesTab == "Programs" && !Find<Button>("UpdateSelectedButton").IsEnabled,
-                "The tabs are Programs and only the device types that have an update (in their fixed order), each with its count; nothing is ticked");
+                "The tabs are Programs, only the device types that have an update (in their fixed order), each with its count, and Store apps last with no count; nothing is ticked");
             check(window.UpdatesSummaryShown == "4 updates ready · 2 programs, 2 drivers",
                 "The summary says that updates are ready, then only a short split (owner: the longer line was too cluttered): " + window.UpdatesSummaryShown);
             var headlineRun = (System.Windows.Documents.Run)window.FindName("UpdatesHeadline"); var detailRun = (System.Windows.Documents.Run)window.FindName("UpdatesDetail");
@@ -190,8 +191,22 @@ internal static class SystemCareChecks
                 && Find<TextBlock>("UpdatesSummary").Foreground is SolidColorBrush rest && ready.Color != rest.Color && detailRun.Text == " · 2 programs, 2 drivers",
                 "\"4 updates ready\" stands out in the accent color; the rest of the line is muted");
             // The tabs have their own icon, and a count badge that is accent while something waits.
-            check(window.UpdateTabs.All(tab => tab.IconGeometry != null && tab.HasUpdates) && window.UpdateTabs.Select(tab => tab.IconGeometry).Distinct().Count() == 3,
-                "Every tab has an icon of its own (apps, monitor, Bluetooth) and an accent count badge");
+            check(window.UpdateTabs.All(tab => tab.IconGeometry != null) && window.UpdateTabs.Where(tab => tab.Key != "Store").All(tab => tab.HasUpdates) && window.UpdateTabs.Select(tab => tab.IconGeometry).Distinct().Count() == 4,
+                "Every tab has an icon of its own (apps, monitor, Bluetooth, Store) and the update tabs an accent count badge");
+            // Phase 4G: Windows gives a desktop program no supported way to check Store apps, so the Store tab never pretends: one honest row opens the Store's page.
+            window.ShowUpdatesTab("Store");
+            string? openedPage = null; var previousOpener = MainWindow.LinkOpener; MainWindow.LinkOpener = url => openedPage = url;
+            try { Click("OpenStoreUpdatesButton"); } finally { MainWindow.LinkOpener = previousOpener; }
+            check(Find<FrameworkElement>("StoreUpdatesRow").Visibility == Visibility.Visible && Find<FrameworkElement>("UpdatesActionBar").Visibility == Visibility.Collapsed
+                && ((System.Collections.IEnumerable?)Find<ItemsControl>("UpdatesList").ItemsSource)?.Cast<object>().Any() != true && openedPage == "ms-windows-store://downloadsandupdates"
+                && Text("StoreUpdatesTitle").Contains("Store apps update in", StringComparison.Ordinal),
+                "The Store apps tab says plainly that the Store updates them and opens the Store's own updates page; nothing is checked or listed");
+            if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string storeTabShots)
+            {
+                window.ShowTool("Updates"); UiLayoutChecks.Wait(500); UiLayoutChecks.Layout(root, new Size(920, 820));
+                UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(storeTabShots, "tools-updates-store-dark.png"));
+            }
+            window.ShowUpdatesTab("Programs");
             window.ShowTool("Updates"); UiLayoutChecks.Wait(250);
             // Programs by kind (owner: "by kind of program, in a switch like Size | Name"), not by letters.
             var programView = (System.ComponentModel.ICollectionView)Find<ItemsControl>("UpdatesList").ItemsSource;
@@ -336,7 +351,7 @@ internal static class SystemCareChecks
             drivers.UpdateOff = true;
             Click("RefreshUpdatesButton"); UiLayoutChecks.PumpUntil(() => Find<Button>("RefreshUpdatesButton").IsEnabled); UiLayoutChecks.Wait(100);
             check(Text("UpdatesStatus").Contains("Windows Update is off") && Find<FrameworkElement>("DriversUpdateOnButton").Visibility == Visibility.Visible
-                && window.UpdateTabs.Select(tab => tab.Key).SequenceEqual(["Programs"]), "With Windows Update off the card says so and offers to turn it back on right here");
+                && window.UpdateTabs.Select(tab => tab.Key).SequenceEqual(["Programs", "Store"]), "With Windows Update off the card says so and offers to turn it back on right here");
             drivers.UpdateOff = false;
 
             // Duplicates.
@@ -345,7 +360,7 @@ internal static class SystemCareChecks
             _ = window.FindDuplicatesAsync();
             UiLayoutChecks.PumpUntil(() => window.FoundFileRows.Count == 2);
             check(window.FoundFileRows.All(row => !row.Checked), "Duplicates are listed with nothing ticked");
-            check(window.PlaceChips.Single().Checked && Find<Button>("DuplicateSearchButton").Content as string == "Find in 1 place" && Find<FrameworkElement>("DuplicateSummaryTiles").IsVisible && Text("DuplicateCopiesValue").Length > 0,
+            check(window.PlaceChips.Single().Checked && Find<Button>("DuplicateSearchButton").Content as string == "Find in 1 place" && Find<SummaryCard>("DuplicateSummaryCard").IsVisible && Find<SummaryCard>("DuplicateSummaryCard").Summary is { CanTick: false, First.Count: > 0 },
                 "Duplicate and large files starts friendly (an added folder is a ticked chip, the button says how many places) and shows a summary before the list (owner, November 20, 2026)");
             if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string dupShots) { UiLayoutChecks.Wait(800); UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(dupShots, "duplicates-dark.png")); }
             window.FoundFileRows[0].Checked = true; window.FoundFileRows[1].Checked = true;
@@ -358,7 +373,7 @@ internal static class SystemCareChecks
             // Disk check.
             var diskCard = Find<Expander>("ToolsDiskSection"); diskCard.IsExpanded = true;
             UiLayoutChecks.PumpUntil(() => Text("DiskHealthText").Contains("Healthy"));
-            check(Find<FrameworkElement>("DiskHealthRow").IsVisible && Text("DiskHealthChip") == "Healthy" && window.DiskRows.Count == 1 && !Find<WaitSteps>("DiskWait").IsVisible,
+            check(Find<FrameworkElement>("DiskHealthRow").IsVisible && Badge("DiskHealthChip") == "Healthy" && window.DiskRows.Count == 1 && !Find<WaitSteps>("DiskWait").IsVisible,
                 "Disk check opens with drive health in friendly words and a chip, and one card per drive (owner, November 20, 2026)");
             var checkButton = UiLayoutChecks.Descendants<Button>(Find<ItemsControl>("DiskDrivesList")).First();
             checkButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));

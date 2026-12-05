@@ -59,7 +59,6 @@ public partial class MainWindow
     private bool repairBusy;
     internal IReadOnlyList<RepairStep> RepairSteps => repairSteps;
     internal IReadOnlyList<RepairDeviceRow> RepairDevices => repairDevices;
-    internal BtDiagnosis? BluetoothDiagnosis => btDiagnosis;
 
     private IDeviceSystem DeviceSystem => deviceSystem ??= DeviceSystemFactory();
     private DeviceRepair Repair => new(DeviceSystem, repairServices ?? ServiceSystemFactory(), serviceTuning,

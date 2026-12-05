@@ -136,6 +136,7 @@ static void RunChecks()
         }
         if (TestAreas.Wanted("engine")) ExpandedSafetyChecks.Run(fixture, Check);
         if (TestAreas.Wanted("engine")) CategoryChecks.Run(fixture, Check);
+        if (TestAreas.Wanted("engine")) OwnRulesChecks.Run(fixture, Check);
         if (TestAreas.Wanted("engine")) DiscoveryChecks.Run(fixture, Check);
         if (TestAreas.Wanted("process")) ProcessChecks.RunEngine(fixture, Check);
         if (TestAreas.Wanted("admin")) AdminChecks.Run(fixture, Check);
@@ -145,13 +146,14 @@ static void RunChecks()
         if (TestAreas.Wanted("tasks")) TaskChecks.RunEngine(fixture, Check);
         if (TestAreas.Wanted("startup")) StartupChecks.RunEngine(fixture, Check);
         if (TestAreas.Wanted("registry")) RegistryTraceChecks.Run(fixture, Check);
-        if (TestAreas.Wanted("tools")) ToolsChecks.RunEngine(fixture, Check);
+        if (TestAreas.Wanted("tools")) { ToolsChecks.RunEngine(fixture, Check); ToolsChecks.RunHunt(fixture, Check); ToolsChecks.RunIcons(fixture, Check); }
         if (TestAreas.Wanted("registry-tools")) RegistryToolsChecks.RunEngine(fixture, Check);
         if (TestAreas.Wanted("updates")) SystemCareChecks.RunEngine(fixture, Check);
         if (TestAreas.Wanted("repair")) DeviceRepairChecks.RunEngine(fixture, Check);
         if (TestAreas.Wanted("storage-tools")) StorageToolsChecks.RunEngine(fixture, Check);
         if (TestAreas.Wanted("perf-tools")) PerformanceToolsChecks.RunEngine(fixture, Check);
         if (TestAreas.Wanted("care")) CareToolsChecks.Run(fixture, Check);
+        if (TestAreas.Wanted("history")) HistoryChecks.RunEngine(fixture, Check);
         if (TestAreas.Wanted("phase-d")) PhaseDChecks.RunEngine(Check);
         if (TestAreas.Wanted("tray")) TrayChecks.Run(fixture, Check);
         if (TestAreas.Wanted("silent")) SilentToolChecks.Run(fixture, Check);
@@ -166,6 +168,7 @@ static void RunChecks()
         if (TestAreas.Wanted("rules")) TypographyChecks.Run(Check);
         if (TestAreas.Wanted("distribution")) DistributionChecks.Run(fixture, Check);
         if (TestAreas.Wanted("smart-boost")) SmartBoostChecks.RunEngine(fixture, Check);
+        if (TestAreas.Wanted("smart-boost")) ScheduledCleanChecks.Run(fixture, Check);
         if (TestAreas.AnyUiWanted) UiLayoutChecks.Run();
         Console.WriteLine($"\n{assertions} safety checks plus UI layout verification passed. No user files or registry entries were cleaned.");
     }

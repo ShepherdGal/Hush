@@ -11,13 +11,16 @@ public sealed class BoostSettings
     // Clean Safe items by itself when the junk passes the threshold. Needs the one-time consent below.
     public bool AutoBoost { get; set; }
     public bool AutoBoostConsent { get; set; }
+    // Phase 5 (owner, December 5, 2026: "recommended features"): clean Safe items on a schedule while Hush is closed ("off", "weekly" or "daily"; see
+    // ScheduledClean). Needs its own one-time consent; without it the schedule reads as off.
+    public string Schedule { get; set; } = "off";
+    public bool ScheduleConsent { get; set; }
     public int ThresholdMb { get; set; } = 1000;
     public int CheckEveryMinutes { get; set; } = 60;
     // Hush runs at below-normal priority with Windows efficiency mode and reports progress less often.
     public bool LowResource { get; set; }
-    // Optional extras for manual Boost (all off by default; Automatic Boost remains Safe temporary files only).
+    // Optional extras for manual Boost (all off by default). Phase 4D: Boost frees memory only; the old browser-caches extra was removed (an old settings file that still names it is read without it). Automatic clean (code name AutoBoost) stays Safe temporary files only.
     public bool BoostTrimStandby { get; set; }
-    public bool BoostBrowserCaches { get; set; }
     public bool BoostEndLeftovers { get; set; }
     public bool BoostFlushDns { get; set; }
 
@@ -25,13 +28,14 @@ public sealed class BoostSettings
     public static readonly int[] IntervalChoices = [15, 60, 360, 1440];
 
     // Settings files can be edited by hand: out-of-range values snap to the nearest offered choice (never faster than every 15 minutes),
-    // and Automatic Boost without the recorded consent is switched off.
+    // and Automatic clean or a schedule without the recorded consent is switched off.
     public BoostSettings Normalized()
     {
         static int Nearest(int value, int[] choices) => choices.OrderBy(choice => Math.Abs(choice - value)).First();
         return new BoostSettings { MonitorJunk = MonitorJunk || (AutoBoost && AutoBoostConsent), AutoBoost = AutoBoost && AutoBoostConsent, AutoBoostConsent = AutoBoostConsent,
             ThresholdMb = Nearest(ThresholdMb, ThresholdChoices), CheckEveryMinutes = Nearest(CheckEveryMinutes, IntervalChoices), LowResource = LowResource,
-            BoostTrimStandby = BoostTrimStandby, BoostBrowserCaches = BoostBrowserCaches, BoostEndLeftovers = BoostEndLeftovers, BoostFlushDns = BoostFlushDns };
+            BoostTrimStandby = BoostTrimStandby, BoostEndLeftovers = BoostEndLeftovers, BoostFlushDns = BoostFlushDns,
+            Schedule = ScheduleConsent ? ScheduledClean.Id(ScheduledClean.Parse(Schedule)) : "off", ScheduleConsent = ScheduleConsent };
     }
 }
 
@@ -64,6 +68,13 @@ public sealed class Preferences
     // The Tweaks page reopens on the sub-tab used last (owner, November 20, 2026); null = Privacy.
     public string? LastTweaksTab { get; set; }
     public DateTime? DiskHealthCheckedUtc { get; set; }
+    // Settings > Cleaning rules (Phase 5, owner, December 5, 2026: "recommended features"): a clean removes the folders it left empty (on by default), the
+    // person's keep-list (files, folders, category ids every scan and clean skips) and their own folders to clean (Review, opt-in). See Cleaning/OwnRules.cs.
+    public bool RemoveEmptyFolders { get; set; } = true;
+    public List<string> KeepFiles { get; set; } = [];
+    public List<string> KeepFolders { get; set; } = [];
+    public List<string> KeepCategories { get; set; } = [];
+    public List<OwnFolder> OwnFolders { get; set; } = [];
 
     public static Preferences Load(string path)
     {
@@ -72,7 +83,7 @@ public sealed class Preferences
             if (File.Exists(path))
             {
                 var loaded = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(path));
-                if (loaded != null) { loaded.Boost = (loaded.Boost ?? new()).Normalized(); loaded.UiSize = UiScale.Normalize(loaded.UiSize); loaded.Accent = AccentPalette.Normalize(loaded.Accent); return loaded; }
+                if (loaded != null) { loaded.KeepFiles ??= []; loaded.KeepFolders ??= []; loaded.KeepCategories ??= []; loaded.OwnFolders = (loaded.OwnFolders ?? []).Where(folder => folder != null).ToList(); loaded.Boost = (loaded.Boost ?? new()).Normalized(); loaded.UiSize = UiScale.Normalize(loaded.UiSize); loaded.Accent = AccentPalette.Normalize(loaded.Accent); return loaded; }
             }
         }
         catch { }

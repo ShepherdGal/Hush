@@ -150,25 +150,24 @@ internal static class SmartBoostChecks
             "Automatic Boost cleans exactly the Safe items and leaves Review items for the person");
         check(controller.RunAutomaticBoost(CancellationToken.None) == null && File.ReadAllText(automatic!.LogPath).Contains("Deleted"), "With nothing Safe left it does nothing, and its work is logged");
 
-        // Manual Boost optional closed browser/web-app cache toggle: never touches cookies/history/Advanced, only cleans caches when opted in.
+        // Phase 4D (owner, December 5, 2026): Boost cleans no files and its browser-caches extra is gone; measuring counts Safe items only, never caches or cookies.
         string cookieDir = Path.Combine(fixture, "boost-cookies");
-        var cookieFile = Make(cookieDir, "Cookies", 512);
-        var manualEngine = new CleanupEngine([
+        Make(cookieDir, "Cookies", 512);
+        var cacheEngine = new CleanupEngine([
             new(safeFolder, "User temp", CleanupKind.Temp, TimeSpan.FromDays(2), Category: "Temp"),
             new(reviewFolder, "Chrome cache", CleanupKind.Cache, TimeSpan.FromDays(2), Category: "BrowserChrome"),
             new(cookieDir, "Chrome cookies", CleanupKind.Junk, TimeSpan.Zero, "Cookies", Recursive: false, Category: "BrowserCookies")
         ], dataDirectory: Path.Combine(fixture, "audit-manual-boost"));
-        var manualController = new SmartBoostController(manualEngine);
-        var manualMeasure = manualController.Measure(CancellationToken.None, includeBrowserCaches: true);
-        check(manualMeasure.Files == 1 && manualMeasure.Bytes == 4096, "Manual Boost with browser caches enabled counts closed browser caches but never cookies");
-        var manualClean = manualController.RunManualBoost(includeBrowserCaches: true, CancellationToken.None);
-        check(manualClean is { Deleted: 1, Skipped: 0 } && !File.Exists(reviewFile) && File.Exists(cookieFile),
-            "Manual Boost with browser caches enabled cleans closed browser caches and leaves cookies untouched");
+        check(new SmartBoostController(cacheEngine).Measure(CancellationToken.None).Files == 0 && typeof(SmartBoostController).GetMethod("RunManualBoost") == null
+            && typeof(BoostSettings).GetProperty("BoostBrowserCaches") == null,
+            "Boost has no file cleaning of its own and no browser-caches extra; only Safe items are ever measured");
+        File.WriteAllText(file, "{\"Boost\":{\"BoostBrowserCaches\":true,\"BoostFlushDns\":true}}");
+        check(Preferences.Load(file).Boost.BoostFlushDns, "An older settings file that still names the removed extra loads without it");
         var extraPrefs = new Preferences();
-        extraPrefs.Boost.BoostTrimStandby = true; extraPrefs.Boost.BoostBrowserCaches = true; extraPrefs.Boost.BoostEndLeftovers = true; extraPrefs.Boost.BoostFlushDns = true;
+        extraPrefs.Boost.BoostTrimStandby = true; extraPrefs.Boost.BoostEndLeftovers = true; extraPrefs.Boost.BoostFlushDns = true;
         extraPrefs.Save(file);
         var extraLoaded = Preferences.Load(file);
-        check(extraLoaded.Boost.BoostTrimStandby && extraLoaded.Boost.BoostBrowserCaches && extraLoaded.Boost.BoostEndLeftovers && extraLoaded.Boost.BoostFlushDns,
+        check(extraLoaded.Boost.BoostTrimStandby && extraLoaded.Boost.BoostEndLeftovers && extraLoaded.Boost.BoostFlushDns,
             "Optional manual Boost extras default to off and round-trip cleanly");
     }
 
@@ -339,18 +338,18 @@ internal static class SmartBoostChecks
             var infoTitle = infoTexts.Single(block => block.Text == "This PC"); var infoLine = (TextBlock)window.FindName("InfoSummary");
             double contentRight = BoundsOf(infoCard).Right - 22, buttonMiddle = BoundsOf(boostCardButton).Top + BoundsOf(boostCardButton).Height / 2;
             UiLayoutChecks.Require(window.FindName("ResourceNote") == null && window.FindName("BoostStatus") == null && window.FindName("SetUpSmartBoostButton") == null && infoTexts.Count <= 12,
-                $"The This PC card is minimal: a title, one short line, four values and four labels, and the Boost button with the amount ready ({infoTexts.Count} texts)");
+                $"The This PC card is minimal: a title, one short line, four values and four labels, the Boost button and its one plain line ({infoTexts.Count} texts)");
             UiLayoutChecks.Require(Math.Abs(BoundsOf(boostCardButton).Right - contentRight) <= 1 && buttonMiddle > BoundsOf(infoTitle).Top && buttonMiddle < BoundsOf(infoLine).Bottom
                 && BoundsOf(boostCardButton).Left > BoundsOf(infoLine).Left + 200,
                 "The Boost button sits on the same row as the title, vertically centered on it, with its right edge on the card's content edge");
             UiLayoutChecks.Require(memoryTrack.ActualHeight >= memoryTrack.ActualWidth * 3 && ((TextBlock)window.FindName("MemoryText")).Text.EndsWith("%") && ((TextBlock)window.FindName("CpuText")).Text.EndsWith("%")
-                && tempText.Text.Contains("B") && Descendants<TextBlock>(infoCard).Any(block => block.Text == "Temporary files") && Descendants<TextBlock>(infoCard).Any(block => block.Text == "Memory usage"),
+                && tempText.Text.Contains("B") && Descendants<TextBlock>(infoCard).Any(block => block.Text.StartsWith("Temporary files", StringComparison.Ordinal)) && Descendants<TextBlock>(infoCard).Any(block => block.Text == "Memory usage"),
                 $"The Info card shows slim vertical bars with a value and label beside each, including Memory usage and Temporary files ({tempText.Text})");
             var boostButton = (Button)window.FindName("BoostButton");
             Click(boostButton); UiLayoutChecks.PumpUntil(() => consent.Visibility == Visibility.Visible);
-            UiLayoutChecks.Require(((TextBlock)window.FindName("ConsentTitle")).Text == "Boost now?" && ((TextBlock)window.FindName("ConsentText")).Text.Contains("Safe temporary files")
+            UiLayoutChecks.Require(((TextBlock)window.FindName("ConsentTitle")).Text == "Boost now?" && ((TextBlock)window.FindName("ConsentText")).Text.Contains("Boost removes no files")
                 && ((TextBlock)window.FindName("ConsentText")).Text.Contains("Nothing is closed") && booster.Calls == 0 && File.Exists(safeFile) && File.Exists(reviewFile),
-                "Boost explains what it will do and asks first; nothing is cleaned or released before the answer");
+                "Boost explains what it will do (memory only, no files) and asks first; nothing is released before the answer");
             Click((Button)window.FindName("ConsentCancelButton")); UiLayoutChecks.PumpUntil(() => consent.Visibility == Visibility.Collapsed);
             UiLayoutChecks.PumpUntil(() => !window.IsBoosting);
             UiLayoutChecks.Require(booster.Calls == 0 && File.Exists(safeFile) && boostButton.IsEnabled && boostButton.Content.ToString() == "Boost", "Answering Not now does nothing and leaves Boost ready");
@@ -359,24 +358,28 @@ internal static class SmartBoostChecks
             UiLayoutChecks.Require(!boostSweep.IsRunning, "The Boost sweep is idle (just a hairline) until Boost runs");
             Click(boostButton); UiLayoutChecks.PumpUntil(() => consent.Visibility == Visibility.Visible);
             Click((Button)window.FindName("ConsentConfirmButton"));
-            UiLayoutChecks.PumpUntil(() => boostButton.Content.ToString() == "Cleaning…");
-            UiLayoutChecks.Require(window.IsBoosting && boostSweep.IsRunning && !boostButton.IsEnabled && booster.Calls == 0, "While Boost cleans, the sweep runs, the button reads Cleaning… and memory has not been touched yet");
-            // 0.9 audit: a scan started while Boost is cleaning would race it over the same folders, so it waits.
+            UiLayoutChecks.PumpUntil(() => boostButton.Content.ToString() == "Freeing memory…");
+            UiLayoutChecks.Require(window.IsBoosting && boostSweep.IsRunning && !boostButton.IsEnabled, "While Boost frees memory, the sweep runs and the button reads Freeing memory…");
+            // 0.9 audit: a scan started while Boost works waits.
             var scanDuringBoost = window.ActivateGaugeAsync(); UiLayoutChecks.PumpUntil(() => scanDuringBoost.IsCompleted);
             UiLayoutChecks.Require(window.IsBoosting && ((TextBlock)window.FindName("StatusTitle")).Text != "Searching files…" && window.CurrentScanState != MainWindow.ScanState.Scanning,
                 "While Boost works, a scan cannot be started over it");
             if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string boostShots) UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(boostShots, "boost-running-dark.png"));
-            UiLayoutChecks.PumpUntil(() => boostButton.Content.ToString() == "Freeing memory…");
-            UiLayoutChecks.Require(!File.Exists(safeFile) && boostSweep.IsRunning && File.Exists(reviewFile), "The temporary files are gone before the memory stage starts and the sweep keeps running");
             UiLayoutChecks.PumpUntil(() => boostButton.Content.ToString() == "Done");
             UiLayoutChecks.Require(!boostSweep.IsRunning && booster.Calls == 1 && !boostButton.IsEnabled, "Boost ends on Done: the sweep stops and the button rests for a moment");
             UiLayoutChecks.PumpUntil(() => !window.IsBoosting);
             window.BoostStageMinimum = TimeSpan.Zero; window.BoostDoneHold = TimeSpan.Zero;
             var infoSummary = (TextBlock)window.FindName("InfoSummary");
-            UiLayoutChecks.Require(!File.Exists(safeFile) && File.Exists(reviewFile) && booster.Calls == 1 && infoSummary.Text.StartsWith("Boosted") && infoSummary.Text.Contains("123") && infoSummary.Text.Contains("cleaned")
-                && infoSummary.ToolTip?.ToString()!.Contains("refill") == true && boostButton.IsEnabled && boostButton.Content.ToString() == "Boost" && tempText.Text == "0 B" && ((TextBlock)window.FindName("MemoryText")).Text.EndsWith("%")
-                && window.ReviewItems.Count == 0,
-                "Boost cleans only the Safe temporary files, releases memory once, reports the measured result in the one line (the refill note is its tooltip) and leaves Review files alone");
+            UiLayoutChecks.Require(File.Exists(safeFile) && File.Exists(reviewFile) && booster.Calls == 1 && infoSummary.Text.StartsWith("Boosted") && infoSummary.Text.Contains("123") && !infoSummary.Text.Contains("cleaned")
+                && infoSummary.ToolTip?.ToString()!.Contains("refill") == true && boostButton.IsEnabled && boostButton.Content.ToString() == "Boost" && ((TextBlock)window.FindName("MemoryText")).Text.EndsWith("%")
+                && (boostButton.Tag as string ?? "") == "",
+                "Boost releases memory once and removes no files (Phase 4D); the one line reports memory only and the button carries no junk size");
+            UiLayoutChecks.Require(((TextBlock)window.FindName("BoostHint")).Text == "Boost frees memory now." && ((TextBlock)window.FindName("GaugeHint")).Text == "Scan finds files to remove.",
+                "Each control says what it does in one plain line (owner's pick A)");
+            Click((Button)window.FindName("TempMeterButton"));
+            UiLayoutChecks.PumpUntil(() => window.CurrentScanState != MainWindow.ScanState.Ready && !window.IsPageTransitioning);
+            UiLayoutChecks.PumpUntil(() => window.CurrentScanState is MainWindow.ScanState.Completed or MainWindow.ScanState.Stopped or MainWindow.ScanState.Failed);
+            UiLayoutChecks.Require(window.CurrentScanState == MainWindow.ScanState.Completed && File.Exists(safeFile), "The Temporary files meter starts a scan on the gauge (the gauge owns all cleaning)");
 
             // ---- Browser data: kept out of scans, chosen in Settings with a red mark and warnings ----
             Click(settingsButton); UiLayoutChecks.PumpUntil(() => !window.IsPageTransitioning);

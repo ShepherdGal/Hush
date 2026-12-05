@@ -23,7 +23,6 @@ public partial class MainWindow
     private bool boostRunning, quickBoostPending, boostLoading;
     private JunkReading? lastReading;
     private TaskCompletionSource<bool>? consent;
-    internal JunkReading? LastJunkReading => lastReading;
     internal BoostSettings BoostSettings => Boost;
     internal bool IsBoostTimerRunning => boostTimer?.IsEnabled == true;
     internal bool IsResourceTimerRunning => resourceTimer?.IsEnabled == true;
@@ -49,7 +48,6 @@ public partial class MainWindow
             AutoBoostBox.IsChecked = Boost.AutoBoost;
             LowResourceBox.IsChecked = Boost.LowResource;
             BoostTrimStandbyBox.IsChecked = Boost.BoostTrimStandby;
-            BoostBrowserCachesBox.IsChecked = Boost.BoostBrowserCaches;
             BoostEndLeftoversBox.IsChecked = Boost.BoostEndLeftovers;
             BoostFlushDnsBox.IsChecked = Boost.BoostFlushDns;
             foreach (var chip in new[] { Threshold500, Threshold1000, Threshold2000, Threshold5000 }) chip.IsChecked = ChoiceValue(chip) == Boost.ThresholdMb;
@@ -82,9 +80,11 @@ public partial class MainWindow
 
     private void UpdateBoostSummary()
     {
-        string state = Boost.AutoBoost ? "Automatic Boost on" : Boost.MonitorJunk ? "Junk monitoring on" : "Manual only";
+        string state = Boost.AutoBoost ? "Automatic clean on" : Boost.MonitorJunk ? "Junk monitoring on" : "Manual only";
+        var schedule = ScheduledClean.Parse(Boost.Schedule);
+        if (schedule != CleanSchedule.Off) state += schedule == CleanSchedule.Daily ? " · Cleans daily" : " · Cleans weekly";
         if (Boost.LowResource) state += " · Low-resource mode";
-        int extras = (Boost.BoostTrimStandby ? 1 : 0) + (Boost.BoostBrowserCaches ? 1 : 0) + (Boost.BoostEndLeftovers ? 1 : 0) + (Boost.BoostFlushDns ? 1 : 0);
+        int extras = (Boost.BoostTrimStandby ? 1 : 0) + (Boost.BoostEndLeftovers ? 1 : 0) + (Boost.BoostFlushDns ? 1 : 0);
         if (extras > 0) state += $" · {extras} Boost extra{(extras == 1 ? "" : "s")}";
         BoostSummary.Text = state;
     }
@@ -120,9 +120,9 @@ public partial class MainWindow
         if (boostLoading) return;
         if (AutoBoostBox.IsChecked != true) { Boost.AutoBoost = false; SavePreferences(); ApplyBoostSettings(); return; }
         // Cleaning without a click each time is the person's explicit, recorded choice and covers Safe items only.
-        bool agreed = Boost.AutoBoostConsent || await AskConsent("Turn on Automatic Boost?",
+        bool agreed = Boost.AutoBoostConsent || await AskConsent("Turn on Automatic clean?",
             "While Hush is open (also minimized) it will check for Safe junk, and when it passes your threshold Hush will clean those Safe items by itself, without asking again.\n\n"
-            + "Only Safe items are ever included (old temporary files and thumbnail caches). Browser caches, logs, traces and anything Advanced always wait for your own review. "
+            + "Only Safe items are ever included (old temporary files and thumbnail caches). Browser caches, logs, traces and anything Risky always wait for your own review. "
             + "Each file is re-checked before it is removed, every removal is logged, and Hush never closes programs, clears memory or changes Windows services.\n\nYou can turn this off at any time.",
             "Turn on");
         if (!agreed) { boostLoading = true; AutoBoostBox.IsChecked = false; boostLoading = false; return; }
@@ -154,13 +154,12 @@ public partial class MainWindow
     {
         if (boostLoading) return;
         Boost.BoostTrimStandby = BoostTrimStandbyBox.IsChecked == true;
-        Boost.BoostBrowserCaches = BoostBrowserCachesBox.IsChecked == true;
         Boost.BoostEndLeftovers = BoostEndLeftoversBox.IsChecked == true;
         Boost.BoostFlushDns = BoostFlushDnsBox.IsChecked == true;
         SavePreferences(); UpdateBoostSummary();
     }
 
-    // ----- Background junk monitoring and Automatic Boost -----
+    // ----- Background junk monitoring and Automatic clean (code name AutoBoost) -----
     private async void BoostTick(object? sender, EventArgs e)
     {
         if (boostTimer != null) boostTimer.Interval = TimeSpan.FromMinutes(Boost.CheckEveryMinutes);
@@ -184,7 +183,7 @@ public partial class MainWindow
                 if (result != null)
                 {
                     string measured = result.MeasuredFreed > 0 ? $" (disk reports {Sizes.Format(result.MeasuredFreed)} more free)" : "";
-                    ShowInfoNote($"Automatic Boost cleaned {Sizes.Format(result.Bytes)}", $"Automatic Boost cleaned {Sizes.Format(result.Bytes)} of Safe temporary files at {DateTime.Now:t}{measured}.");
+                    ShowInfoNote($"Automatic clean · {Sizes.Format(result.Bytes)} cleaned", $"Automatic clean removed {Sizes.Format(result.Bytes)} of Safe temporary files at {DateTime.Now:t}{measured}.");
                     lastReading = new JunkReading(0, 0, DateTime.UtcNow);
                 }
             }
@@ -303,7 +302,6 @@ public partial class MainWindow
     // Phase 4A: the same popup, but a "yes" keeps it open in a working state (buttons hidden, ConsentWait shown by the caller) until EndConsentWorkAsync closes
     // it. Used where the work changes Windows and must finish (Review changes), so the steps show where the person just clicked.
     private bool consentKeepsOpen, consentWorking;
-    internal bool ConsentWorking => consentWorking;
     private Task<bool> AskConsentThenWork(string title, string body, string confirmLabel, string cancelLabel)
     {
         var answer = AskConsent(title, body, confirmLabel, cancelLabel);

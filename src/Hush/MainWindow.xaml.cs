@@ -116,6 +116,10 @@ public partial class MainWindow : Window
         }
         prefs = Preferences.Load(settingsPath);
         engine.BeforeRegistryChanges = BackUpRegistryBeforeClean;   // a full registry backup before each registry clean (Tools > Registry; on by default)
+        // Phase 4C: the Risky "Left behind by removed programs" group (only full scans run it, so never in Simple mode); removal backs up first.
+        engine.RemovedPrograms = token => LeftoverHuntFactory(token).Find(token);
+        engine.RemoveLeftovers = (program, items) => Remover().Remove(program, items);
+        InitializeOwnRules();   // Phase 5: Settings > Cleaning rules (keep-list, own folders, empty folders) and the engine's snapshot of them
         light = prefs.Light;
         InitializeUiSize();
         ApplyTheme();
@@ -125,6 +129,7 @@ public partial class MainWindow : Window
         ResetGauge();
         RefreshSelection();
         InitializeBoost();
+        InitializeScheduledClean();   // Phase 5: Settings > Smart Boost > Clean on a schedule
         InitializeMemoryTrim();
         InitializeTray();
         // The gauge's own hover (before a scan, and a different one after it); off while Hush works.
@@ -816,6 +821,7 @@ public partial class MainWindow : Window
             // The claim comes from the items; the measurement comes from Windows' own free-space figure for the fixed drives.
             var more = new List<string> { $"{result.Deleted:N0} cleaned" };
             if (result.Skipped > 0) more.Add($"{result.Skipped:N0} skipped" + (result.SkipSummary.Length > 0 ? $" ({result.SkipSummary})" : ""));
+            if (result.EmptyFolders > 0) more.Add(result.EmptyFolders == 1 ? "1 empty folder removed" : $"{result.EmptyFolders:N0} empty folders removed");
             if (result.MeasuredFreed > 0) more.Add($"the disk reports {Sizes.Format(result.MeasuredFreed)} more free");
             if (items.Count > 0) more.Add(FoundSummary() + " still found");
             StatusTitle.ToolTip = string.Join(" · ", more);
@@ -1096,9 +1102,6 @@ public partial class MainWindow : Window
 
     internal void ToggleTheme() { light = !light; ApplyTheme(animate: true); RefreshAccentChoices(); }
 
-    // The accent for a theme: the person's choice (Settings > Appearance) in its Dark shade or its slightly darker Light shade.
-    private string AccentColor(bool forLight) => AccentPalette.Find(prefs.Accent).For(forLight);
-
     private void ApplyTheme(bool animate = false)
     {
         // Every brush is written into one fresh copy of the theme dictionary (App.xaml), which then replaces the live one in a single step: WPF walks the
@@ -1184,7 +1187,7 @@ public partial class MainWindow : Window
         // Every tab list's text color is read from the theme, so each one is told (the Tools rail and sub-tabs were missed, which left their text
         // in the Evening colors after a switch to Morning).
         foreach (var tab in tweaksTabs.Concat(updateTabs).Concat(toolRail).Concat(toolSubTabsByCategory.Values.SelectMany(list => list))
-            .Concat(startupTabs).Concat(extensionTabs)) tab.ThemeChanged();
+            .Concat(startupTabs).Concat(extensionTabs).Concat(programsViews).Concat(changeTabs)) tab.ThemeChanged();
         ThemeButton.ToolTip = light ? "Switch to Evening" : "Switch to Morning";
         ThemeButton.SetValue(System.Windows.Automation.AutomationProperties.NameProperty, light ? "Morning theme. Switch to Evening" : "Evening theme. Switch to Morning");
         if (!busy) ApplyPrimaryAppearance(CanClean && items.Count > 0);

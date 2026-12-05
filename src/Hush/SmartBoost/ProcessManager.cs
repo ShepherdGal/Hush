@@ -261,7 +261,7 @@ internal sealed class WindowsProcessManager(TimeSpan? grace = null) : IProcessMa
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { return false; }
     }
 
-    private static string DisplayName(string path)
+    internal static string DisplayName(string path)
     {
         try
         {
@@ -274,7 +274,7 @@ internal sealed class WindowsProcessManager(TimeSpan? grace = null) : IProcessMa
     }
 
     // ----- Windows -----
-    private static HashSet<int> WindowedProcessIds()
+    internal static HashSet<int> WindowedProcessIds()
     {
         var ids = new HashSet<int>();
         EnumWindows((handle, _) =>
@@ -303,7 +303,7 @@ internal sealed class WindowsProcessManager(TimeSpan? grace = null) : IProcessMa
     }
 
     // Every process that owns a visible top-level window (the Store-app frame host owns the frames of open Store apps).
-    private static HashSet<int> VisibleWindowOwners()
+    internal static HashSet<int> VisibleWindowOwners()
     {
         var ids = new HashSet<int>();
         EnumWindows((handle, _) =>

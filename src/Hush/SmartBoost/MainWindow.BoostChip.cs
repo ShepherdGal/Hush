@@ -80,8 +80,7 @@ public partial class MainWindow
         return $"RAM {ram} · CPU {cpu} · {clean}";
     }
 
-    // Called whenever a junk reading arrives (a Boost, the quiet read, a scan) and whenever the Boost button's stage text changes: the Boost button shows the amount
-    // ready to clean beside its name while it rests, and the Junk tile follows.
+    // Called whenever a junk reading arrives (a Boost, the quiet read, a scan) and whenever the Boost button's stage text changes: the Temporary files meter and the Junk tile follow.
     internal void UpdateBoostChip(JunkReading? reading)
     {
         if (reading != null)
@@ -89,8 +88,8 @@ public partial class MainWindow
             chipReading = reading;
             ShowTempMeter(reading);
         }
-        string suffix = boosting || chipReading == null || chipReading.Files == 0 ? "" : " · " + Sizes.Format(chipReading.Bytes);
-        if (!Equals(BoostButton.Tag, suffix)) BoostButton.Tag = suffix;
+        // Phase 4D: Boost frees memory only, so its button no longer shows the junk size (the Temporary files meter does).
+        if (!Equals(BoostButton.Tag, "")) BoostButton.Tag = "";
         UpdateHomeTiles();
     }
 

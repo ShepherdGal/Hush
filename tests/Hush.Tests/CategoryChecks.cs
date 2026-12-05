@@ -103,7 +103,9 @@ internal static class CategoryChecks
         string[] proAdvanced = ["ExplorerHistory", "AppRecentLists", "RegMuiCache", "RegSounds", "RegComClasses", "RegFileTypes", "CertCache",
             "RegUninstall", "RegSharedDlls", "RegInstallerFolders", "RegContextMenu", "RegStartupMissing", "RegEmptyKeys", "FontCache", "ExplorerCaches",
             // Owner, November 28, 2026: old driver versions, orphaned installer files, website icons.
-            "OldDrivers", "InstallerOrphans", "WebsiteIcons"];
+            "OldDrivers", "InstallerOrphans", "WebsiteIcons",
+            // Phase 4C (owner, December 5, 2026): what removed programs left behind (Safe-to-remove ones only, backed up first).
+            "RemovedPrograms"];
         check(new[] { "WindowsOld", "RecycleBin", "Registry", "BrowserCookies" }.Concat(ReviewCategory.AppDownloadIds).Concat(proAdvanced).All(id => ReviewCategory.SafetyOf(id) == SafetyLevel.Advanced)
             && ReviewCategory.Definitions.Where(d => d.Safety == SafetyLevel.Advanced).Count() == 4 + ReviewCategory.AppDownloadIds.Length + proAdvanced.Length,
             "Irreversible or recovery-related categories are Advanced (red) and nothing else is");

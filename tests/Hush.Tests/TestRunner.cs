@@ -21,9 +21,14 @@ internal static class TestRunner
         // No test window may put an icon next to the clock or write the real "Start with Windows" entry.
         Hush.MainWindow.TrayFactory = (_, _, _) => new TrayChecks.FakeTray();
         Hush.MainWindow.StartupRegistration = new TrayChecks.FakeStartup();
+        // Phase 5: nor register the real scheduled clean task.
+        Hush.MainWindow.ScheduledCleanTask = new ScheduledCleanChecks.FakeTask();
         // Tools: no test window may list or uninstall a real program, read real Store apps or browser profiles, start a browser or fill a real drive.
         Hush.MainWindow.ProgramSystemFactory = () => new ToolsChecks.FakePrograms();
         Hush.MainWindow.StoreAppSystemFactory = () => new ToolsChecks.FakeStoreApps();
+        // Phase 4G: nothing reads a real icon in a test (programs, Store logos, extensions, Startup, Usage Now, Memory, Open apps).
+        Hush.ProgramIcons.Loader = ToolsChecks.FakeIconLoader;
+        Hush.ProgramIcons.Places = new ToolsChecks.FakeIconPlaces();
         Hush.MainWindow.BrowserRootsFactory = () => [];
         Hush.MainWindow.BrowserIsRunning = _ => false;
         Hush.MainWindow.ProgramStarter = (_, _) => { };
@@ -31,6 +36,9 @@ internal static class TestRunner
         Hush.MainWindow.DuplicatePlacesFactory = () => [];   // never search the person's real folders in a test
         string toolsPlaces = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Hush.Tests.Tools." + Guid.NewGuid().ToString("N"));
         Hush.MainWindow.LeftoverPlacesFactory = () => new Hush.LeftoverPlaces([toolsPlaces], [], [], [], [toolsPlaces]);
+        // Phase 4C: the hunt for removed programs' leftovers looks only at that throw-away place, with nothing alive; never a real task is touched.
+        Hush.MainWindow.LeftoverHuntFactory = _ => new Hush.LeftoverHunt(new Hush.LeftoverPlaces([toolsPlaces], [], [], [], [toolsPlaces]), new Hush.HuntWorld([], [], []), [], DateTime.UtcNow);
+        Hush.LeftoverRemover.TaskTool = _ => 1;
         // Registry tools: a full backup exports one small key; tweaks and search use a throw-away fixture key, never the real registry.
         Hush.MainWindow.RegistryBackupPartsFactory = _ => [new Hush.RegistryBackupPart("Test", @"HKCU\Console")];
         string tweakFixture = @"Software\Hush.TestFixtures\tweaks-" + Guid.NewGuid().ToString("N");
@@ -45,6 +53,8 @@ internal static class TestRunner
         Hush.MainWindow.DiskDrivesFactory = () => [];
         Hush.MainWindow.RecycleForTests = _ => false;
         Hush.MainWindow.SpaceMapFactory = () => new StorageToolsChecks.FakeSpaceMap();
+        // Phase 4E: Space Map's badges follow fixture rules, never the real cleanup locations of this PC.
+        Hush.MainWindow.SpaceMapRulesFactory = () => new Hush.SpaceMapRules([(@"C:\Temp", "Temp")], [@"C:\Windows"]);
         Hush.MainWindow.DriveOptimizeFactory = () => new StorageToolsChecks.FakeDriveOptimize();
         Hush.MainWindow.SystemHealthFactory = () => new RepairToolsChecks.FakeSystemHealth();
         Hush.MainWindow.NetworkToolsFactory = () => new RepairToolsChecks.FakeNetworkTools();
@@ -54,6 +64,7 @@ internal static class TestRunner
         Hush.MainWindow.ContextMenuFactory = () => new PhaseDChecks.FakeContextMenu();
         Hush.MainWindow.StartupImpactFactory = () => new PhaseDChecks.FakeStartupImpact();
         Hush.MainWindow.UsageSystemFactory = () => new CareToolsChecks.FakeUsage();   // never measures this PC's processes
+        Hush.MainWindow.UsageTotalMemory = () => 32L << 30;   // Phase 4F: the red limits use a fixed PC memory in tests
         Hush.ProgramUsage.UserAssist = () => []; Hush.ProgramUsage.Prefetch = () => [];   // Last used reads no real history in tests
         Hush.SlowStarts.Reader = () => ([], null);
         try
@@ -82,6 +93,7 @@ internal static class TestRunner
             else if (args is ["--background-report"]) return PerformanceChecks.BackgroundProcessReport();
             else if (args is ["--startup-report"]) return PerformanceChecks.StartupReport();
             else if (args is ["--task-report"]) return PerformanceChecks.TaskReport();
+            else if (args is ["--hunt-report"]) return PerformanceChecks.HuntReport();   // Phase 4C: what removed programs left on this PC (read-only)
             else if (args is ["--ui-perf"]) { Hush.Motion.SkipPageFadeOutForTests = false; return UiPerf.Run(); }   // Perf measures the real page change (fade-out + fade-in)
             else if (args is ["--ui-perf", "--weak"]) return UiPerf.RunWeak();   // the number that counts: 2 cores, software rendering, the product's run-time settings
             else if (args is ["--preview-cleaning", var folder]) return UiPerf.PreviewCleaning(folder);

@@ -11,11 +11,54 @@ namespace Hush;
 // measurements. Everything here is read on demand (no timer, no polling) and the parts that change something keep a way back.
 
 // ----- Usage now: what uses the processor, memory, disk and network right now (one 1-second sample, on demand) -----
-internal sealed record UsageRow(int Pid, string Name, string? Path, double CpuPercent, long MemoryBytes, double DiskBytesPerSecond, int Connections, DateTime? StartTime, bool Protected);
+// Phase 4F: HasWindow = the program has a window of its own (it may hold unsaved work); LeftBehind = why it is a helper its closed app left behind
+// (WindowsProcessManager.LeftBehindReason), null otherwise; InFront = the program the person is using right now; LockReason = why Hush can never close it.
+internal sealed record UsageRow(int Pid, string Name, string? Path, double CpuPercent, long MemoryBytes, double DiskBytesPerSecond, int Connections, DateTime? StartTime, bool Protected,
+    bool HasWindow = false, string? LeftBehind = null, bool InFront = false, string? LockReason = null);
 
 internal interface IUsageSystem
 {
     Task<IReadOnlyList<UsageRow>> SampleAsync(CancellationToken token);
+}
+
+internal enum CloseAdviceKind { Safe, Choice, Leave }
+
+// Phase 4F, the written rules of Usage Now (owner, December 5, 2026: "red when bad, white when normal or good"; the suggested limits).
+// Red: processor over 25 % of the whole PC, memory over 20 % of the PC's memory or over 2 GB, disk over 50 MB a second, more than 50 connections.
+// Close advice, worked out per row; Hush closes nothing by itself:
+//   Leave it     = Hush can never close it (Part of Windows, Security software, Another account's program, Hush itself), or it helps a device driver
+//                  (its file sits in Windows' driver store or a folder named for drivers).
+//   Your choice  = it has a window (it may hold unsaved work), it is the program in front, it started less than a minute ago, or it is a quiet
+//                  background program.
+//   Safe to close = a helper its closed app left behind, or a background program without a window that is red. Never the program in front, never
+//                  one that started in the last minute.
+internal static class UsageAdvice
+{
+    internal const double CpuLimit = 25;
+    internal const double MemoryShare = 0.20;
+    internal const long MemoryLimit = 2L << 30;
+    internal const double DiskLimit = 50L << 20;
+    internal const int ConnectionLimit = 50;
+    internal static readonly TimeSpan Young = TimeSpan.FromMinutes(1);
+    private static readonly System.Text.RegularExpressions.Regex DriverHelper = new(@"\\DriverStore\\|\\Drivers?\\|driver", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    internal static bool CpuRed(UsageRow row) => row.CpuPercent > CpuLimit;
+    internal static bool MemoryRed(UsageRow row, long totalMemory) => row.MemoryBytes > MemoryLimit || totalMemory > 0 && row.MemoryBytes > totalMemory * MemoryShare;
+    internal static bool DiskRed(UsageRow row) => row.DiskBytesPerSecond > DiskLimit;
+    internal static bool NetworkRed(UsageRow row) => row.Connections > ConnectionLimit;
+    internal static bool AnyRed(UsageRow row, long totalMemory) => CpuRed(row) || MemoryRed(row, totalMemory) || DiskRed(row) || NetworkRed(row);
+
+    internal static (CloseAdviceKind Kind, string Why) Advise(UsageRow row, long totalMemory, DateTime nowUtc)
+    {
+        if (row.Protected || row.StartTime == null) return (CloseAdviceKind.Leave, row.LockReason ?? "Part of Windows");
+        if (row.Path != null && DriverHelper.IsMatch(row.Path)) return (CloseAdviceKind.Leave, "Helps a device driver");
+        if (row.InFront) return (CloseAdviceKind.Choice, "You are using it right now");
+        if (row.HasWindow) return (CloseAdviceKind.Choice, "Has a window, so it may hold unsaved work");
+        if (nowUtc - row.StartTime.Value < Young) return (CloseAdviceKind.Choice, "Started less than a minute ago");
+        if (row.LeftBehind != null) return (CloseAdviceKind.Safe, "Left behind by an app you closed");
+        if (AnyRed(row, totalMemory)) return (CloseAdviceKind.Safe, "No window, and it uses a lot");
+        return (CloseAdviceKind.Choice, "Runs quietly in the background");
+    }
 }
 
 internal sealed class RealUsageSystem : IUsageSystem
@@ -32,17 +75,35 @@ internal sealed class RealUsageSystem : IUsageSystem
         double seconds = Math.Max(0.2, clock.Elapsed.TotalSeconds);
         var connections = Connections();
         int own = Process.GetCurrentProcess().SessionId, cores = Environment.ProcessorCount;
+        // What the close advice needs (Phase 4F): which programs have a window, which one is in front, and who started whom (for left-behind helpers).
+        var windowed = WindowsProcessManager.WindowedProcessIds();
+        var framePids = WindowsProcessManager.VisibleWindowOwners();
+        var parents = WindowsProcessManager.ParentIds();
+        int front = 0;
+        IntPtr frontWindow = GetForegroundWindow();
+        if (frontWindow != IntPtr.Zero) _ = GetWindowThreadProcessId(frontWindow, out front);
         var rows = new List<UsageRow>();
         foreach (var (pid, now) in second)
         {
             if (!first.TryGetValue(pid, out var before) || before.Start != now.Start) continue;   // started in between: no fair difference
             double cpu = (now.Cpu - before.Cpu) / 10_000_000.0 / seconds / cores * 100;
             double disk = Math.Max(0, now.Io - before.Io) / seconds;
-            bool isProtected = RealMemoryInspectorSystem.IsProtectedProcess(pid, now.Name, now.Path, now.Session, own);
-            rows.Add(new(pid, now.Name, now.Path, Math.Max(0, cpu), now.Memory, disk, connections.GetValueOrDefault(pid), isProtected ? null : now.Start, isProtected));
+            string? reason = RealMemoryInspectorSystem.ProtectionReason(pid, now.Name, now.Path, now.Session, own);
+            bool hasWindow = windowed.Contains(pid);
+            string? leftBehind = null;
+            if (reason == null && !hasWindow && now.Start is { } started)
+            {
+                try { leftBehind = WindowsProcessManager.LeftBehindReason(pid, now.Name, started.ToLocalTime(), parents, framePids); }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            }
+            rows.Add(new(pid, now.Name, now.Path, Math.Max(0, cpu), now.Memory, disk, connections.GetValueOrDefault(pid), reason != null ? null : now.Start, reason != null,
+                hasWindow, leftBehind, pid == front, reason));
         }
         return rows;
     }
+
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
 
     private sealed record Snapshot(string Name, string? Path, long Cpu, long Io, long Memory, int Session, DateTime? Start);
 

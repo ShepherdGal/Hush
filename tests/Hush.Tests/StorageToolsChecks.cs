@@ -19,7 +19,7 @@ internal static class StorageToolsChecks
                 new("Users", Path.Combine(root, "Users"), 60L << 30, 800, 1.0),
                 new("Games", Path.Combine(root, "Games"), 30L << 30, 300, 0.5),
                 new("Temp", Path.Combine(root, "Temp"), 10L << 30, 100, 1.0 / 6.0),
-            ], false));
+            ], false) { BiggestFiles = [new("pagefile.sys", Path.Combine(root, "pagefile.sys"), 8L << 30), new("movie.mkv", Path.Combine(root, "Users", "movie.mkv"), 4L << 30)] });
         }
     }
 
@@ -72,6 +72,21 @@ internal static class StorageToolsChecks
             cts.Cancel();
             var canceled = SpaceMapScanner.ScanDirectory(root, null, cts.Token);
             check(canceled.Stopped, "SpaceMapScanner respects CancellationToken");
+            // Phase 4E: the biggest files, the badge rules, the health words and the plain trim answer.
+            check(result.BiggestFiles.Select(f => f.Bytes).SequenceEqual([8192L, 1024L, 512L]) && result.BiggestFiles[0].Name == "big.bin", "Space Map also keeps the biggest files, largest first");
+            var rules = new SpaceMapRules([(Path.Combine(root, "Alpha"), "Temp")], [Path.Combine(root, "Sys")]);
+            check(rules.Classify(Path.Combine(root, "Alpha")).Kind == SpaceKind.Clean && rules.Classify(Path.Combine(root, "Alpha", "x")).Category == "Temp"
+                && rules.Classify(root).Kind == SpaceKind.Mixed && rules.Classify(Path.Combine(root, "Sys", "a")).Kind == SpaceKind.System
+                && rules.Classify(Path.Combine(root, "Beta")).Kind == SpaceKind.Yours,
+                "Space Map badges: inside a cleaned place = Hush can clean this, holding one = open to see, Windows/programs = leave, the rest = your files");
+            check(new SpaceMapRules([], []).Classify(Path.Combine(Path.GetPathRoot(root)!, "pagefile.sys"), isFile: true).Kind == SpaceKind.System, "A .sys file at a drive root is Windows' own");
+            var health = WindowsDiskCheck.ParseHealth("Disk One|SSD|Healthy|34|3|0|1200\nDisk Two|HDD|Warning||||\n");
+            check(health.Count == 2 && health[0].Numbers == "34 °C · 3 % worn · 0 read errors · 1,200 hours used".Replace(",", System.Globalization.CultureInfo.CurrentCulture.NumberFormat.NumberGroupSeparator)
+                && !health[1].HasNumbers && DiskHealthWords.Of("Warning").Word == "Worth a look" && DiskHealthWords.Of("Unhealthy").Tone == BadgeTone.Risk && DiskHealthWords.Of("Healthy").Tone == BadgeTone.Good,
+                "Disk health is said in plain words with what to do, and the few numbers Windows gives");
+            check(RealDriveOptimizeSystem.TrimSaid("VERBOSE: Performing pass 1:\nVERBOSE: Retrim:  100% complete.\n", "C").StartsWith("Done", StringComparison.Ordinal)
+                && DriveOptimizeRow.LastTrimNote(new(@"C:\", "C", "", DriveMediaKind.Ssd, 1, 1, "") { LastTrim = DateTime.Now.AddDays(-2) }).Contains("changes little", StringComparison.Ordinal),
+                "SSD Trim says when Windows last did it and answers plainly, never with a made-up figure");
 
             var parsed = RealDriveOptimizeSystem.ParseMediaJson("[{\"Letter\":\"C\",\"Media\":\"SSD\",\"Bus\":\"NVMe\"},{\"Letter\":\"D\",\"Media\":\"HDD\",\"Bus\":\"SATA\"}]");
             check(parsed["C"] == DriveMediaKind.NvmeSsd && parsed["D"] == DriveMediaKind.Hdd,
@@ -112,6 +127,20 @@ internal static class StorageToolsChecks
             UiLayoutChecks.PumpUntil(() => window.SpaceMapRows.Count == 3);
             check(fakeSpace.Calls.SequenceEqual([@"C:\"]) && window.SpaceMapRows[0].Name == "Users" && window.SpaceMapRows[0].PercentLabel == "60.0%",
                 "Space map scans the chosen drive and displays folders sorted largest-first");
+            // Phase 4E: a badge and one action per row, the read-only summary, going deeper and back, and the biggest files.
+            var tempRow = window.SpaceMapRows.Single(row => row.Name == "Temp");
+            check(tempRow.BadgeText == "Hush can clean this" && tempRow.ActionLabel == "Clean…" && window.SpaceMapRows.Single(row => row.Name == "Users").BadgeText == "Your files"
+                && Find<SummaryCard>("SpaceMapSummaryCard").Summary is { CanTick: false, Safe.Count: 1 } && window.SpaceMapCrumbs.Count == 1,
+                "Each Space Map row says what it is with one action; the summary ticks nothing (Space Map deletes nothing)");
+            var usersButton = UiLayoutChecks.Descendants<Button>(Find<ItemsControl>("SpaceMapList")).First(button => (button.Tag as SpaceMapFolderRow)?.Name == "Users");
+            usersButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            UiLayoutChecks.PumpUntil(() => window.SpaceMapCrumbs.Count == 2);
+            check(fakeSpace.Calls.Last() == @"C:\Users" && window.SpaceMapCrumbs[0].Path == @"C:\", $"Clicking a folder goes one level deeper and the path line can go back ({string.Join(" / ", fakeSpace.Calls)})");
+            _ = window.ScanSpaceMapAsync(window.SpaceMapCrumbs[0].Path); UiLayoutChecks.PumpUntil(() => window.SpaceMapCrumbs.Count == 1);
+            Click("SpaceMapFilesButton");
+            check(window.SpaceMapView == "files" && window.SpaceMapRows.Count == 2 && window.SpaceMapRows[0].BadgeText == "Windows or programs" && window.SpaceMapRows[0].ActionLabel == ""
+                && window.SpaceMapRows[1].BadgeText == "Your files", "Biggest files lists single files with the same badges");
+            Click("SpaceMapFoldersButton");
 
             if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string spaceShots)
             {

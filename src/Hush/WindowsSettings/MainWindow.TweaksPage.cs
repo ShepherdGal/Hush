@@ -45,12 +45,12 @@ public partial class MainWindow
 {
     private readonly List<TweaksTab> tweaksTabs =
     [
-        new("Overview", "Overview") { RailIcon = OverviewIcon, Hint = "A few things worth a look right now", CountIsWaiting = false },
-        new("Privacy", "Privacy") { IconGeometry = UpdateIcons.Of("Privacy"), RailIcon = RailGlyph(UpdateIcons.Of("Privacy")), Hint = "Stop Windows sending data about how you use it", CountIsWaiting = false },
-        new("Tweaks", "Windows Tweaks") { IconGeometry = UpdateIcons.Of("Tweaks"), RailIcon = RailGlyph(UpdateIcons.Of("Tweaks")), Hint = "Quieter menus and taskbar, fewer ads and tips", CountIsWaiting = false },
-        new("Services", "Services") { IconGeometry = UpdateIcons.Of("Services"), RailIcon = RailGlyph(UpdateIcons.Of("Services")), Hint = "Background parts of Windows you may not need", CountIsWaiting = false },
-        new("Tasks", "Tasks") { IconGeometry = UpdateIcons.Of("Tasks"), RailIcon = RailGlyph(UpdateIcons.Of("Tasks")), Hint = "Scheduled jobs: telemetry and app updaters", CountIsWaiting = false },
-        new("Startup", "Startup") { IconGeometry = UpdateIcons.Of("Startup"), RailIcon = RailGlyph(UpdateIcons.Of("Startup")), Hint = "Everything that starts with Windows", CountIsWaiting = false },
+        new("Overview", "Overview") { RailIcon = OverviewIcon, Hint = TweaksTabLines["Overview"], CountIsWaiting = false },
+        new("Privacy", "Privacy") { IconGeometry = UpdateIcons.Of("Privacy"), RailIcon = RailGlyph(UpdateIcons.Of("Privacy")), Hint = TweaksTabLines["Privacy"], CountIsWaiting = false },
+        new("Tweaks", "Windows Tweaks") { IconGeometry = UpdateIcons.Of("Tweaks"), RailIcon = RailGlyph(UpdateIcons.Of("Tweaks")), Hint = TweaksTabLines["Tweaks"], CountIsWaiting = false },
+        new("Services", "Services") { IconGeometry = UpdateIcons.Of("Services"), RailIcon = RailGlyph(UpdateIcons.Of("Services")), Hint = TweaksTabLines["Services"], CountIsWaiting = false },
+        new("Tasks", "Tasks") { IconGeometry = UpdateIcons.Of("Tasks"), RailIcon = RailGlyph(UpdateIcons.Of("Tasks")), Hint = TweaksTabLines["Tasks"], CountIsWaiting = false },
+        new("Startup", "Startup") { IconGeometry = UpdateIcons.Of("Startup"), RailIcon = RailGlyph(UpdateIcons.Of("Startup")), Hint = TweaksTabLines["Startup"], CountIsWaiting = false },
     ];
     internal IReadOnlyList<TweaksTab> TweaksTabsShown => tweaksTabs;
     internal IReadOnlyList<Suggestion> TweakSuggestions => TweaksSuggestions.ItemsSource as IReadOnlyList<Suggestion> ?? [];
@@ -229,6 +229,8 @@ public partial class MainWindow
             if (ReferenceEquals(parent, StartupSourceTabs)) { StartupTab_Select(sender, e); return; }
             if (ReferenceEquals(parent, ExtensionBrowserTabs)) { ExtensionTab_Select(sender, e); return; }
             if (ReferenceEquals(parent, ToolSubTabs)) { ToolSubTab_Select(sender, e); return; }
+            if (ReferenceEquals(parent, ProgramsViewTabs)) { ProgramsViewTab_Select(sender, e); return; }
+            if (ReferenceEquals(parent, ChangesTabs)) { ChangesTab_Select(sender, e); return; }
         }
     }
 
