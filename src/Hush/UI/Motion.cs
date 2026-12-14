@@ -199,7 +199,11 @@ public static class Motion
     internal static void Reveal(FrameworkElement element) => element.BeginAnimation(UIElement.OpacityProperty, Tween(0, 1, PageInMilliseconds));
 
     // A popup and its scrim: in 200 ms, out 150 ms (paired).
-    internal static void OpenPopup(FrameworkElement overlay) => overlay.BeginAnimation(UIElement.OpacityProperty, Tween(0, 1, PopupInMilliseconds));
+    internal static void OpenPopup(FrameworkElement overlay)
+    {
+        PopupShadow.Prepare(overlay);   // Phase 7: its shadow is drawn once, not once per frame of the fade
+        overlay.BeginAnimation(UIElement.OpacityProperty, Tween(0, 1, PopupInMilliseconds));
+    }
 
     internal static Task FadeOut(FrameworkElement element)
     {

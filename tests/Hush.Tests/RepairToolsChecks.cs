@@ -51,6 +51,26 @@ internal static class RepairToolsChecks
             Calls.Add("reset");
             return Task.FromResult(new NetworkActionResult(true, true, "Winsock and TCP/IP stack reset. Restart your PC to apply the changes."));
         }
+
+        // Round 2 (the path picture and its fixes): a pretend connection; names can be made not to answer.
+        public NetAdapter? Adapter = new("{11111111-2222-3333-4444-555555555555}", "Wi-Fi", true, System.Net.IPAddress.Parse("192.168.1.1"), 12, 13, true, "Test network");
+        public bool NamesAnswer = true;
+        public DnsSetting Dns = DnsSetting.Auto;
+        public List<WifiNetwork> Wifi = [new("Test network", true, Guid.Empty), new("Cafe guest", false, Guid.Empty)];
+        public NetAdapter? ActiveAdapter() => Adapter;
+        public Task<int?> PingAsync(System.Net.IPAddress address, CancellationToken token) => Task.FromResult<int?>(address.ToString() == "192.168.1.1" ? 3 : 24);
+        public Task<int?> ConnectAsync(System.Net.IPAddress address, int port, CancellationToken token) => Task.FromResult<int?>(30);
+        public Task<int?> ResolveAsync(string host, CancellationToken token) => Task.FromResult(NamesAnswer ? (int?)18 : null);
+        public Task<NetworkActionResult> RenewAddressAsync(NetAdapter adapter, CancellationToken token) { Calls.Add("renew"); return Task.FromResult(new NetworkActionResult(true, false, "Renewed. This PC's address is now 192.168.1.23.")); }
+        public DnsSetting ReadDns(NetAdapter adapter) => Dns;
+        public Task<NetworkActionResult> SetDnsAsync(NetAdapter adapter, DnsSetting target, CancellationToken token)
+        {
+            Calls.Add("dns " + (target.Automatic ? "auto" : target.V4[0]));
+            Dns = target;
+            return Task.FromResult(new NetworkActionResult(true, false, "Now using " + NetworkPath.Describe(target) + "."));
+        }
+        public IReadOnlyList<WifiNetwork> SavedWifi() => Wifi.ToList();
+        public string? ForgetWifi(WifiNetwork network) { Calls.Add("forget " + network.Name); Wifi.RemoveAll(item => item.Name == network.Name); return null; }
     }
 
     internal static void RunUi(CleanupEngine engine, string fixture, Action<bool, string> check)
@@ -119,33 +139,67 @@ internal static class RepairToolsChecks
             check(fakeHealth.Calls.Contains("repair") && Find<StatusBadge>("SystemHealthChip").Text == "Repair finished",
                 "Confirming repair runs DISM/SFC repair and updates the chip");
 
-            // Network
+            // Network (round 2, owner's pick B): the path picture, its fixes per part, and the new fixes, all through the fake.
             window.ShowTool("Network");
-            UiLayoutChecks.PumpUntil(() => window.NetworkRows.Count == 2);
-            check(fakeNet.Calls.SequenceEqual(["list"]) && window.NetworkRows[0].AppName == "Browser",
-                "Network loads active TCP connections on demand when opened");
-
+            UiLayoutChecks.PumpUntil(() => Find<TextBlock>("NetSubPc").Text == "Wi-Fi · Test network");
+            check(fakeNet.Calls.Count == 0 && window.NetworkSelectedPart == "pc" && Find<FrameworkElement>("NetFixRenew").IsVisible && Find<FrameworkElement>("NetFixWifi").IsVisible
+                && !Find<FrameworkElement>("NetFixDns").IsVisible && Find<TextBlock>("NetDnsLine").Text == "Now: Automatic (from your router).",
+                "Network opens on the path picture with This PC's fixes; nothing is changed or sent when it opens");
+            fakeNet.NamesAnswer = false;
+            Click("NetPathButton");
+            UiLayoutChecks.PumpUntil(() => window.NetworkParts.Count == 4 && Find<TextBlock>("NetPathSay").Text.StartsWith("Website names", StringComparison.Ordinal));
+            check(window.NetworkParts["router"] is { State: PathState.Good, Milliseconds: 3 } && window.NetworkParts["names"].State == PathState.Bad && window.NetworkSelectedPart == "names"
+                && Find<FrameworkElement>("NetFixDns").IsVisible && Find<FrameworkElement>("NetFixFlush").IsVisible && !Find<FrameworkElement>("NetFixRenew").IsVisible,
+                "Check the path marks the part that does not answer and opens its fixes (Switch DNS, Clear the name cache)");
             if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string netShots)
             {
                 Find<FrameworkElement>("ToolFocusCard").BeginAnimation(UIElement.OpacityProperty, null);
-                UiLayoutChecks.Layout(root, new Size(920, 820));
+                UiLayoutChecks.Wait(500); UiLayoutChecks.Layout(root, new Size(920, 820));
                 UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(netShots, "tools-network-dark.png"));
                 window.ToggleTheme(); UiLayoutChecks.Wait(500); UiLayoutChecks.Layout(root, new Size(920, 820));
                 UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(netShots, "tools-network-light.png"));
                 window.ToggleTheme(); UiLayoutChecks.Wait(500);
             }
-
-            Find<TextBox>("NetworkSearch").Text = "Chat";
-            var filtered = Find<ItemsControl>("NetworkConnectionsList").ItemsSource as IReadOnlyList<NetworkConnectionRow>;
-            check(filtered is { Count: 1 } && filtered[0].AppName == "ChatApp", "Network search filters active connections");
-
-            Click("NetworkFlushDnsButton");
+            // Switch DNS: asks, saves the setting in use first, then Undo puts it back (through the fake; the history lives in the fixture data folder).
+            _ = window.SwitchDnsAsync("a");
+            UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible); UiLayoutChecks.Wait(340);
+            bool askedDns = Find<TextBlock>("ConsentTitle").Text == "Switch DNS to Public DNS 1.1.1.1?" && fakeNet.Calls.Count == 0;
+            Click("ConsentConfirmButton");
+            UiLayoutChecks.PumpUntil(() => Find<TextBlock>("NetDnsSay").Text.StartsWith("Now using", StringComparison.Ordinal));
+            UiLayoutChecks.PumpUntil(() => Find<Button>("NetDnsUndoButton").Visibility == Visibility.Visible);
+            check(askedDns && fakeNet.Calls.SequenceEqual(["dns 1.1.1.1"]) && Find<TextBlock>("NetDnsLine").Text == "Now: Public DNS 1.1.1.1.", "Switch DNS asks first, then reads the new one back and offers Undo");
+            Click("NetDnsUndoButton");
+            UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible); UiLayoutChecks.Wait(340);
+            Click("ConsentConfirmButton");
+            UiLayoutChecks.PumpUntil(() => Find<TextBlock>("NetDnsSay").Text.StartsWith("Back to", StringComparison.Ordinal));
+            UiLayoutChecks.PumpUntil(() => Find<Button>("NetDnsUndoButton").Visibility == Visibility.Collapsed);
+            check(fakeNet.Calls.Last() == "dns auto" && fakeNet.Dns.Automatic, "Undo puts the saved DNS back and the way back is then used up");
+            // Forget a Wi-Fi network: the list, then a question that says the password is needed; read back.
+            window.ShowNetPart("pc");
+            Click("NetWifiButton");
+            UiLayoutChecks.PumpUntil(() => Find<ItemsControl>("NetWifiList").Items.Count == 2);
+            var forget = UiLayoutChecks.Descendants<Button>(Find<ItemsControl>("NetWifiList")).Last();
+            forget.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible); UiLayoutChecks.Wait(340);
+            bool askedWifi = Find<TextBlock>("ConsentTitle").Text == "Forget Cafe guest?";
+            Click("ConsentConfirmButton");
+            UiLayoutChecks.PumpUntil(() => Find<TextBlock>("NetWifiSay").Text.Length > 0);
+            check(askedWifi && fakeNet.Calls.Last() == "forget Cafe guest" && Find<TextBlock>("NetWifiSay").Text.StartsWith("Cafe guest forgotten", StringComparison.Ordinal)
+                && Find<ItemsControl>("NetWifiList").Items.Count == 1, "Forget a Wi-Fi network asks first, forgets only that one and reads the list back");
+            // What is online now and the delay check: lists only.
+            window.ShowNetPart("net");
+            Click("NetOnlineButton");
+            UiLayoutChecks.PumpUntil(() => window.NetworkRows.Count == 2);
+            Click("NetDelayButton");
+            UiLayoutChecks.PumpUntil(() => Find<ItemsControl>("NetDelayList").Items.Count == 3);
+            check(fakeNet.Calls.Contains("list") && Find<TextBlock>("NetOnlineSay").Text.StartsWith("2 programs", StringComparison.Ordinal) && Find<TextBlock>("NetDelayNote").Text.Contains("Website names", StringComparison.Ordinal),
+                "What is online right now lists programs; the delay check shows three parts and says which did not answer");
+            Click("NetFlushButton");
             UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible);
             UiLayoutChecks.Wait(340);
-            check(Find<TextBlock>("ConsentTitle").Text == "Flush DNS cache?", "Flush DNS asks for consent first");
+            check(Find<TextBlock>("ConsentTitle").Text == "Clear the name cache?", "Clear the name cache asks first");
             Click("ConsentConfirmButton");
             UiLayoutChecks.PumpUntil(() => fakeNet.Calls.Contains("flushdns"));
-            check(Find<TextBlock>("NetworkStatus").Text == "DNS resolver cache flushed.", "Flush DNS reports completion");
             UiLayoutChecks.Wait(400);
 
             // Closing while a job changes something asks first; "Keep it running" keeps Hush open, and once the job is done Hush closes without asking.

@@ -30,7 +30,7 @@ internal static class TypographyChecks
         string app = File.ReadAllText(Path.Combine(source, "App.xaml"));
         string setup = File.ReadAllText(Path.Combine(source, "Setup", "SetupWindow.xaml"));
         // Header tabs (Phase D) carry the same words ("Settings") as a label inside their own grid; they are tabs, not titles.
-        string TitleLine(string text) => window.Split('\n').Single(line => line.Contains($"Text=\"{text}\"") && !line.Contains("<Grid><TextBlock"));
+        string TitleLine(string text) => window.Split('\n').Single(line => line.Contains($"Text=\"{text}\"") && !line.Contains("<Grid><TextBlock") && !line.Contains("x:Name=\"NetTitle"));
         foreach (string title in new[] { "Clean", "Settings" })
         {
             string line = TitleLine(title);

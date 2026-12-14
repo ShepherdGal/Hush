@@ -32,6 +32,8 @@ internal static class ToolsChecks
         public Task<string?> UninstallAsync(StoreApp app) { Calls.Add("uninstall " + app.Name); Apps.Remove(app); return Task.FromResult<string?>(null); }
         public Task<string?> ResetAsync(StoreApp app) { Calls.Add("reset " + app.Name); return Task.FromResult<string?>(null); }
         public string? End(StoreApp app) { Calls.Add("end " + app.Name); return null; }
+        public readonly HashSet<string> Running = [];
+        public IReadOnlySet<string> RunningNow(IReadOnlyList<StoreApp> apps) => Running.ToHashSet();
     }
 
     // Phase 4G: no test reads a real icon. The fake reader gives one small frozen picture for any spec that names "fixture-icon" and nothing for the rest;
@@ -239,10 +241,11 @@ internal static class ToolsChecks
         check(StoreAppRules.LeaveReason("Contoso.Notes_abc", false, false) == null && StoreAppRules.LeaveReason("Contoso.Notes_abc", true, false) == "Your organization installed it"
             && StoreAppRules.LeaveReason("Microsoft.DesktopAppInstaller_8wekyb3d8bbwe", false, false) is { } part && part.Contains("install") && StoreAppRules.LeaveReason("Contoso.Core_abc", false, true) == "Another app needs it",
             "A Store app is Leave alone only by the written rule");
-        var rows = new[] { new StoreAppRow(new("a", "Notes", "Contoso", "1", "", 100)), new StoreAppRow(new("b", "Core", "Contoso", "1", "", 50, LeaveReason: "Another app needs it")) };
-        var summary = MainWindow.StoreSummaryOf(rows);
-        check(summary is { Safe.Count: 0, First.Count: 1, Leave.Count: 1, CanTick: false } && summary.First.Bytes == 100 && rows[1] is { Locked: true, BadgeText: "Leave alone" } && rows[0].BadgeText == "Check first",
-            "The Store apps summary: nothing Safe, nothing ticked; each row's badge follows its group");
+        // Round 2 (owner's pick A): extras Windows puts on a new PC can be removed, everything else not left alone is "you may want to keep".
+        check(StoreAppRules.GroupOf(new("Microsoft.BingWeather_4.0.0.0_x64__8wekyb3d8bbwe", "Weather", "", "", "")) == StoreGroup.Extra
+            && StoreAppRules.GroupOf(new("Contoso.Notes_1.0.0.0_x64__abc", "Notes", "", "", "")) == StoreGroup.Keep
+            && StoreAppRules.GroupOf(new("Microsoft.BingWeather_4.0.0.0_x64__8wekyb3d8bbwe", "Weather", "", "", "", LeaveReason: "Your organization installed it")) == StoreGroup.Leave,
+            "Store app groups: the written extras list, then keep, and Leave alone always wins");
     }
 
     internal static void RunEngine(string fixture, Action<bool, string> check)
@@ -377,6 +380,44 @@ internal static class ToolsChecks
             check(Find<Grid>("ToolsPage").IsVisible && card.IsVisible && window.OpenTool == "Programs" && !Find<FrameworkElement>("ToolsOverview").IsVisible && window.MaxWidth <= 921
                 && window.ToolRail.Single(entry => entry.Open).Key == "Apps" && !Find<Expander>("ToolsStoreSection").IsVisible && window.StoreAppRows.Count == 0,
                 "A suggestion opens its tool in the card beside the rail (only it is read), Programs is marked, and the window stays 920 wide");
+            // Round 3 (owner's pick "Follow", December 14, 2026): one glass bar with two levels. Each category tab is as wide as its icon and name plus equal
+            // padding, the open one sits on the pill with the underline, and its tools sit in the slim row centred right under it (kept inside the bar);
+            // the tool's own views and sorting are small menus, so only these two levels show as bars.
+            {
+                UiLayoutChecks.Wait(700); UiLayoutChecks.Layout(root, new Size(920, 820));   // the spring (600 ms) has landed
+                var bar = UiLayoutChecks.Descendants<FollowBar>(Find<Border>("ToolsBar")).Single();
+                var strips = UiLayoutChecks.Descendants<StretchTabs>(bar).ToList();
+                var tabs = strips[0]; var row = Find<FrameworkElement>("ToolsSubRow");
+                var slot = tabs.SelectedSlot ?? Rect.Empty;
+                double tabCentre = tabs.TranslatePoint(new Point(slot.X + slot.Width / 2, 0), bar).X;
+                double rowCentre = bar.RowOffset + row.ActualWidth / 2;
+                bool centred = Math.Abs(rowCentre - tabCentre) < 1 || Math.Abs(bar.RowOffset) < 0.5 || Math.Abs(bar.RowOffset + row.ActualWidth - bar.ActualWidth) < 0.5;
+                var cells = UiLayoutChecks.Descendants<ContentPresenter>(tabs).Where(cell => System.Windows.Media.VisualTreeHelper.GetParent(cell) == tabs).ToList();
+                bool equalPadding = cells.All(cell => cell.ActualWidth - ((FrameworkElement)((Button)System.Windows.Media.VisualTreeHelper.GetChild(cell, 0)).Content).ActualWidth is double room && Math.Abs(room - 2 * tabs.UsedPadding) < 1)
+                    && tabs.UsedPadding == 16 && cells.Select(cell => cell.ActualWidth).Distinct().Count() > 2;
+                int bars = UiLayoutChecks.Descendants<SegmentPanel>(Find<Grid>("ToolsPage")).Count(panel => panel.IsVisible) + strips.Count(strip => strip.IsVisible);
+                string viewShown = Find<ChoiceMenu>("ProgramsViewTabs").Value, sortShown = Find<ChoiceMenu>("ProgramsSortBar").Value;
+                check(tabs.SelectedIndex == 1 && Math.Abs(tabs.PillLeft - slot.X) < 0.5 && Math.Abs(tabs.PillRight - slot.Right) < 0.5 && Math.Abs(tabs.MarkLeft - slot.X - 14) < 0.5
+                    && centred && equalPadding && row.ActualHeight <= 30 && tabs.ActualHeight == 34
+                    && window.ToolSubTabsShown.Select(sub => sub.Key).SequenceEqual(["Programs", "Store", "Extensions", "Updates"]) && Find<ItemsControl>("ToolSubTabs").IsVisible
+                    && viewShown.StartsWith("Installed", StringComparison.Ordinal) && sortShown == "Size" && bars == 2,
+                    $"Apps sits on the pill with the underline, its four tools in the slim row under it (tab centre {tabCentre:0.#}, row centre {rowCentre:0.#}), every tab is its text plus {tabs.UsedPadding:0.#} DIP each side, Programs' views and sort are menus ({bars} bars; {viewShown} / {sortShown})");
+                // At 800 wide the longest row of tools (Performance) still fits inside the bar.
+                window.ShowTool("Performance"); UiLayoutChecks.Layout(root, new Size(800, 820)); UiLayoutChecks.Wait(700);
+                check(row.ActualWidth <= bar.ActualWidth + 0.5 && bar.RowOffset >= -0.5 && bar.RowOffset + row.ActualWidth <= bar.ActualWidth + 0.5 && bar.ActualWidth <= 800,
+                    $"At 800 wide the bar ({bar.ActualWidth:0} DIP, padding {tabs.UsedPadding:0.#}) and Performance's five tools ({row.ActualWidth:0} DIP at {bar.RowOffset:0.#}) fit");
+                if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string barShots)
+                    foreach (string tool in new[] { "Disk", "RamLeaks" })
+                    {
+                        window.ShowTool(tool); UiLayoutChecks.Wait(700);
+                        for (int theme = 0; theme < 2; theme++)
+                        {
+                            UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(barShots, $"follow-tools-{tool}-{(theme == 0 ? "evening" : "morning")}.png"));
+                            window.ToggleTheme(); UiLayoutChecks.Wait(600);
+                        }
+                    }
+                window.ShowTool("Programs"); UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Wait(700);
+            }
             check(Find<TextBlock>("ProgramsSummary").Text.StartsWith("3 programs installed") && window.ProgramRows.Single(r => r.Name == "Zed Editor").ActionLabel == "Remove leftovers",
                 "Opening Programs lists them; one whose uninstaller is gone offers Remove leftovers");
             // Owner's pick: largest first, with a switch to name or date installed.
@@ -422,30 +463,37 @@ internal static class ToolsChecks
             // Phase 4G: Store apps in the Software Updates row style: own logo, size, a badge, Size / Name / Date, the summary card, one More menu.
             store.Apps.Add(new("Fabrikam.Paint_2.0.0.0_x64__xyz", "Fabrikam Paint", "Fabrikam", "2.0.0.0", @"C:\Program Files\WindowsApps\Fabrikam.Paint", 900L << 20, new DateTime(2026, 3, 1), @"C:\fixture-icon\Paint.targetsize-48.png"));
             store.Apps.Add(new("Contoso.Core_1.0.0.0_x64__abc", "Contoso Core", "Contoso", "1.0.0.0", @"C:\Program Files\WindowsApps\Contoso.Core", 20L << 20, new DateTime(2026, 11, 1), null, "Another app needs it"));
+            store.Apps.Add(new("Microsoft.BingWeather_4.0.0.0_x64__8wekyb3d8bbwe", "Weather", "", "4.0.0.0", @"C:\Program Files\WindowsApps\Weather", 30L << 20));
+            store.Apps.Add(new("Microsoft.WindowsMaps_1.0.0.0_x64__8wekyb3d8bbwe", "Maps", "", "1.0.0.0", @"C:\Program Files\WindowsApps\Maps", 60L << 20));
+            store.Running.Add("Fabrikam.Paint_2.0.0.0_x64__xyz"); store.Running.Add("Contoso.Core_1.0.0.0_x64__abc");
             window.ShowTool("Store");
-            UiLayoutChecks.PumpUntil(() => window.StoreAppRows.Count == 3);
+            UiLayoutChecks.PumpUntil(() => window.StoreAppRows.Count == 5);
             UiLayoutChecks.PumpUntil(() => window.StoreAppRows.Any(row => row.HasIcon));
             var storeList = Find<ItemsControl>("StoreAppsList");
-            check(window.StoreSort == "size" && storeList.Items.Cast<StoreAppRow>().First().Name == "Fabrikam Paint" && Find<FrameworkElement>("StoreSortBar").Visibility == Visibility.Visible
-                && window.StoreAppRows.Single(row => row.Name == "Fabrikam Paint").HasIcon && !window.StoreAppRows.Single(row => row.Name == "Contoso Notes").HasIcon
-                && Find<SummaryCard>("StoreSummaryCard").Summary is { Safe.Count: 0, First.Count: 2, Leave.Count: 1, CanTick: false },
-                $"Store apps: largest first with its own logo (a letter tile when it has none), the sort at the left, and the summary card (nothing ticked) ({window.StoreSort}; {string.Join(", ", storeList.Items.Cast<StoreAppRow>().Select(row => row.Name + (row.HasIcon ? " +icon" : "")))}; {Find<SummaryCard>("StoreSummaryCard").Summary})");
+            string Order() => string.Join(", ", storeList.Items.Cast<object>().Select(item => item is StoreGroupHead head ? "[" + head.Title + "]" : ((StoreAppRow)item).Name));
+            check(window.StoreSort == "size" && Order() == "[You can remove these], Maps, Weather, [You may want to keep these], Fabrikam Paint, Contoso Notes, [Leave these alone], Contoso Core"
+                && Find<FrameworkElement>("StoreSortBar").Visibility == Visibility.Visible && Find<FrameworkElement>("StoreLegend").IsVisible && window.FindName("StoreSummaryCard") == null
+                && window.StoreAppRows.Single(row => row.Name == "Fabrikam Paint") is { HasIcon: true, Running: true } && !window.StoreAppRows.Single(row => row.Name == "Contoso Notes").HasIcon
+                && storeList.Items.OfType<StoreGroupHead>().Single(head => head.Group == StoreGroup.Extra).RemoveAllVisibility == Visibility.Visible,
+                $"Store apps (round 2, pick A): the three boxes, groups under plain labels, largest first inside each, own logo, running dot, nothing ticked ({Order()})");
             Click("StoreSortDateButton");
-            check(storeList.Items.Cast<StoreAppRow>().First().Name == "Contoso Core", "The Date installed sort puts the newest first");
+            check(Order().Contains("[You may want to keep these], Fabrikam Paint", StringComparison.Ordinal) && Order().EndsWith("[Leave these alone], Contoso Core", StringComparison.Ordinal), "The Date installed sort orders inside each group");
             Click("StoreSortSizeButton");
             var locked = window.StoreAppRows.Single(row => row.Name == "Contoso Core");
-            window.OpenStoreMenu(locked);
-            bool lockedMenu = Find<Button>("StoreMenuUninstallButton").Visibility == Visibility.Collapsed && Find<Button>("StoreMenuResetButton").Visibility == Visibility.Collapsed
-                && Find<Button>("StoreMenuCloseButton").Visibility == Visibility.Visible && Find<TextBlock>("StoreMenuLocked").Text.StartsWith("Another app needs it", StringComparison.Ordinal);
-            Find<System.Windows.Controls.Primitives.Popup>("StoreMorePopup").IsOpen = false;
-            window.OpenStoreMenu(window.StoreAppRows.Single(row => row.Name == "Fabrikam Paint"));
-            check(lockedMenu && Find<Button>("StoreMenuUninstallButton").Visibility == Visibility.Visible && Find<Button>("StoreMenuResetButton").Visibility == Visibility.Visible,
-                "More opens Uninstall / Reset / Close; a Leave alone app offers only Close and says why");
-            Click("StoreMenuCloseButton");
+            var paint = window.StoreAppRows.Single(row => row.Name == "Fabrikam Paint");
+            check(locked is { ChangeVisibility: Visibility.Collapsed, LockVisibility: Visibility.Visible, RunningVisibility: Visibility.Visible } && paint.ChangeVisibility == Visibility.Visible
+                && window.StoreAppRows.Single(row => row.Name == "Contoso Notes").RunningVisibility == Visibility.Collapsed,
+                "A Leave alone app shows its lock and reason and offers only Close; Close shows only while an app runs");
+            _ = window.UninstallStoreAppAsync(locked); _ = window.ResetStoreAppAsync(locked);
+            bool lockedRefused = store.Calls.Count == 0;
+            UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Wait(200);
+            var closeButton = UiLayoutChecks.Descendants<Button>(storeList).First(button => ReferenceEquals(button.Tag, paint) && (string)button.Content == "Close");
+            closeButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible);
-            bool askedClose = Find<TextBlock>("ConsentTitle").Text == "Close Fabrikam Paint?" && store.Calls.Count == 0;
+            bool askedClose = lockedRefused && Find<TextBlock>("ConsentTitle").Text == "Close Fabrikam Paint?" && store.Calls.Count == 0;
             Click("ConsentConfirmButton");
             UiLayoutChecks.PumpUntil(() => store.Calls.Count == 1);
+            UiLayoutChecks.PumpUntil(() => !paint.Running);
             check(askedClose && store.Calls.SequenceEqual(["end Fabrikam Paint"]), "Close asks first, then closes only that app (through the fake)");
             if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string storeShots)
             {
@@ -455,20 +503,30 @@ internal static class ToolsChecks
                 UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(storeShots, "tools-store-light.png"));
                 window.ToggleTheme(); UiLayoutChecks.Wait(500);
             }
+            UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Wait(200);
+            var removeAll = UiLayoutChecks.Descendants<Button>(storeList).First(button => button.Tag is StoreGroupHead { Group: StoreGroup.Extra });
+            removeAll.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible); UiLayoutChecks.Wait(340);
+            bool listed = Find<TextBlock>("ConsentTitle").Text == "Remove 2 apps?" && store.Calls.Count == 1;
+            Click("ConsentConfirmButton");
+            UiLayoutChecks.PumpUntil(() => Find<TextBlock>("StoreAppsStatus").Text.StartsWith("Removed", StringComparison.Ordinal));
+            check(listed && store.Calls.Skip(1).Order().SequenceEqual(["uninstall Maps", "uninstall Weather"]) && Find<TextBlock>("StoreAppsStatus").Text == "Removed 2 of 2 apps."
+                && window.StoreAppRows.Count == 3, "Remove all asks once, naming the extras, removes only them (through the fake) and says how many");
             check(Find<Expander>("ToolsStoreSection").IsVisible && !card.IsVisible && window.ToolRail.Single(entry => entry.Open).Key == "Apps"
                 && window.ToolSubTabsShown.Single(sub => sub.Open).Key == "Store"
                 && Preferences.Load(Path.Combine(pc.Root, "data", "preferences.json")).LastTool == "Store",
                 "A tool opens its parent category pill and sub-tab, and the choice is remembered");
-            // Owner, November 21, 2026: the rail's highlight lands exactly on the entry even when the click arrives during the button's press shrink.
-            var railPanel = UiLayoutChecks.Descendants<SegmentPanel>(tiles).Single();
+            // Owner, November 21, 2026: the highlight lands exactly on the entry even when the click arrives during the button's press shrink (Phase 11: the
+            // connected bar's folder tab lands on the Registry cell, the fifth of seven).
+            var railPanel = UiLayoutChecks.Descendants<StretchTabs>(tiles).Single();
             var registryButton = UiLayoutChecks.Descendants<Button>(tiles).Single(button => (button.Tag as TweaksTab)?.Key == "Registry");
             registryButton.RenderTransformOrigin = new Point(0.5, 0.5);
             registryButton.RenderTransform = new System.Windows.Media.ScaleTransform(0.9, 0.9);
             window.ShowTool("Registry");
-            UiLayoutChecks.PumpUntil(() => !railPanel.IsSpringing); UiLayoutChecks.Wait(100);
-            var registrySlot = new Rect(((FrameworkElement)registryButton.Parent ?? (FrameworkElement)System.Windows.Media.VisualTreeHelper.GetParent(registryButton)).TranslatePoint(new Point(0, 0), railPanel), new Size(registryButton.ActualWidth, registryButton.ActualHeight));
-            check(railPanel.Shown is Rect landed && Math.Abs(landed.Y - registrySlot.Y) < 0.5 && Math.Abs(landed.X - registrySlot.X) < 0.5 && Math.Abs(landed.Width - registrySlot.Width) < 0.5,
-                $"The rail's highlight lands exactly on the entry even while its button is pressed ({railPanel.Shown} vs {registrySlot})");
+            UiLayoutChecks.Wait(700);
+            var registrySlot = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot((FrameworkElement)System.Windows.Media.VisualTreeHelper.GetParent(registryButton));
+            check(railPanel.SelectedIndex == 4 && Math.Abs(railPanel.PillLeft - registrySlot.X) < 0.5 && Math.Abs(railPanel.PillRight - registrySlot.Right) < 0.5,
+                $"The pill lands exactly on the entry even while its button is pressed ({railPanel.PillLeft:0.#}-{railPanel.PillRight:0.#} vs {registrySlot.X:0.#}-{registrySlot.Right:0.#})");
             registryButton.RenderTransform = System.Windows.Media.Transform.Identity;
             // Browser extensions (owner, November 20, 2026: the Software Updates layout): one icon tab per browser with its count; a tab shows only its browser.
             string uiChrome = Path.Combine(pc.Root, "UiChrome", "User Data"), uiFox = Path.Combine(pc.Root, "UiFirefox", "Profiles"), uiXpi = Path.Combine(uiFox, "p.default", "extensions", "saver@example.xpi");
@@ -496,9 +554,9 @@ internal static class ToolsChecks
             finally { MainWindow.BrowserRootsFactory = oldRoots; }
             var overviewEntry = UiLayoutChecks.Descendants<Button>(tiles).Single(button => (button.Tag as TweaksTab)?.Key == "Overview");
             overviewEntry.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-            check(window.ToolsHomeShown && Find<FrameworkElement>("ToolsOverview").IsVisible && !Find<Expander>("ToolsExtensionsSection").IsVisible && Find<TextBlock>("ToolsTitle").Text == "Tools"
+            check(window.ToolsHomeShown && Find<FrameworkElement>("ToolsOverview").IsVisible && !Find<Expander>("ToolsExtensionsSection").IsVisible && Find<FrameworkElement>("ToolsTrayLine").IsVisible
                 && window.ToolRail.Select(entry => entry.Key).SequenceEqual(["Overview", "Apps", "Storage", "Performance", "Registry", "Repair", "History"]),
-                "The 7-category bar's Overview entry returns to the Overview");
+                "The 7-category bar's Overview entry returns to the Overview, its tray showing its one plain line");
             Click("ToolsButton");
             check(window.ToolsHomeShown, "The Tools tab while on the Overview stays there");
             window.ShowTool("Programs"); Click("ToolsButton");

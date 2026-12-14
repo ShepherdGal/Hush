@@ -37,6 +37,34 @@ internal static class TweaksPageChecks
             UiLayoutChecks.Wait(200);
             check(window.OpenTweaksTab == "Privacy" && Find<Expander>("SettingsPrivacySection").IsVisible && !Find<FrameworkElement>("TweaksOverview").IsVisible && Find<FrameworkElement>("TweaksFooterBar").IsVisible,
                 "A rail entry shows its cards in the card beside the rail, with the bar under it");
+            // Round 3 (owner's pick "Follow"): the pill and underline spring to Privacy, and its plain line sits in the slim row right under it, inside the bar.
+            {
+                UiLayoutChecks.Wait(700);
+                var bar = UiLayoutChecks.Descendants<FollowBar>(Find<Border>("TweaksBar")).Single();
+                var strip = UiLayoutChecks.Descendants<StretchTabs>(Find<ItemsControl>("TweaksTabs")).Single();
+                var row = Find<FrameworkElement>("TweaksSubRow");
+                var slot = strip.SelectedSlot ?? Rect.Empty;
+                double tabCentre = strip.TranslatePoint(new Point(slot.X + slot.Width / 2, 0), bar).X;
+                double rowCentre = bar.RowOffset + row.ActualWidth / 2;
+                check(strip.SelectedIndex == 1 && Math.Abs(strip.PillLeft - slot.X) < 0.5 && Math.Abs(strip.PillRight - slot.Right) < 0.5 && Find<TextBlock>("TweaksTrayLine").IsVisible
+                    && bar.RowOffset >= -0.5 && bar.RowOffset + row.ActualWidth <= bar.ActualWidth + 0.5 && (Math.Abs(rowCentre - tabCentre) < 1 || bar.RowOffset < 0.5 || bar.RowOffset + row.ActualWidth > bar.ActualWidth - 0.5),
+                    $"Privacy sits on the pill and its line in the row under it (tab centre {tabCentre:0.#}, row centre {rowCentre:0.#}, bar {bar.ActualWidth:0})");
+                if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string barShots)
+                {
+                    foreach (string key in new[] { "Privacy", "Tweaks", "Startup" })
+                    {
+                        UiLayoutChecks.Descendants<Button>(Find<ItemsControl>("TweaksTabs")).Single(button => (button.Tag as TweaksTab)?.Key == key)
+                            .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        UiLayoutChecks.Wait(700);
+                        for (int theme = 0; theme < 2; theme++)
+                        {
+                            UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(barShots, $"follow-tweaks-{key}-{(theme == 0 ? "evening" : "morning")}.png"));
+                            window.ToggleTheme(); UiLayoutChecks.Wait(600);
+                        }
+                    }
+                    privacyEntry.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); UiLayoutChecks.Wait(700);
+                }
+            }
             // Phase 3 (December 4, 2026): a closed topic builds no rows (AccordionBody neither measures nor arranges closed content); opening it builds them.
             var privacyList = Find<ItemsControl>("PrivacyAdjustments");
             int RowsBuilt() => UiLayoutChecks.Descendants<CheckBox>(privacyList).Count();

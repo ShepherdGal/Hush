@@ -84,6 +84,14 @@ $source = [System.Drawing.Bitmap]::new($sourcePath)
 $sizes = @(16, 24, 32, 48, 64, 128, 256)
 $frames = [System.Collections.Generic.List[byte[]]]::new()
 foreach ($size in $sizes) {
+    # The owner's own picture for this size (Assets\Hush-icon-<size>.png, supplied December 14, 2026) is used exactly as supplied; only a size without
+    # one is scaled down from the source.
+    $supplied = Join-Path $assetDirectory "Hush-icon-$size.png"
+    if (Test-Path -LiteralPath $supplied) {
+        $frames.Add([System.IO.File]::ReadAllBytes($supplied))
+        if ($size -eq 256) { Copy-Item -LiteralPath $supplied -Destination (Join-Path $assetDirectory 'Hush-mark.png') -Force }
+        continue
+    }
     $bitmap = [System.Drawing.Bitmap]::new($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $graphics = New-HighQualityGraphics $bitmap
     $attributes = [System.Drawing.Imaging.ImageAttributes]::new(); $attributes.SetWrapMode([System.Drawing.Drawing2D.WrapMode]::TileFlipXY)

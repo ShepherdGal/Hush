@@ -21,6 +21,7 @@ internal static class TaskChecks
         public IReadOnlyList<TaskInfo> List() { ListCalls++; return All.ToList(); }
         public TaskInfo? Read(string path) { ReadCalls++; return All.FirstOrDefault(task => task.Path.Equals(path, StringComparison.OrdinalIgnoreCase)); }
         public bool FileExists(string path) => !Missing.Contains(path);
+        public bool TryEnd(string path, out string error) { error = ""; Calls.Add("end " + path); return true; }
         public bool TrySetEnabled(string path, bool enabled, out string error)
         {
             error = "";

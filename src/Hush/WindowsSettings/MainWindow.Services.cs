@@ -39,6 +39,10 @@ internal abstract class OffSwitchChoice : INotifyPropertyChanged
     public virtual bool CanStopNow => false;
     // False for a line that is only shown (the Startup card's locked sources): its switch cannot be used.
     public virtual bool CanEdit => true;
+    // Round 2 (December 14, 2026): why the switch cannot be used, shown as a lock beside the chip (empty = no lock).
+    public virtual string LockNote => "";
+    public Visibility LockVisibility => LockNote.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public string LockName => "Locked: " + LockNote;
     protected void Changed(string property) => PropertyChanged?.Invoke(this, new(property));
     protected abstract string CurrentStatus { get; }
     public string HelpName => "More about " + Title;

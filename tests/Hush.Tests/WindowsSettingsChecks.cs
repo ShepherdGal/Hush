@@ -242,7 +242,9 @@ internal static class WindowsSettingsChecks
             Capture(root, "settings-topics-open-dark");
             // Only the Windows choices (other Settings sections may carry their own "?" popups too).
             var helps = Descendants<HelpMark>((DependencyObject)window.FindName("PrivacyAdjustments")).Concat(Descendants<HelpMark>((DependencyObject)window.FindName("AdvancedAdjustments"))).ToList();
-            Require(helps.Count == WindowsSettingsService.Catalog.Count && helps.All(help => help.HelpText.Length > 20), $"Every choice has a \"?\" with its explanation ({helps.Count} found)");
+            // The lists build only the rows on screen, so every choice is checked in the catalog itself and every built row must show its "?".
+            Require(WindowsSettingsService.Catalog.All(choice => choice.Description.Length > 20) && helps.Count > 0 && helps.Count <= WindowsSettingsService.Catalog.Count && helps.All(help => help.HelpText.Length > 20),
+                $"Every choice has an explanation, and every row on screen shows it behind a \"?\" ({helps.Count} rows built of {WindowsSettingsService.Catalog.Count} choices)");
             var firstHelp = helps[0];
             var invoke = (System.Windows.Automation.Provider.IInvokeProvider)new System.Windows.Automation.Peers.ButtonAutomationPeer(firstHelp).GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke);
             invoke.Invoke(); Wait(150);

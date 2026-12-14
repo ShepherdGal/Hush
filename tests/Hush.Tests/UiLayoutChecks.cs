@@ -431,7 +431,7 @@ internal static class UiLayoutChecks
             }
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA); thread.Start();
-        if (!thread.Join(TimeSpan.FromSeconds(200))) throw new TimeoutException("The UI verification did not finish within 200 seconds.");
+        if (!thread.Join(TimeSpan.FromSeconds(300))) throw new TimeoutException("The UI verification did not finish within 300 seconds.");
         if (failure != null) throw new Exception("UI layout verification failed", failure);
     }
 

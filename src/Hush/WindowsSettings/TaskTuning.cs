@@ -25,6 +25,8 @@ internal interface ITaskSystem
     // False only when the file is certainly missing (an absent or removable drive, or a folder this process may not look into, counts as "cannot tell").
     bool FileExists(string path);
     bool TrySetEnabled(string path, bool enabled, out string error);
+    // Round 2 (December 14, 2026): ends the task's running instance, if it has one (Startup's "turn it off now"). Never changes the task itself.
+    bool TryEnd(string path, out string error) { error = ""; return true; }
 }
 
 internal enum TaskLevel { Recommended, Somewhat, LeftBehind }
@@ -402,6 +404,19 @@ internal sealed class RealTaskSystem : ITaskSystem
         {
             var (code, output) = RealServiceSystem.Run("schtasks.exe", "/Change", "/TN", path, enabled ? "/ENABLE" : "/DISABLE");
             if (code != 0) error = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() is { Length: > 0 and < 200 } line ? line : "Windows refused the change";
+            return code == 0;
+        }
+        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException) { error = ex.Message; return false; }
+    }
+
+    public bool TryEnd(string path, out string error)
+    {
+        error = "";
+        if (Read(path) == null) { error = "the task could not be found"; return false; }
+        try
+        {
+            var (code, output) = RealServiceSystem.Run("schtasks.exe", "/End", "/TN", path);
+            if (code != 0) error = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() is { Length: > 0 and < 200 } line ? line : "Windows did not end it";
             return code == 0;
         }
         catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException) { error = ex.Message; return false; }

@@ -80,14 +80,19 @@ public sealed class SegmentPanel : StackPanel
 
     private static void SelectedChanged(DependencyObject element, DependencyPropertyChangedEventArgs args)
     {
+        // A choice inside a Show or Sort menu (Phase 11): the menu's own line says what is picked now.
+        if (LogicalTreeHelper.GetParent(element) is ChoiceMenu menu) menu.Refresh();
         if (!(bool)args.NewValue) return;   // the newly picked one moves the selection; the old one only lets go (keeps target for the spring)
         for (var parent = VisualTreeHelper.GetParent(element); parent != null; parent = VisualTreeHelper.GetParent(parent))
+        {
             if (parent is SegmentPanel panel) { panel.Retarget(animate: true, preferred: element as UIElement); return; }
+            if (parent is StretchTabs strip) { strip.Retarget(animate: true, preferred: element as UIElement); return; }
+        }
     }
 
     protected override Size ArrangeOverride(Size arrangeSize)
     {
-        var size = base.ArrangeOverride(arrangeSize);
+        Size size = base.ArrangeOverride(arrangeSize);
         // If a spring is already in flight toward the same picked item and a minor layout pass shifts it, keep springing instead of snapping.
         bool keepSpring = IsSpringing && selectedElement != null && GetIsSelected(selectedElement);
         Retarget(animate: keepSpring, preferred: keepSpring ? selectedElement : null);

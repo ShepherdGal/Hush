@@ -131,6 +131,34 @@ public partial class MainWindow
         TweaksScroll.ScrollToTop();
         if (remember && key != "Overview" && prefs.LastTweaksTab != key) { prefs.LastTweaksTab = key; SavePreferences(); }
         RefreshTweaksTabs();
+        bool newTab = trayTab != key;
+        RefreshTweaksTray();
+        if (newTab && IsLoaded) Motion.Reveal(TweaksSubRow);   // the bar stays; the new second level fades in as it slides under its tab
+    }
+
+    // The second level under the open tab (Round 3, the Follow bar; owner's picks): Startup's sources while Startup is open (and has more than one), and the tab's one plain
+    // line on the others (the Overview too: its suggestions are on the page); while a search runs it says the list shows every tab. The plain line moves from the open
+    // section's title into the tray, so it is said once; during a search the titles keep theirs.
+    private string trayTab = "";
+    private List<TextBlock>? tweaksTitleLines;
+
+    private void RefreshTweaksTray()
+    {
+        string key = OpenTweaksTab;
+        trayTab = key;
+        bool searching = settingsFilter.Length > 0;
+        bool sources = !searching && key == "Startup" && StartupTabsBar.Visibility == Visibility.Visible;
+        TweaksTraySources.Visibility = sources ? Visibility.Visible : Visibility.Collapsed;
+        TweaksTrayLine.Visibility = sources ? Visibility.Collapsed : Visibility.Visible;
+        TweaksTrayLine.Text = searching ? "Showing matches from every tab." : PlainLineOf("Tweaks:" + key);
+        tweaksTitleLines ??= [.. Lines(TweaksSectionsPanel)];
+        foreach (var line in tweaksTitleLines) line.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
+
+        static IEnumerable<TextBlock> Lines(DependencyObject from)
+        {
+            if (from is TextBlock text && PlainLine.GetKey(text) is { } lineKey && lineKey.StartsWith("Tweaks:", StringComparison.Ordinal)) yield return text;
+            foreach (var child in LogicalTreeHelper.GetChildren(from).OfType<DependencyObject>()) foreach (var found in Lines(child)) yield return found;
+        }
     }
 
     private void ClearTweaksGuide_Click(object sender, RoutedEventArgs e) => ClearTweaksHighlight();
@@ -220,17 +248,14 @@ public partial class MainWindow
         }
     }
 
-    // The one click handler of the shared icon tabs (IconTabTemplate): the bar the tab sits in decides what opens.
+    // The one click handler of the tray tabs (TrayTabTemplate): the bar the tab sits in decides what opens.
+    // The tray tabs (Phase 11): Tools' tools and Startup's sources. The views inside a tool are Show menus now (ChoiceMenu.Picked goes straight to their handler).
     private void IconTab_Select(object sender, RoutedEventArgs e)
     {
         for (DependencyObject? parent = sender as DependencyObject; parent != null; parent = VisualTreeHelper.GetParent(parent))
         {
-            if (ReferenceEquals(parent, UpdateTabsList)) { UpdateTab_Select(sender, e); return; }
             if (ReferenceEquals(parent, StartupSourceTabs)) { StartupTab_Select(sender, e); return; }
-            if (ReferenceEquals(parent, ExtensionBrowserTabs)) { ExtensionTab_Select(sender, e); return; }
             if (ReferenceEquals(parent, ToolSubTabs)) { ToolSubTab_Select(sender, e); return; }
-            if (ReferenceEquals(parent, ProgramsViewTabs)) { ProgramsViewTab_Select(sender, e); return; }
-            if (ReferenceEquals(parent, ChangesTabs)) { ChangesTab_Select(sender, e); return; }
         }
     }
 
@@ -332,6 +357,7 @@ public partial class MainWindow
 
     private void ApplyTweaksSearch()
     {
+        RefreshTweaksTray();
         foreach (var list in new ItemsControl[] { ServicesList, TasksList, TweaksList })
             if (list.ItemsSource is ListCollectionView view) view.Filter = OffSwitchFilter();
         ApplyStartupView();   // Startup also filters by its open source tab (a search looks in every source)

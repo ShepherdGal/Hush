@@ -4,9 +4,9 @@ using System.Windows.Media;
 
 namespace Hush;
 
-// The Tools page (Phase B, Option B bar; History added in Phase 5): one centered single-row springing 7-pill bar
-// (Overview, Apps, Storage, Performance, Registry, Repair, History) above ToolFocusCard, with clean sub-tabs
-// inside each category card. Tools opens on the Overview; each tool reads data only when opened.
+// The Tools page (the Follow bar, Round 3, owner's pick, December 14, 2026): seven category tabs
+// (Overview, Apps, Storage, Performance, Registry, Repair, History); the open one's tools sit in the slim row right under it; then ToolFocusCard.
+// Tools opens on the Overview; each tool reads data only when opened.
 public partial class MainWindow
 {
     private sealed record ToolEntry(string Key, string Category, string Title, string Line, string Icon);
@@ -173,26 +173,25 @@ public partial class MainWindow
         }
         finally { showingTool = false; }
 
+        bool newCategory = OpenToolCategory != category;
         OpenTool = key;
         OpenToolCategory = category;
-        // The open section's plain line (Phase 4B) sits under the page title; the Overview keeps the general note.
-        ToolsSubtitle.Text = CategoryCatalog.FirstOrDefault(c => c.Key == category).Line ?? "Each tool reads your PC only when you open it.";
         if (!overview) lastSubTabByCategory[category] = key;
 
+        // The second level under the open category (Round 3, the Follow bar): its tools, or on the Overview one plain line (the suggestions are on the page, said once). The category's line is its tab's tooltip;
+        // each tool's own plain line heads its card.
         ToolsOverview.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
-        if (!overview && toolSubTabsByCategory.TryGetValue(category, out var subs) && subs.Count > 1)
+        if (!overview && toolSubTabsByCategory.TryGetValue(category, out var subs))
         {
             foreach (var sub in subs) sub.Open = sub.Key == key;
             ToolSubTabs.ItemsSource = subs;
-            ToolsSubTabsBar.Visibility = Visibility.Visible;
         }
-        else
-        {
-            ToolsSubTabsBar.Visibility = Visibility.Collapsed;
-        }
+        ToolSubTabs.Visibility = overview ? Visibility.Collapsed : Visibility.Visible;
+        ToolsTrayLine.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
 
         if (overview) RefreshToolSuggestions();
         RefreshToolTiles();
+        if (newCategory && IsLoaded) Motion.Reveal(ToolsSubRow);   // the bar stays; the new row of tools fades in as it slides under its tab
         ToolsScroll.ScrollToTop();
         if (remember && !overview && prefs.LastTool != key) { prefs.LastTool = key; SavePreferences(); }
     }

@@ -26,6 +26,9 @@ internal interface IServiceSystem
     bool TrySetStart(string name, int start, bool delayed, out string error);
     void Stop(string name);
     void Start(string name);
+    // Round 2 (December 14, 2026): whether administrator mode may change how this service starts. A program can leave administrators out of its service's
+    // own security settings; then Windows refuses even administrator mode. Read-only; null = cannot tell (treated as "may").
+    bool? AdministratorsCanChange(string name) => true;
 }
 
 internal enum ServiceLevel { Recommended, Somewhat, LeftBehind }
@@ -55,6 +58,9 @@ internal sealed record ServiceReport(IReadOnlyList<string> Changed, IReadOnlyLis
 internal sealed class ServiceTuning(IServiceSystem system, string directory)
 {
     private const int Automatic = 2, Manual = 3, Disabled = 4;
+    // The real reason behind the refusal the owner saw on December 14, 2026: the service's own security settings leave administrators out, so only its program
+    // (through its own service account) may change how it starts. Administrator mode does not help, so Hush locks the row instead of offering it.
+    internal const string ProtectedByItsProgram = "its program protects this service, so Windows lets only that program change how it starts";
 
     // The curated list. Names are Windows' own service names. None of these is a security, update, network, sign-in, driver or storage service
     // (a test checks that against the names Hush must never touch). Level: Recommended = rarely used on a home PC; Somewhat = useful to some people, read first.
@@ -500,11 +506,74 @@ internal sealed class RealServiceSystem : IServiceSystem
         try
         {
             var (code, output) = Run("sc.exe", "config", name, "start=", kind);
-            if (code != 0) error = code == 5 ? "Windows refused the change" : output.Trim().Split('\n')[0].Trim();
+            if (code != 0) error = RefusalReason(code, IsAdministrator, code == 5 ? AdministratorsCanChange(name) : null);
             return code == 0;
         }
         catch (IOException ex) { error = ex.Message; return false; }
     }
+
+    // The real reason behind sc.exe's error code, in plain words (round 2: "Windows refused the change" said nothing about why).
+    internal static string RefusalReason(int code, bool administrator, bool? administratorsMay) => code switch
+    {
+        5 when administratorsMay == false => ServiceTuning.ProtectedByItsProgram,
+        5 when !administrator => "it needs administrator mode",
+        5 => "Windows denied access to this service",
+        1060 => "the service is no longer installed",
+        1072 => "Windows is removing this service",
+        _ => $"Windows refused the change (error {code})"
+    };
+
+    // SERVICE_CHANGE_CONFIG (0x2), or the generic rights that include it, granted to someone an administrator's token holds: Administrators, Everyone,
+    // Authenticated Users, Interactive or Users. A deny entry that comes first wins, as Windows reads them in order. No list at all means everyone may.
+    private const int ChangeConfig = 0x0002, GenericAll = 0x10000000, GenericWrite = 0x40000000;
+    private static readonly string[] AdministratorSids = ["S-1-5-32-544", "S-1-1-0", "S-1-5-11", "S-1-5-4", "S-1-5-32-545"];
+
+    internal static bool AdministratorsMayChange(System.Security.AccessControl.RawAcl? dacl)
+    {
+        if (dacl == null) return true;
+        foreach (var ace in dacl.OfType<System.Security.AccessControl.CommonAce>())
+        {
+            if ((ace.AccessMask & (ChangeConfig | GenericAll | GenericWrite)) == 0 || !AdministratorSids.Contains(ace.SecurityIdentifier.Value, StringComparer.Ordinal)) continue;
+            if (ace.AceQualifier == System.Security.AccessControl.AceQualifier.AccessDenied) return false;
+            if (ace.AceQualifier == System.Security.AccessControl.AceQualifier.AccessAllowed) return true;
+        }
+        return false;
+    }
+
+    public bool? AdministratorsCanChange(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(['\\', '/']) >= 0) return null;
+        IntPtr manager = OpenSCManager(null, null, ScManagerConnect);
+        if (manager == IntPtr.Zero) return null;
+        try
+        {
+            IntPtr service = OpenService(manager, name, ReadControl);
+            if (service == IntPtr.Zero) return null;
+            try
+            {
+                QueryServiceObjectSecurity(service, DaclSecurityInformation, null, 0, out uint needed);
+                if (needed == 0 || needed > 65536) return null;
+                var buffer = new byte[needed];
+                if (!QueryServiceObjectSecurity(service, DaclSecurityInformation, buffer, needed, out _)) return null;
+                return AdministratorsMayChange(new System.Security.AccessControl.RawSecurityDescriptor(buffer, 0).DiscretionaryAcl);
+            }
+            catch (ArgumentException) { return null; }
+            finally { CloseServiceHandle(service); }
+        }
+        finally { CloseServiceHandle(manager); }
+    }
+
+    private const uint ScManagerConnect = 0x0001, ReadControl = 0x00020000, DaclSecurityInformation = 0x4;
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr OpenSCManager(string? machine, string? database, uint access);
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr OpenService(IntPtr manager, string name, uint access);
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool QueryServiceObjectSecurity(IntPtr service, uint information, byte[]? descriptor, uint size, out uint needed);
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool CloseServiceHandle(IntPtr handle);
 
     private static int? State(string name)
     {

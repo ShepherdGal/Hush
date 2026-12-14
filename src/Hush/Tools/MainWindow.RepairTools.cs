@@ -28,10 +28,6 @@ public partial class MainWindow
     private bool healthBusy, healthRepairing;
     internal IReadOnlyList<RepairStep> HealthSteps => healthSteps;
 
-    private List<NetworkConnectionRow> networkRows = [];
-    private CancellationTokenSource? networkCancel;
-    private bool networkLoaded;
-    internal IReadOnlyList<NetworkConnectionRow> NetworkRows => networkRows;
 
     private void SystemHealth_Expanded(object sender, RoutedEventArgs e)
     {
@@ -142,103 +138,5 @@ public partial class MainWindow
         SystemHealthChip.Text = text;
         SystemHealthChip.Tone = tone;
         SystemHealthChip.Visibility = Visibility.Visible;
-    }
-
-    // ----- Network Reset & Active Connections -----
-
-    private void Network_Expanded(object sender, RoutedEventArgs e)
-    {
-        if (!ReferenceEquals(e.OriginalSource, sender)) return;
-        if (!networkLoaded && networkCancel == null) _ = RefreshNetworkConnectionsAsync();
-    }
-
-    private void NetworkRefresh_Click(object sender, RoutedEventArgs e) => _ = RefreshNetworkConnectionsAsync();
-    internal async Task RefreshNetworkConnectionsAsync()
-    {
-        if (networkCancel != null) return;
-        networkCancel = new CancellationTokenSource();
-        NetworkRefreshButton.IsEnabled = false;
-        NetworkWait.Begin("Reading connections", 3, "Programs with open connections");
-        NetworkWait.AllowCancel(() => networkCancel?.Cancel());
-        try
-        {
-            var rows = await NetworkTools.ListConnectionsAsync(networkCancel.Token);
-            networkLoaded = true;
-            networkRows = rows.ToList();
-            ApplyNetworkFilter();
-            NetworkSummary.Text = networkRows.Count == 0
-                ? "No active TCP connections"
-                : $"{networkRows.Sum(r => r.ConnectionCount):N0} active connections across {networkRows.Count:N0} apps";
-            await NetworkWait.FinishAsync();
-        }
-        catch (OperationCanceledException) { NetworkWait.Cancel(); NetworkSummary.Text = "Stopped before it finished. Nothing was changed."; }
-        finally
-        {
-            networkCancel?.Dispose();
-            networkCancel = null;
-            NetworkRefreshButton.IsEnabled = true;
-        }
-    }
-
-    private void NetworkSearch_Changed(object sender, TextChangedEventArgs e) => ApplyNetworkFilter();
-
-    private void ApplyNetworkFilter()
-    {
-        string q = (NetworkSearch.Text ?? "").Trim();
-        var filtered = q.Length == 0
-            ? networkRows
-            : networkRows.Where(r => r.AppName.Contains(q, StringComparison.OrdinalIgnoreCase) || r.RemoteSummary.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
-        NetworkConnectionsList.ItemsSource = filtered;
-        NetworkEmpty.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private async void NetworkFlushDns_Click(object sender, RoutedEventArgs e)
-    {
-        if (toolActionBusy) return;
-        toolActionBusy = true;
-        try
-        {
-            if (!await AskConsent("Flush DNS cache?",
-                "Clears Windows' cached website address lookups. Safe and instant — your active connections are not disconnected.",
-                "Flush DNS", "Cancel")) return;
-
-            using var cts = new CancellationTokenSource();
-            var result = await NetworkTools.FlushDnsAsync(cts.Token);
-            NetworkStatus.Text = result.Message;
-            NetworkStatus.Visibility = Visibility.Visible;
-            AppendToolLog("network-repair.log", new { at = DateTimeOffset.Now, action = "flush-dns", ok = result.Ok, message = result.Message });
-        }
-        finally { toolActionBusy = false; }
-    }
-
-    private async void NetworkReset_Click(object sender, RoutedEventArgs e)
-    {
-        if (toolActionBusy) return;
-        toolActionBusy = true;
-        try
-        {
-            if (!NetworkTools.IsAdministrator)
-            {
-                if (!await AskConsent("Restart as administrator?",
-                    "Resetting the Windows network stack needs administrator mode. Hush restarts with Windows' own permission prompt; open Repair → Network again after the restart.\n\nNothing has been changed.",
-                    "Restart as administrator", "Cancel")) return;
-                if (await Task.Run(() => ElevatedLauncher(""))) { ExitForRestart(); return; }
-                return;
-            }
-
-            if (!await AskConsent("Reset Winsock and TCP/IP stack?",
-                "Runs netsh winsock reset and netsh int ip reset to clear broken network settings. You will need to restart your PC afterwards.",
-                "Reset network stack", "Cancel")) return;
-
-            using var change = TrackChange("a network reset");
-            NetworkResetWait.Begin("Resetting the network settings", 8, "Network sockets", "Internet settings");
-            NetworkResetWait.MustFinish("A network reset must finish once it has started, or the connection settings could be left half-reset.");
-            var result = await NetworkTools.ResetStackAsync(CancellationToken.None);
-            if (result.Ok) await NetworkResetWait.FinishAsync(); else NetworkResetWait.Cancel();
-            NetworkStatus.Text = result.Message;
-            NetworkStatus.Visibility = Visibility.Visible;
-            AppendToolLog("network-repair.log", new { at = DateTimeOffset.Now, action = "reset-stack", ok = result.Ok, reboot = result.RebootRecommended, message = result.Message });
-        }
-        finally { toolActionBusy = false; }
     }
 }

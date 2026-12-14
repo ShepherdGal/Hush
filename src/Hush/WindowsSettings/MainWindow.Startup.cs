@@ -10,20 +10,26 @@ internal sealed class StartupItemChoice(StartupCandidate candidate) : OffSwitchC
     internal StartupCandidate Candidate { get; } = candidate;
     public string Id => Candidate.Id;
     public override string Title => Candidate.Title;
-    public override bool WasOff => !Candidate.StartsNow && !Candidate.Locked;
-    public override bool CanEdit => !Candidate.Locked;
+    public override bool WasOff => !Candidate.StartsNow && !Candidate.Locked && Candidate.Blocked.Length == 0;
+    public override bool CanEdit => Candidate.CanChange;
+    // Round 2 (December 14, 2026): a lock with the plain reason, shown before anyone ticks (a locked source, or a service its program protects).
+    public override string LockNote => Candidate.Locked ? Candidate.LockedNote : StartupCandidate.Capital(Candidate.Blocked);
     public override string HelpText => Candidate.Locked
         ? $"{Candidate.LockedNote}. Hush shows it so you know it runs, but never changes it. It runs: {Candidate.Command}"
+        : Candidate.Blocked.Length > 0
+        ? $"Locked: {Candidate.Blocked}. Administrator mode does not change that, so Hush cannot turn it off; the program's own settings may offer a way. It runs: {Candidate.Command}"
         : $"It runs: {Candidate.Command}\n\n"
           + Candidate.Where switch
           {
-              StartupWhere.Task => "A scheduled task that runs when you sign in or when Windows starts. Turning it off disables the task; nothing is deleted.",
-              StartupWhere.Service => "A service of another program that starts with Windows. Turning it off sets it to start only when needed, so the program can still start it when you open it.",
-              StartupWhere.StoreApp => "A Store app's own startup switch (the same one Task Manager shows). Turning it off only stops the app starting when you sign in.",
-              _ => "Turning it off works like Task Manager's Startup apps: the program stays installed and its entry stays as it is; it just no longer starts with Windows."
+              StartupWhere.Task => "A scheduled task that runs when you sign in or when Windows starts. Turning it off disables the task and ends its program if it is running now; nothing is deleted.",
+              StartupWhere.Service => "A service of another program that starts with Windows. Turning it off sets it to start only when needed and stops it now, so the program can still start it when you open it."
+                  + (Candidate.StoreAppService ? " It belongs to a Store app, which may turn it back on when it updates." : ""),
+              StartupWhere.StoreApp => "A Store app's own startup switch (the same one Task Manager shows). Turning it off stops the app starting when you sign in, and closes it now if it is open.",
+              _ => "Turning it off works like Task Manager's Startup apps: the program stays installed and its entry stays as it is; it no longer starts with Windows, and if it is running now it is asked to close (and ended only if it does not)."
           }
           + (Candidate.FileMissing ? " Its program file is missing, so it can only fail to start." : "")
-          + " Nothing changes until you review and confirm, and Undo puts it back.";
+          + (Candidate.NeedsElevation ? " This one needs administrator mode: Review changes restarts Hush as administrator with your choices." : "")
+          + " Nothing changes until you review and confirm. Undo lets it start with Windows again; it does not open it now.";
     // Owner, November 28, 2026: Windows' own measurement of how much this program slowed start-up (Tools/CareInsights.cs SlowStarts), when it has one.
     internal SlowStart? Slow { get; init; }
     protected override string CurrentStatus => Candidate.Status
@@ -33,7 +39,7 @@ internal sealed class StartupItemChoice(StartupCandidate candidate) : OffSwitchC
     private static readonly string[] SuggestedWords = ["update", "updater", "helper", "launcher", "assistant", "tray", "agent", "notifier", "discord", "spotify", "steam", "epicgames", "teams", "skype", "zoom", "dropbox", "adobe", "ccxprocess", "acrotray", "itunes", "cortana", "edge", "googledrive", "gamebar", "xbox"];
     internal bool Suggested => !Candidate.Locked && Candidate.StartsNow && Candidate.Where is not StartupWhere.Service
         && SuggestedWords.Any(word => Candidate.Title.Replace(" ", "", StringComparison.Ordinal).Contains(word, StringComparison.OrdinalIgnoreCase) || Path.GetFileName(Candidate.Command.Trim('"').Split('"')[0]).Contains(word, StringComparison.OrdinalIgnoreCase));
-    public override string LevelLabel => Suggested ? "Suggested" : Candidate.Where switch
+    public override string LevelLabel => Suggested ? "Suggested" : Candidate.Blocked.Length > 0 ? "Locked" : Candidate.Where switch
     {
         StartupWhere.Registry or StartupWhere.Folder or StartupWhere.StoreApp => Candidate.FileMissing ? "Left behind" : "Startup app",
         StartupWhere.Task => "Task",
@@ -93,6 +99,7 @@ public partial class MainWindow
                     Count = startupChoices.Count(choice => StartupTabOf(choice.Candidate.Topic) == kind.Key).ToString(System.Globalization.CultureInfo.CurrentCulture) }).ToList();
             StartupSourceTabs.ItemsSource = startupTabs;
             StartupTabsBar.Visibility = startupTabs.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+            RefreshTweaksTray();   // the sources sit in the Follow bar's second level under the Startup tab (Round 3)
             if (!startupTabs.Any(tab => tab.Key == openStartupTab)) openStartupTab = startupTabs.FirstOrDefault()?.Key ?? "";
             StartupList.ItemsSource = new System.Windows.Data.ListCollectionView(startupChoices);
             FillIcons(startupChoices, choice => choice.Candidate.FileMissing ? null : ProgramIcons.ForFile(ContextMenuScanner.ExtractExecutable(choice.Candidate.Command)), (choice, icon) => choice.RowIcon = icon);
@@ -148,6 +155,7 @@ public partial class MainWindow
         bool searching = text.Length > 0;
         foreach (var tab in startupTabs) tab.Open = !searching && tab.Key == openStartupTab;
         StartupTabsBar.Visibility = !searching && startupTabs.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        RefreshTweaksTray();
         bool Shown(StartupItemChoice choice) => searching
             ? choice.Title.Contains(text, StringComparison.OrdinalIgnoreCase) || choice.Topic.Contains(text, StringComparison.OrdinalIgnoreCase)
             : StartupTabOf(choice.Candidate.Topic) == openStartupTab;
@@ -165,7 +173,7 @@ public partial class MainWindow
         if (startupBusy || busy) return;
         if (!startupTuning.CanChangeAll)
         {
-            bool agreed = await AskConsent("Let everything start with Windows again?", "Hush will put back everything it stopped from starting with Windows. This can need administrator rights: Hush restarts with Windows' own permission prompt and comes back to this card.", "Restart as administrator", "Cancel");
+            bool agreed = await AskConsent("Let everything start with Windows again?", "Hush will put back everything it stopped from starting with Windows; it does not reopen the programs now. This can need administrator rights: Hush restarts with Windows' own permission prompt and comes back to this card.", "Restart as administrator", "Cancel");
             if (!agreed) return;
             if (await Task.Run(() => ElevatedLauncher(StartupUndoArgument))) { ExitForRestart(); return; }
             StartupStatus.Text = "Windows' permission prompt was declined or could not open, so nothing was changed.";

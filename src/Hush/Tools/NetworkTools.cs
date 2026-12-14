@@ -19,9 +19,20 @@ internal interface INetworkToolsSystem
     Task<IReadOnlyList<NetworkConnectionRow>> ListConnectionsAsync(CancellationToken token);
     Task<NetworkActionResult> FlushDnsAsync(CancellationToken token);
     Task<NetworkActionResult> ResetStackAsync(CancellationToken token);
+
+    // Round 2 (owner's pick B): the path check and the new fixes. Reads first; every change is one Windows command through ToolRunner or one WLAN call.
+    NetAdapter? ActiveAdapter();
+    Task<int?> PingAsync(IPAddress address, CancellationToken token);                 // round trip in ms, null = no answer
+    Task<int?> ConnectAsync(IPAddress address, int port, CancellationToken token);     // time to open (and close) a connection, null = none
+    Task<int?> ResolveAsync(string host, CancellationToken token);                     // time to look the name up, null = no answer
+    Task<NetworkActionResult> RenewAddressAsync(NetAdapter adapter, CancellationToken token);
+    DnsSetting ReadDns(NetAdapter adapter);
+    Task<NetworkActionResult> SetDnsAsync(NetAdapter adapter, DnsSetting target, CancellationToken token);
+    IReadOnlyList<WifiNetwork> SavedWifi();
+    string? ForgetWifi(WifiNetwork network);   // null on success, otherwise one plain sentence
 }
 
-internal sealed class RealNetworkToolsSystem : INetworkToolsSystem
+internal sealed partial class RealNetworkToolsSystem : INetworkToolsSystem
 {
     public bool IsAdministrator => WindowsSystemTools.IsElevated();
 
@@ -32,8 +43,8 @@ internal sealed class RealNetworkToolsSystem : INetworkToolsSystem
     {
         var (code, output) = await RunCommandAsync("ipconfig.exe", ["/flushdns"], token);
         return code == 0
-            ? new(true, false, "DNS resolver cache flushed.")
-            : new(false, false, output.Length > 0 ? output : "Could not flush the DNS cache.");
+            ? new(true, false, "Cleared. Windows asks for website addresses fresh.")
+            : new(false, false, "Windows could not clear the name cache.");
     }
 
     public async Task<NetworkActionResult> ResetStackAsync(CancellationToken token)
@@ -47,7 +58,7 @@ internal sealed class RealNetworkToolsSystem : INetworkToolsSystem
             : new(false, false, "Could not reset the network stack completely (administrator mode is required).");
     }
 
-    private static async Task<(int ExitCode, string Output)> RunCommandAsync(string exe, string[] args, CancellationToken token)
+    internal static async Task<(int ExitCode, string Output)> RunCommandAsync(string exe, string[] args, CancellationToken token)
     {
         try
         {

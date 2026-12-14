@@ -62,6 +62,12 @@ public sealed class Preferences
     // Home's status tiles (Phase D): the last result of Tools > Software updates and Tools > Disk check, kept between starts; null until that tool has run once.
     public int? AppUpdatesCount { get; set; }
     public DateTime? AppUpdatesCheckedUtc { get; set; }
+    // Tools > Software Updates options (Phase 8, December 14, 2026): a restore point before the first update of a run, look for drivers too, the versions
+    // the person chose to skip ("id|version") and the programs never to update (ids). Each can be undone in the tool.
+    public bool UpdatesRestorePoint { get; set; } = true;
+    public bool UpdatesDrivers { get; set; } = true;
+    public List<string> UpdateSkips { get; set; } = [];
+    public List<string> UpdateNever { get; set; } = [];
     public string? DiskHealth { get; set; }
     // The Tools page reopens on the tool used last (owner, November 20, 2026); null = Programs.
     public string? LastTool { get; set; }
@@ -83,7 +89,7 @@ public sealed class Preferences
             if (File.Exists(path))
             {
                 var loaded = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(path));
-                if (loaded != null) { loaded.KeepFiles ??= []; loaded.KeepFolders ??= []; loaded.KeepCategories ??= []; loaded.OwnFolders = (loaded.OwnFolders ?? []).Where(folder => folder != null).ToList(); loaded.Boost = (loaded.Boost ?? new()).Normalized(); loaded.UiSize = UiScale.Normalize(loaded.UiSize); loaded.Accent = AccentPalette.Normalize(loaded.Accent); return loaded; }
+                if (loaded != null) { loaded.KeepFiles ??= []; loaded.KeepFolders ??= []; loaded.KeepCategories ??= []; loaded.UpdateSkips = (loaded.UpdateSkips ?? []).Where(entry => entry != null).ToList(); loaded.UpdateNever = (loaded.UpdateNever ?? []).Where(entry => entry != null).ToList(); loaded.OwnFolders = (loaded.OwnFolders ?? []).Where(folder => folder != null).ToList(); loaded.Boost = (loaded.Boost ?? new()).Normalized(); loaded.UiSize = UiScale.Normalize(loaded.UiSize); loaded.Accent = AccentPalette.Normalize(loaded.Accent); return loaded; }
             }
         }
         catch { }

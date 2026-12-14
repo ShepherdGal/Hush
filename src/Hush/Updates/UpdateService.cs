@@ -20,6 +20,7 @@ internal interface IUpdateClient : IDisposable
 internal sealed class UpdateService : IUpdateClient
 {
     internal const string Repository = "ShepherdGal/Hush";
+    internal const string ApiRoot = "https://api.github.com";
     // GitHub does not accept .exe uploads, so releases carry zips. Updates read the portable zip, which holds Hush-Portable.exe.
     internal const string AssetName = "Hush-Portable.zip";
     internal const string PackagedExecutable = "Hush-Portable.exe";
@@ -45,7 +46,7 @@ internal sealed class UpdateService : IUpdateClient
     // Updates come from the app's public release page, read anonymously: no account, sign-in or token of any kind.
     public async Task<AppRelease?> CheckAsync(CancellationToken cancellation)
     {
-        using var response = await SendAsync(new Uri($"https://api.github.com/repos/{Repository}/releases/latest"), false, cancellation);
+        using var response = await SendAsync(new Uri($"{ApiRoot}/repos/{Repository}/releases/latest"), false, cancellation);
         if (response.StatusCode == HttpStatusCode.NotFound)
             throw new InvalidDataException("No update has been published yet. Try again later.");
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)

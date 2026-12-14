@@ -52,14 +52,14 @@ internal static class WaitPreview
         {
             Tool(window, "Updates"); Pump(1200);
             var rows = window.AppUpdateRows.OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-            rows[0].RunAction = "stop"; rows[0].Result = "downloading and updating…"; rows[0].FillState = "working";
-            rows[1].RunAction = "skip"; rows[1].Result = "waiting…"; rows[1].FillState = "queued";
+            rows[0].RunAction = "stop"; rows[0].State = UpdateState.Updating; rows[0].Step = "Downloading and installing…"; rows[0].FillState = "working";
+            rows[1].RunAction = "skip"; rows[1].State = UpdateState.Queued; rows[1].FillState = "queued";
             Find<MustFinishLine>(window, "UpdatesMustFinish").Show("Drivers that have started installing must finish. Stopping halfway could leave a device without a working driver.");
             Pump(600);
             return [Find<FrameworkElement>(window, "UpdatesList"), Find<FrameworkElement>(window, "UpdatesMustFinish")];
         }, window =>
         {
-            foreach (var row in window.AppUpdateRows) { row.RunAction = ""; row.FillState = "idle"; row.Result = null; }
+            foreach (var row in window.AppUpdateRows) { row.RunAction = ""; row.FillState = "idle"; row.State = UpdateState.Ready; }
             Find<MustFinishLine>(window, "UpdatesMustFinish").Hide();
         }),
         new("System health repair", window =>

@@ -126,7 +126,7 @@ public partial class MainWindow
         programsView = view;
         ProgramsViewTabs.ItemsSource ??= programsViews;
         foreach (var tab in programsViews) tab.Open = tab.Key == view;
-        ProgramsInstalledView.Visibility = view == "installed" ? Visibility.Visible : Visibility.Collapsed;
+        ProgramsInstalledView.Visibility = ProgramsInstalledBar.Visibility = view == "installed" ? Visibility.Visible : Visibility.Collapsed;
         ProgramsRemovedView.Visibility = view == "removed" ? Visibility.Visible : Visibility.Collapsed;
         if (view == "removed" && !huntRead && !huntBusy) _ = RefreshHuntAsync();
     }

@@ -55,27 +55,53 @@ internal sealed class ProgramRow(InstalledProgram program) : ToolRow
     public double TileOpacity => Program.UninstallerMissing ? 0.5 : 1;   // a program that is mostly gone looks faded, as in the mockup
 }
 
-// One Store app (Phase 4G, the Software Updates row): its own logo (a letter tile until it arrives, or when it has none), name, publisher and installed date,
-// its size, the badge of its group (StoreAppRules: Check first, or Leave alone with a lock) and one More button that opens Uninstall / Reset / Close.
+// One Store app (round 2, owner's pick A, December 14, 2026): its own logo (a letter tile until it arrives, or
+// when it has none), name, publisher and installed date, a green dot while it runs, its size, and plain buttons on the row: Close (only while it runs),
+// Reset and Remove. A Leave alone app shows a lock with its reason and offers only Close.
 internal sealed class StoreAppRow(StoreApp app) : ToolRow
 {
     internal StoreApp App { get; } = app;
     public override string Name => App.Name;
     public override string Detail => App.Detail;
     public string Meta => string.Join(" · ", new[] { App.Publisher, App.Installed is { } date ? "installed " + date.ToString("d MMM yyyy", System.Globalization.CultureInfo.CurrentCulture) : "" }.Where(part => part.Length > 0));
+    public Visibility MetaVisibility => Meta.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public string SizeLabel => App.Bytes > 0 ? InstalledProgram.FormatBytes(App.Bytes) : "—";
     public long Bytes => App.Bytes;
-    public DateTime InstalledSort => App.Installed ?? DateTime.MinValue;   // public: the list view sorts by it
+    public DateTime InstalledSort => App.Installed ?? DateTime.MinValue;   // public: the list sorts by it
+    internal StoreGroup Group => StoreAppRules.GroupOf(App);
     public bool Locked => App.LeaveReason != null;
     public string BadgeText => Locked ? "Leave alone" : "Check first";
     public BadgeTone BadgeTone => Locked ? BadgeTone.Neutral : BadgeTone.Check;
     public string BadgeTip => App.LeaveReason ?? "Only you know whether you still use it";
     public Visibility LockVisibility => Locked ? Visibility.Visible : Visibility.Collapsed;
-    public string ActionName => "More actions for " + Name;
+    public Visibility ChangeVisibility => Locked ? Visibility.Collapsed : Visibility.Visible;
+    private bool running;
+    public bool Running { get => running; set { running = value; Changed(nameof(Running)); Changed(nameof(RunningVisibility)); } }
+    public Visibility RunningVisibility => running ? Visibility.Visible : Visibility.Collapsed;
+    public string RemoveName => "Remove " + Name;
+    public string ResetName => "Reset " + Name;
+    public string CloseName => "Close " + Name;
     public System.Windows.Media.Brush TileBrush => ProgramIcons.TileFor(Name);
     private System.Windows.Media.ImageSource? icon;
     public System.Windows.Media.ImageSource? Icon { get => icon; internal set { icon = value; Changed(nameof(Icon)); Changed(nameof(HasIcon)); } }
     public bool HasIcon => icon != null;
+}
+
+// The plain-text label over one group of Store apps (owner, December 14, 2026: "safe to remove text without background and borders"): its title, how many
+// and why, and for the extras one "Remove all" (it asks first, listing them).
+internal sealed record StoreGroupHead(StoreGroup Group, string Title, int Count, string Why)
+{
+    public string CountWhy => $"· {Count} · {Why}";
+    public Visibility RemoveAllVisibility => Group == StoreGroup.Extra && Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+    public string RemoveAllText => $"Remove all {Count}";
+}
+
+// Picks the head or the app template for the one Store apps list (a flat list, so the visible-rows panel still builds only what is on screen).
+public sealed class StoreRowTemplateSelector : DataTemplateSelector
+{
+    public DataTemplate? App { get; set; }
+    public DataTemplate? Head { get; set; }
+    public override DataTemplate? SelectTemplate(object item, DependencyObject container) => item is StoreGroupHead ? Head : App;
 }
 
 internal sealed class ExtensionRow(BrowserExtension extension) : ToolRow
@@ -192,7 +218,6 @@ public partial class MainWindow
     internal static long? WipeLimitForTests;
 
     private string toolsDataFolder = CleanupEngine.DataDirectory;
-    private bool toolsReturnToReview;
     private IProgramSystem? programSystem;
     private IProgramSystem Programs => programSystem ??= ProgramSystemFactory();
     private List<ProgramRow> programRows = [];
@@ -214,24 +239,16 @@ public partial class MainWindow
         // The Tools tab while a tool is open goes back to the Overview.
         if (ToolsPage.Visibility == Visibility.Visible) { if (!ToolsHomeShown) { ShowToolsHome(); Motion.Reveal(ToolFocusCard); } return; }
         SelectTab("Tools");
-        toolsReturnToReview = ReviewPage.Visibility == Visibility.Visible;
         if (SettingsPage.Visibility == Visibility.Visible) { settingsVisit++; StopResourceIndicators(); }
         Motion.EnterPage(MainContent, () =>
         {
             ScanPage.Visibility = ReviewPage.Visibility = SettingsPage.Visibility = TweaksPage.Visibility = Visibility.Collapsed;
             ToolsPage.Visibility = Visibility.Visible;
         });
-        ToolsBackButton.Focus();
         if (WipeDrivesList.ItemsSource == null) WipeDrivesList.ItemsSource = WipeDrivesFactory();
         ShredList.ItemsSource ??= shredItems;
         // Owner, November 20, 2026: Tools opens on the overview of every tool (nothing is read until a tool is opened).
         ShowToolsHome();
-    }
-
-    private void ToolsBack_Click(object sender, RoutedEventArgs e)
-    {
-        ShowReviewPage(toolsReturnToReview);
-        ToolsButton.Focus();
     }
 
     // ----- Programs -----
@@ -555,6 +572,9 @@ public partial class MainWindow
     }
 
     // ----- Store apps -----
+    // Round 2 (owner's pick A, December 14, 2026: "A with safe to remove text without background and borders"): three short boxes say what Remove, Reset and
+    // Close do; the apps are grouped by what you would do (extras you can remove, apps you may want to keep, apps to leave alone), each group under a plain
+    // text label; each row has its own plain buttons. Nothing is ticked for the person; the Sort menu and the search still work inside the groups.
 
     private IStoreAppSystem? storeApps;
     private IStoreAppSystem StoreApps => storeApps ??= StoreAppSystemFactory();
@@ -567,7 +587,6 @@ public partial class MainWindow
 
     private void StoreAppsSearch_Changed(object sender, TextChangedEventArgs e) => ApplyStoreView();
 
-    // Phase 4G: one ordered list (like Programs), largest first, with a Size / Name / Date installed switch at the left of the top row.
     private string storeSort = "size";
     internal string StoreSort => storeSort;
 
@@ -579,21 +598,40 @@ public partial class MainWindow
         Motion.Reveal(StoreAppsList);
     }
 
+    private static readonly (StoreGroup Group, string Title, string Why)[] StoreGroups =
+    [
+        (StoreGroup.Extra, "You can remove these", "Extras that came with Windows."),
+        (StoreGroup.Keep, "You may want to keep these", "Remove only what you no longer use."),
+        (StoreGroup.Leave, "Leave these alone", "Hush never removes them."),
+    ];
+
+    // One flat list: each group's plain label, then its apps in the chosen order (the visible-rows panel builds only what is on screen).
     private void ApplyStoreView()
     {
         var buttons = new[] { StoreSortSizeButton, StoreSortNameButton, StoreSortDateButton };
         foreach (var button in buttons) button.SetResourceReference(ForegroundProperty, (string)button.Tag == storeSort ? "TealTextBrush" : "MutedBrush");
         foreach (var button in buttons) if ((string)button.Tag != storeSort) SegmentPanel.SetIsSelected(button, false);
         foreach (var button in buttons) if ((string)button.Tag == storeSort) SegmentPanel.SetIsSelected(button, true);
-        if (StoreAppRows.Count == 0) { StoreAppsList.ItemsSource = null; StoreAppsEmpty.Visibility = Visibility.Collapsed; return; }
-        var view = new ListCollectionView(StoreAppRows.ToList());
-        if (storeSort == "size") view.SortDescriptions.Add(new SortDescription(nameof(StoreAppRow.Bytes), ListSortDirection.Descending));
-        else if (storeSort == "date") view.SortDescriptions.Add(new SortDescription(nameof(StoreAppRow.InstalledSort), ListSortDirection.Descending));
-        view.SortDescriptions.Add(new SortDescription(nameof(ToolRow.Name), ListSortDirection.Ascending));
+        if (StoreAppRows.Count == 0) { StoreAppsList.ItemsSource = null; StoreAppsEmpty.Visibility = Visibility.Collapsed; StoreLegend.Visibility = Visibility.Collapsed; return; }
         string text = StoreAppsSearch.Text.Trim();
-        if (text.Length > 0) view.Filter = row => row is StoreAppRow app && (app.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || app.Detail.Contains(text, StringComparison.OrdinalIgnoreCase));
-        StoreAppsList.ItemsSource = view;
-        StoreAppsEmpty.Visibility = view.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var shown = StoreAppRows.Where(app => text.Length == 0 || app.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || app.Detail.Contains(text, StringComparison.OrdinalIgnoreCase));
+        shown = storeSort switch
+        {
+            "size" => shown.OrderByDescending(app => app.Bytes).ThenBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase),
+            "date" => shown.OrderByDescending(app => app.InstalledSort).ThenBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase),
+            _ => shown.OrderBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase),
+        };
+        var items = new List<object>();
+        foreach (var (group, title, why) in StoreGroups)
+        {
+            var members = shown.Where(app => app.Group == group).ToList();
+            if (members.Count == 0) continue;
+            items.Add(new StoreGroupHead(group, title, members.Count, why));
+            items.AddRange(members);
+        }
+        StoreAppsList.ItemsSource = items;
+        StoreAppsEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        StoreLegend.Visibility = Visibility.Visible;
     }
 
     private void ShredderMode_Click(object sender, RoutedEventArgs e)
@@ -601,6 +639,8 @@ public partial class MainWindow
         bool wipe = ReferenceEquals(sender, ShredModeWipeButton);
         ShredModeFilesButton.Tag = wipe ? "Off" : "On";
         ShredModeWipeButton.Tag = wipe ? "On" : "Off";
+        SegmentPanel.SetIsSelected(ShredModeFilesButton, !wipe);   // the Show menu's tick and its line (Phase 11)
+        SegmentPanel.SetIsSelected(ShredModeWipeButton, wipe);
         ShredFilesPanel.Visibility = wipe ? Visibility.Collapsed : Visibility.Visible;
         WipeSpacePanel.Visibility = wipe ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -614,16 +654,20 @@ public partial class MainWindow
         var token = storeCancellation.Token;
         try
         {
-            StoreWait.Begin("Reading your Store apps", 6, "Apps installed from the Store, with their size");
+            StoreWait.Begin("Reading your Store apps", 6, "Apps installed from the Store, with their size", "Which ones are running now");
             StoreWait.AllowCancel(() => storeCancellation?.Cancel());
-            var apps = await Task.Run(() => StoreApps.List(), token);
+            var (apps, running) = await Task.Run(() =>
+            {
+                var list = StoreApps.List();
+                token.ThrowIfCancellationRequested();
+                return (list, StoreApps.RunningNow(list));
+            }, token);
             if (token.IsCancellationRequested) { StoreWait.Cancel(); StoreAppsSummary.Text = "Reading cancelled"; return; }
             _ = StoreWait.FinishAsync();
-            var rows = apps.Select(app => new StoreAppRow(app)).ToList();
+            var rows = apps.Select(app => new StoreAppRow(app) { Running = running.Contains(app.FullName) }).ToList();
             StoreAppRows = rows;
             StoreSortBar.Visibility = rows.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             ApplyStoreView();
-            StoreSummaryCard.Summary = rows.Count > 0 ? StoreSummaryOf(rows) : null;
             long total = rows.Sum(row => row.Bytes);
             StoreAppsSummary.Text = rows.Count == 0 ? "No Store apps you can remove were found"
                 : $"{rows.Count} Store app{(rows.Count == 1 ? "" : "s")}" + (total > 0 ? " · " + InstalledProgram.FormatBytes(total) : "");
@@ -639,54 +683,72 @@ public partial class MainWindow
         }
     }
 
-    // ----- The More menu (owner, December 5, 2026: 'finish it'; recommended option taken: one More button per row that opens the three actions, each with
-    // one line saying what it does). ONE menu for the whole list (never a popup per row); it opens at the row's button. A Leave alone app offers only Close.
-    private StoreAppRow? storeMenuRow;
-
-    private void StoreMore_Click(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.Tag is not StoreAppRow row || storeBusy) return;
-        OpenStoreMenu(row, sender as UIElement);
-    }
-
-    internal void OpenStoreMenu(StoreAppRow row, UIElement? at = null)
-    {
-        storeMenuRow = row;
-        StoreMenuTitle.Text = row.Name;
-        StoreMenuLocked.Text = row.Locked ? row.BadgeTip + ", so Hush offers only Close." : "";
-        StoreMenuLocked.Visibility = row.Locked ? Visibility.Visible : Visibility.Collapsed;
-        StoreMenuUninstallButton.Visibility = row.Locked ? Visibility.Collapsed : Visibility.Visible;
-        StoreMenuResetButton.Visibility = row.Locked ? Visibility.Collapsed : Visibility.Visible;
-        if (at != null) StoreMorePopup.PlacementTarget = at;
-        StoreMorePopup.IsOpen = true;
-    }
-
-    private void StoreMenuUninstall_Click(object sender, RoutedEventArgs e) { StoreMorePopup.IsOpen = false; if (storeMenuRow is { Locked: false } row) _ = UninstallStoreAppAsync(row); }
-    private void StoreMenuReset_Click(object sender, RoutedEventArgs e) { StoreMorePopup.IsOpen = false; if (storeMenuRow is { Locked: false } row) _ = ResetStoreAppAsync(row); }
-    private void StoreMenuClose_Click(object sender, RoutedEventArgs e) { StoreMorePopup.IsOpen = false; if (storeMenuRow is { } row) _ = CloseStoreAppAsync(row); }
+    // The row's own buttons (round 2). A Leave alone app has no Remove or Reset; the methods refuse it as well.
+    private void StoreRemove_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is StoreAppRow { Locked: false } row) _ = UninstallStoreAppAsync(row); }
+    private void StoreReset_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is StoreAppRow { Locked: false } row) _ = ResetStoreAppAsync(row); }
+    private void StoreClose_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is StoreAppRow row) _ = CloseStoreAppAsync(row); }
+    private void StoreRemoveAll_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is StoreGroupHead { Group: StoreGroup.Extra }) _ = RemoveStoreExtrasAsync(); }
 
     internal async Task UninstallStoreAppAsync(StoreAppRow row)
     {
         if (storeBusy || row.Locked) return;
-        if (!await AskConsent($"Uninstall {row.Name}?", $"{row.Name} is removed for your account, with its data. You can install it again from Windows' own Store.", "Uninstall", "Cancel")) return;
-        await StoreAction(row, "Uninstalled", () => StoreApps.UninstallAsync(row.App), refresh: true, working: ($"Uninstalling {row.Name}", "Windows removes the app and its data"));
+        if (!await AskConsent($"Remove {row.Name}?", $"{row.Name} is removed for your account, with its data. You can get it back from Windows' own Store any time.", "Remove", "Keep it")) return;
+        await StoreAction(row, "Removed", () => StoreApps.UninstallAsync(row.App), refresh: true, working: ($"Removing {row.Name}", "Windows removes the app and its data"));
     }
 
     internal async Task ResetStoreAppAsync(StoreAppRow row)
     {
         if (storeBusy || row.Locked) return;
-        if (!await AskConsent($"Reset {row.Name}?", $"{row.Name} goes back to how it was when you installed it. Its settings, sign-ins and data are cleared; the app stays installed.", "Reset", "Cancel")) return;
+        if (!await AskConsent($"Reset {row.Name}?", $"{row.Name} goes back to how it was when you installed it. Its settings, sign-ins and data are cleared; the app stays installed.", "Reset", "Not now")) return;
         await StoreAction(row, "Reset", () => StoreApps.ResetAsync(row.App), refresh: false, working: ($"Resetting {row.Name}", "Windows clears the app's settings and data"));
     }
 
     internal async Task CloseStoreAppAsync(StoreAppRow row)
     {
         if (storeBusy) return;
-        if (!await AskConsent($"Close {row.Name}?", $"{row.Name} is closed at once. Anything you have not saved in it is lost.", "Close", "Cancel")) return;
+        if (!await AskConsent($"Close {row.Name}?", $"{row.Name} is closed at once. Anything you have not saved in it is lost.", "Close", "Not now")) return;
         await StoreAction(row, "Closed", () => Task.Run(() => StoreApps.End(row.App)), refresh: false);
     }
 
-    // Uninstall and Reset are one Windows operation each: they show the shared steps and must finish (Phase 4A). Close is immediate and shows none.
+    // Remove all extras (the "You can remove these" group): one question that lists them, then one app at a time. Each removal is one Windows step that must
+    // finish, so Cancel stops after the app being removed now; the result says how many were removed before the stop.
+    internal async Task RemoveStoreExtrasAsync()
+    {
+        if (storeBusy) return;
+        var extras = StoreAppRows.Where(row => row.Group == StoreGroup.Extra && !row.Locked).ToList();
+        if (extras.Count == 0) return;
+        if (!await AskConsent($"Remove {extras.Count} apps?", string.Join(", ", extras.Select(row => row.Name)) + ". Each is removed for your account, with its data. You can get each one back from Windows' own Store.",
+            $"Remove {extras.Count}", "Keep them")) return;
+        storeBusy = true;
+        StoreAppsStatus.Visibility = Visibility.Collapsed;
+        using var stop = new CancellationTokenSource();
+        StoreWait.Begin($"Removing {extras.Count} apps", 10.0 * extras.Count, extras.Select(row => row.Name).ToArray());
+        StoreWait.AllowCancel(stop.Cancel, "Stop after this app");
+        StoreWait.BringIntoView();
+        var problems = new List<string>();
+        int removed = 0, index = 0;
+        try
+        {
+            foreach (var row in extras)
+            {
+                if (stop.IsCancellationRequested) break;
+                StoreWait.Now(index, "Windows removes the app and its data");
+                string? problem = await StoreApps.UninstallAsync(row.App);
+                if (problem == null) { removed++; StoreWait.Done(index, "Removed"); }
+                else { problems.Add($"{row.Name}: {problem}"); StoreWait.Done(index, "Not removed"); }
+                index++;
+            }
+        }
+        finally { storeBusy = false; }
+        bool stopped = stop.IsCancellationRequested && index < extras.Count;
+        if (stopped) StoreWait.Cancel(); else await StoreWait.FinishAsync();
+        StoreAppsStatus.Text = (stopped ? $"Stopped. {removed} of {extras.Count} apps were removed before the stop." : $"Removed {removed} of {extras.Count} apps.")
+            + (problems.Count > 0 ? " " + string.Join(" ", problems) : "");
+        StoreAppsStatus.Visibility = Visibility.Visible;
+        await RefreshStoreAppsAsync();
+    }
+
+    // Remove and Reset are one Windows operation each: they show the shared steps and must finish (Phase 4A). Close is immediate and shows none.
     private async Task StoreAction(StoreAppRow row, string done, Func<Task<string?>> action, bool refresh, (string Title, string Step)? working = null)
     {
         storeBusy = true;
@@ -695,12 +757,14 @@ public partial class MainWindow
             StoreAppsStatus.Visibility = Visibility.Collapsed;
             StoreWait.Begin(title, 10, step);
             StoreWait.MustFinish("Windows does this in one step, so it must finish once it has started.");
+            StoreWait.BringIntoView();
         }
         string? problem;
         try { problem = await action(); } finally { storeBusy = false; }
         if (working != null) { if (problem == null) await StoreWait.FinishAsync(); else StoreWait.Cancel(); }
         StoreAppsStatus.Text = problem == null ? $"{done} {row.Name}." : $"{row.Name}: {problem}";
         StoreAppsStatus.Visibility = Visibility.Visible;
+        if (problem == null && done == "Closed") row.Running = false;
         if (refresh && problem == null) await RefreshStoreAppsAsync();
     }
 

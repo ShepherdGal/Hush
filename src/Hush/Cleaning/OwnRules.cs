@@ -83,7 +83,6 @@ internal sealed class KeepList
 internal static class OwnFolders
 {
     internal const string CategoryId = "OwnFolders";
-    internal static readonly int[] DayChoices = [0, 7, 30, 90];
     private static readonly char[] notInPattern = ['\\', '/', ':', '"', '<', '>', '|'];
 
     // Checks a folder before it is added and again before every scan and clean. reason is one plain sentence for the person.

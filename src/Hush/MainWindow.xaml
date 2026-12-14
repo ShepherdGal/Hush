@@ -119,6 +119,9 @@
           </DockPanel>
           <!-- Stop now (services only): a quiet button before the chip, so the chips and switches line up whatever is shown. -->
           <Button x:Name="StopNowButton" Grid.Column="1" Content="Stop now" Click="StopService_Click" Style="{StaticResource TextButton}" Height="32" Padding="10,0" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="{Binding StopLabel}" ToolTip="Stop it now; it keeps its setting and can start again when needed"/>
+          <!-- Round 2 (December 14, 2026): a row Hush cannot change shows a lock with the plain reason (Startup rows only; never together with Stop now). -->
+          <Path Grid.Column="1" Width="16" Height="16" Stretch="None" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,8,0"
+                Visibility="{Binding LockVisibility}" ToolTip="{Binding LockNote}" AutomationProperties.Name="{Binding LockName}" Data="M4.2,7.2 L11.8,7.2 Q13,7.2 13,8.4 L13,13.2 Q13,14.4 11.8,14.4 L4.2,14.4 Q3,14.4 3,13.2 L3,8.4 Q3,7.2 4.2,7.2 Z M5.4,7.2 L5.4,5 A2.6,2.6 0 0 1 10.6,5 L10.6,7.2"/>
           <local:StatusBadge x:Name="Chip" Grid.Column="2" Text="{Binding LevelLabel}" Tone="Good" HorizontalAlignment="Right"/>
           <CheckBox Grid.Column="4" Style="{StaticResource SwitchCheckBox}" IsChecked="{Binding On, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEdit}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Title}"/>
         </Grid>
@@ -174,33 +177,10 @@
         </StackPanel>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
-    <!-- Icon tabs (owner, November 20, 2026: the Software Updates layout, reused by Tweaks, Startup and Browser extensions): a line icon, the name, a count badge
-         that turns accent while the tab holds something, a small accent dot while it holds a staged change; the accent underline springs to the open tab.
-         One template for every such bar; IconTab_Select hands the click to the bar it belongs to. -->
-    <ItemsPanelTemplate x:Key="IconTabsPanel"><local:SegmentPanel Orientation="Horizontal" Underline="True" ThumbBrush="{DynamicResource TealTextBrush}"/></ItemsPanelTemplate>
+    <!-- Phase 7: a long list builds only the rows on screen (UI/VisibleRowsPanel.cs); the page still scrolls as one piece through SmoothScroll. -->
+    <ItemsPanelTemplate x:Key="VisibleRows"><local:VisibleRowsPanel/></ItemsPanelTemplate>
+    <!-- A list of tabs (TweaksTab entries) marks its open one for the panel that draws the selection (the Follow bar's two levels). -->
     <Style x:Key="IconTabContainer" TargetType="ContentPresenter"><Setter Property="local:SegmentPanel.IsSelected" Value="{Binding Open}"/></Style>
-    <DataTemplate x:Key="IconTabTemplate">
-      <Grid Margin="0,0,18,0">
-        <Button Click="IconTab_Select" Tag="{Binding}" Style="{StaticResource TextButton}" Foreground="{Binding Ink}" local:Motion.MouseOnly="True" Padding="2,0" Height="42" AutomationProperties.Name="{Binding SpokenName}">
-          <StackPanel Orientation="Horizontal">
-            <local:GlyphIcon x:Name="Icon" Data="{Binding IconGeometry}" Stroke="{Binding Ink}" Width="18" Height="18" VerticalAlignment="Center" Margin="0,0,8,0"/>
-            <TextBlock Text="{Binding Label}" FontSize="{DynamicResource SupportFontSize}" FontWeight="Medium" VerticalAlignment="Center"/>
-            <Border x:Name="Badge" Visibility="{Binding BadgeVisible}" MinWidth="22" Height="22" CornerRadius="11" Padding="6,0" Margin="8,1,0,0" Background="{DynamicResource RaisedBrush}" BorderBrush="Transparent" BorderThickness="1" VerticalAlignment="Center">
-              <TextBlock x:Name="BadgeText" Text="{Binding Count}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <Ellipse Width="6" Height="6" Fill="{DynamicResource TealTextBrush}" Margin="6,1,0,0" VerticalAlignment="Center" Visibility="{Binding StagedDot}"/>
-          </StackPanel>
-        </Button>
-      </Grid>
-      <DataTemplate.Triggers>
-        <DataTrigger Binding="{Binding HasUpdates}" Value="True">
-          <Setter TargetName="Badge" Property="Background" Value="{DynamicResource AccentSelectedBrush}"/>
-          <Setter TargetName="Badge" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/>
-          <Setter TargetName="BadgeText" Property="Foreground" Value="{DynamicResource TealTextBrush}"/>
-        </DataTrigger>
-        <DataTrigger Binding="{Binding IconGeometry}" Value="{x:Null}"><Setter TargetName="Icon" Property="Visibility" Value="Collapsed"/></DataTrigger>
-      </DataTemplate.Triggers>
-    </DataTemplate>
     <!-- The left rail of Tools and Tweaks (owner, November 21, 2026: one screen, the rail always on the left, Overview first): the Settings index's look (28 DIP
          icon chip, name, the selected pill that springs to the entry picked) with a small accent dot while an entry holds a staged change. -->
     <ItemsPanelTemplate x:Key="RailPanel"><local:SegmentPanel ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="12"/></ItemsPanelTemplate>
@@ -216,25 +196,144 @@
       </Button>
       <DataTemplate.Triggers><DataTrigger Binding="{Binding Open}" Value="True"><Setter TargetName="Label" Property="Foreground" Value="{DynamicResource HeadingBrush}"/><Setter TargetName="Icon" Property="Stroke" Value="{DynamicResource TealTextBrush}"/></DataTrigger></DataTemplate.Triggers>
     </DataTemplate>
-    <!-- Option B full-width top category pill bar (owner-approved November 25, 2026): horizontal springing pill bar so content cards get the full ~856 DIP width. -->
-    <ItemsPanelTemplate x:Key="CategoryPillPanel"><local:SegmentPanel Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="14"/></ItemsPanelTemplate>
-    <DataTemplate x:Key="CategoryPillTemplate">
-      <Button Click="Rail_Select" Tag="{Binding}" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" Padding="13,0" Height="36" Margin="0,0,2,0" ToolTip="{Binding Hint}" AutomationProperties.Name="{Binding SpokenName}">
+    <!-- The Follow bar (Round 3, owner's pick "Follow", December 14, 2026; UI/FollowBar.cs): ONE glass container with two levels. Level one looks like the
+         header's tab bar: each tab is as wide as its icon and name plus equal padding, the open one sits on a pill (34 DIP, radius 17) with an accent
+         underline. Level two is slimmer and lighter (26 DIP tabs, radius 13, 12.5 text): the open tab's tools, Startup's sources, or the tab's plain line,
+         right under the open tab and sliding along with it on the selection spring. Nested corners: container 22, level one 17, level two 13. A tab shows no
+         count (it is in the tab's spoken name and on the Overview). -->
+    <Style x:Key="FollowBarFrame" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource GlassBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource GlassEdgeBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="22"/>
+      <Setter Property="Padding" Value="5"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+    </Style>
+    <ItemsPanelTemplate x:Key="FollowTabsPanel"><local:StretchTabs ItemPadding="16" PillBrush="{DynamicResource FollowPillBrush}" PillEdge="{DynamicResource FollowPillEdgeBrush}" MarkBrush="{DynamicResource TealTextBrush}"/></ItemsPanelTemplate>
+    <DataTemplate x:Key="FollowTabTemplate">
+      <Button Click="Rail_Select" Tag="{Binding}" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" Padding="0" Height="34" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip="{Binding Hint}" AutomationProperties.Name="{Binding SpokenName}">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Path x:Name="Icon" Data="{Binding RailIcon}" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="18" Height="18" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center"/>
+          <Path x:Name="Icon" Data="{Binding RailIcon}" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="16" Height="16" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center"/>
           <TextBlock x:Name="Label" Text="{Binding Label}" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
-          <TextBlock x:Name="CountText" Text="{Binding Count}" Visibility="{Binding BadgeVisible}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource FaintBrush}" Margin="7,1,0,0" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
-          <Ellipse Width="6" Height="6" Fill="{DynamicResource TealTextBrush}" Margin="6,1,0,0" VerticalAlignment="Center" Visibility="{Binding StagedDot}"/>
+          <Ellipse Width="6" Height="6" Fill="{DynamicResource TealTextBrush}" Margin="5,1,0,0" VerticalAlignment="Center" Visibility="{Binding StagedDot}"/>
         </StackPanel>
       </Button>
       <DataTemplate.Triggers>
         <DataTrigger Binding="{Binding Open}" Value="True">
-          <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
+          <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource TealTextBrush}"/>
           <Setter TargetName="Icon" Property="Stroke" Value="{DynamicResource TealTextBrush}"/>
-          <Setter TargetName="CountText" Property="Foreground" Value="{DynamicResource TealTextBrush}"/>
         </DataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
+    <!-- Level two: the open tab's tools as small text-sized tabs on a soft, borderless pill. -->
+    <ItemsPanelTemplate x:Key="FollowSubPanel"><local:StretchTabs ItemPadding="12" PillBrush="{DynamicResource FollowSubBrush}"/></ItemsPanelTemplate>
+    <DataTemplate x:Key="FollowSubTemplate">
+      <Button Click="IconTab_Select" Tag="{Binding}" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" Padding="0" Height="26" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip="{Binding Hint}" AutomationProperties.Name="{Binding SpokenName}">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <local:GlyphIcon x:Name="Icon" Data="{Binding IconGeometry}" Stroke="{DynamicResource MutedBrush}" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,5,0"/>
+          <TextBlock x:Name="Label" Text="{Binding Label}" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+          <TextBlock x:Name="CountText" Text="{Binding Count}" Visibility="{Binding BadgeVisible}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FaintBrush}" Margin="5,1,0,0" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+          <Ellipse Width="5" Height="5" Fill="{DynamicResource TealTextBrush}" Margin="5,1,0,0" VerticalAlignment="Center" Visibility="{Binding StagedDot}"/>
+        </StackPanel>
+      </Button>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding Open}" Value="True">
+          <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource TealTextBrush}"/>
+          <Setter TargetName="Icon" Property="Stroke" Value="{DynamicResource TealTextBrush}"/>
+          <Setter TargetName="CountText" Property="Foreground" Value="{DynamicResource TealTextBrush}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IconGeometry}" Value="{x:Null}"><Setter TargetName="Icon" Property="Visibility" Value="Collapsed"/></DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+    <!-- Level two's plain line, where a tab has no tools. -->
+    <Style x:Key="FollowLine" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Margin" Value="12,0"/>
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+    <!-- Views and sorting inside a tool (Phase 11, owner's pick): one small "Show" and one "Sort" menu (UI/ChoiceMenu.cs). A choice is a ChoiceItem button (a
+         sort written inside the menu) or a view entry (ChoiceEntryTemplate); the picked one is accent with a tick. The one popup is built when first opened. -->
+    <Style x:Key="ChoiceItem" TargetType="Button" BasedOn="{StaticResource MenuAction}">
+      <Setter Property="Padding" Value="30,8,16,8"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="FontWeight" Value="Normal"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="local:Motion.MouseOnly" Value="True"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border x:Name="Back" CornerRadius="8" Background="Transparent" Padding="{TemplateBinding Padding}">
+          <Grid>
+            <Path x:Name="Tick" Data="M 0,3.5 L 3,6.5 L 9,0.5" Stroke="{TemplateBinding Foreground}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Margin="-19,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Hidden"/>
+            <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
+          </Grid>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="Tag" Value="On"><Setter Property="local:SegmentPanel.IsSelected" Value="True"/></Trigger>
+          <Trigger Property="local:SegmentPanel.IsSelected" Value="True"><Setter TargetName="Tick" Property="Visibility" Value="Visible"/><Setter Property="Foreground" Value="{DynamicResource TealTextBrush}"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Back" Property="Background" Value="{DynamicResource TrayThumbBrush}"/></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Back" Property="Background" Value="{DynamicResource TrayThumbBrush}"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <DataTemplate x:Key="ChoiceEntryTemplate">
+      <Button Style="{StaticResource ChoiceItem}" Tag="{Binding}" local:SegmentPanel.IsSelected="{Binding Open, Mode=OneWay}" AutomationProperties.Name="{Binding SpokenName}">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Text="{Binding Label}"/>
+          <TextBlock Text="{Binding Count, StringFormat={}  {0}}" Visibility="{Binding BadgeVisible}" Opacity="0.7" Typography.NumeralAlignment="Tabular"/>
+          <Ellipse Width="6" Height="6" Fill="{DynamicResource TealTextBrush}" Margin="7,1,0,0" VerticalAlignment="Center" Visibility="{Binding StagedDot}"/>
+        </StackPanel>
+      </Button>
+    </DataTemplate>
+    <Style x:Key="ChoiceMenuButton" TargetType="ToggleButton">
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+        <Border x:Name="Pill" Height="32" CornerRadius="16" Background="Transparent" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1" Padding="12,0,9,0">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <ContentPresenter VerticalAlignment="Center"/>
+            <Path x:Name="Chevron" Data="M 0,0 L 4,4 L 8,0" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="8,2,0,0" RenderTransformOrigin="0.5,0.5">
+              <Path.RenderTransform><RotateTransform Angle="0"/></Path.RenderTransform>
+            </Path>
+          </StackPanel>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource TealTextBrush}"/></Trigger>
+          <!-- The chevron turns upside down while the menu is open and back when it closes, on the shared 280 ms easing (the Actions menu's chevron). -->
+          <Trigger Property="IsChecked" Value="True">
+            <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Chevron" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" To="180" Duration="0:0:0.28"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.EnterActions>
+            <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Chevron" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" To="0" Duration="0:0:0.28"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.ExitActions>
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="local:ChoiceMenu">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="ItemTemplate" Value="{StaticResource ChoiceEntryTemplate}"/>
+      <Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate><StackPanel KeyboardNavigation.DirectionalNavigation="Cycle"/></ItemsPanelTemplate></Setter.Value></Setter>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="local:ChoiceMenu">
+        <Grid>
+          <ToggleButton x:Name="PART_Button" Style="{StaticResource ChoiceMenuButton}" IsChecked="{Binding IsOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" AutomationProperties.Name="{TemplateBinding AutomationProperties.Name}">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="{TemplateBinding Label}" FontSize="13" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+              <TextBlock Text=":" FontSize="13" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+              <TextBlock Text="{TemplateBinding Value}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource HeadingBrush}" VerticalAlignment="Center"/>
+            </StackPanel>
+          </ToggleButton>
+          <Popup x:Name="Menu" IsOpen="{Binding IsOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" PlacementTarget="{Binding ElementName=PART_Button}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" HorizontalOffset="-14" VerticalOffset="0">
+            <Border Background="{DynamicResource PopupBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1" CornerRadius="12" Padding="5" Margin="14,4,14,18" MinWidth="190">
+              <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.35" Color="#000000"/></Border.Effect>
+              <ItemsPresenter/>
+            </Border>
+          </Popup>
+        </Grid>
+        <ControlTemplate.Triggers><Trigger Property="IsOpen" Value="True"><Setter TargetName="PART_Button" Property="IsHitTestVisible" Value="False"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <!-- One suggestion on an Overview (owner's pick B, November 21, 2026; updated to QuietButton November 25, 2026): an accent icon tile, what is worth a look, one plain line, and one quiet button. -->
     <DataTemplate x:Key="SuggestionTemplate">
       <Border x:Name="Row" CornerRadius="14" Background="{DynamicResource RaisedBrush}" BorderBrush="Transparent" BorderThickness="1" Padding="14,12" Margin="0,0,0,8">
@@ -1173,16 +1272,29 @@
         <Grid x:Name="TweaksPage" Visibility="Collapsed">
           <!-- Option B full-width layout (owner-approved November 25, 2026): title + search on top, full-width horizontal springing pill bar,
                full ~856 DIP content card with floating-fading dividers on Overview, and calm glass footer bar with PrimaryButton for Review changes. -->
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <!-- Round 3 (owner's pick "Follow", December 14, 2026): the same Follow bar as Tools. Its second level holds Startup's sources on Startup and the
+               tab's one plain line elsewhere (owner's pick); the title and the search stay on top. -->
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <Grid Margin="0,8,0,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="280"/></Grid.ColumnDefinitions>
             <TextBlock x:Name="TweaksTitle" Text="Tweaks" Style="{StaticResource PageTitle}" VerticalAlignment="Center"/>
             <TextBox x:Name="SettingsSearch" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" Tag="Search all tweaks" TextChanged="SettingsSearch_Changed" AutomationProperties.Name="Search all tweaks"/>
           </Grid>
-          <Border x:Name="TweaksTabsBar" Grid.Row="1" Margin="0,14,0,0" CornerRadius="18" Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1" Padding="4" HorizontalAlignment="Center">
-            <ItemsControl x:Name="TweaksTabs" Focusable="False" ItemsPanel="{StaticResource CategoryPillPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource CategoryPillTemplate}"/>
+          <Border x:Name="TweaksBar" Grid.Row="1" Margin="0,12,0,0" Style="{StaticResource FollowBarFrame}">
+            <local:FollowBar>
+              <ItemsControl x:Name="TweaksTabs" Focusable="False" ItemsPanel="{StaticResource FollowTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource FollowTabTemplate}"/>
+              <Grid x:Name="TweaksSubRow">
+                <TextBlock x:Name="TweaksTrayLine" Style="{StaticResource FollowLine}"/>
+                <!-- Startup's sources (Apps, Store apps, Tasks, Services, Locked): shown here only while Startup is open; StartupTabsBar says whether there is more than one. -->
+                <Grid x:Name="TweaksTraySources" Visibility="Collapsed">
+                  <Border x:Name="StartupTabsBar" Visibility="Collapsed">
+                    <ItemsControl x:Name="StartupSourceTabs" Focusable="False" ItemsPanel="{StaticResource FollowSubPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource FollowSubTemplate}"/>
+                  </Border>
+                </Grid>
+              </Grid>
+            </local:FollowBar>
           </Border>
-          <Border x:Name="TweaksCard" Grid.Row="2" Margin="0,14,0,0" CornerRadius="18" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1">
+          <Border x:Name="TweaksCard" Grid.Row="3" Margin="0,14,0,0" CornerRadius="18" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1">
           <ScrollViewer x:Name="TweaksScroll" Style="{StaticResource PageScroll}" Padding="24,0,24,16">
             <StackPanel x:Name="TweaksSectionsPanel">
               <!-- Tweaks Overview (Option B + Evening/Morning, November 25, 2026): 3-column status strip separated by floating-fading vertical dividers that never touch card edges, followed by smart suggestions. -->
@@ -1236,14 +1348,11 @@
                 </StackPanel>
               </Expander.Header>
               <StackPanel Margin="0,6,0,8">
-                <!-- Owner, November 20, 2026 (the Software Updates layout): one icon tab per source that holds something, its badge = how many lines it has. -->
+                <!-- Startup's sources (one per source that holds something, with how many lines it has) sit in the Follow bar's second level under the Startup tab (Round 3). -->
                 <Border x:Name="StartupBootSummaryBar" Visibility="Collapsed" CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,9" Margin="0,0,0,10">
                   <TextBlock x:Name="StartupBootText" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource HeadingBrush}" VerticalAlignment="Center"/>
                 </Border>
                 <local:SummaryCard x:Name="StartupSummaryCard" TickSafe="StartupSummary_TickSafe"/>
-                <Border x:Name="StartupTabsBar" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,8" Visibility="Collapsed">
-                  <ItemsControl x:Name="StartupSourceTabs" Focusable="False" ItemsPanel="{StaticResource IconTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource IconTabTemplate}"/>
-                </Border>
                 <ItemsControl Grid.IsSharedSizeScope="True" x:Name="StartupList" AlternationCount="400" ItemTemplate="{StaticResource ServiceTemplate}"><ItemsControl.GroupStyle><StaticResource ResourceKey="AdjustmentGroups"/></ItemsControl.GroupStyle></ItemsControl>
                 <TextBlock x:Name="StartupEmpty" Text="Nothing starts with Windows from the places Hush checks." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,12,0,0"/>
                 <local:WaitSteps x:Name="StartupWait" Margin="0,8,0,0"/>
@@ -1332,7 +1441,7 @@
               <StackPanel>
                 <TextBlock x:Name="WindowsSettingsSummary" Visibility="Collapsed"/>
                 <TextBlock FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,8"><Run Text="Recommended" FontWeight="SemiBold" Foreground="{DynamicResource GoodBrush}"/><Run Text=" · safe to turn on with little or no effect on how Windows works. Switch ON to block tracking."/></TextBlock>
-                <ItemsControl x:Name="PrivacyAdjustments" AlternationCount="100" ItemTemplate="{StaticResource AdjustmentTemplate}" Margin="0,0,0,0"><ItemsControl.GroupStyle><StaticResource ResourceKey="AdjustmentGroups"/></ItemsControl.GroupStyle></ItemsControl>
+                <ItemsControl x:Name="PrivacyAdjustments" ItemsPanel="{StaticResource VisibleRows}" VirtualizingPanel.ScrollUnit="Pixel" AlternationCount="100" ItemTemplate="{StaticResource AdjustmentTemplate}" Margin="0,0,0,0"><ItemsControl.GroupStyle><StaticResource ResourceKey="AdjustmentGroups"/></ItemsControl.GroupStyle></ItemsControl>
               </StackPanel>
             </Expander>
             <Expander x:Name="SettingsImpactSection" Style="{StaticResource ToolSection}" AutomationProperties.Name="More impact" Margin="0" Collapsed="TopicCard_Collapsed">
@@ -1344,7 +1453,7 @@
               </Expander.Header>
               <StackPanel>
                 <TextBlock FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,8"><Run Text="Somewhat recommended" FontWeight="SemiBold" Foreground="{DynamicResource MeterWarnBrush}"/><Run Text=" · stronger privacy restrictions that may affect some Windows features."/></TextBlock>
-                <ItemsControl x:Name="AdvancedAdjustments" AlternationCount="100" ItemTemplate="{StaticResource AdjustmentTemplate}" Margin="0,0,0,0"><ItemsControl.GroupStyle><StaticResource ResourceKey="AdjustmentGroups"/></ItemsControl.GroupStyle></ItemsControl>
+                <ItemsControl x:Name="AdvancedAdjustments" ItemsPanel="{StaticResource VisibleRows}" VirtualizingPanel.ScrollUnit="Pixel" AlternationCount="100" ItemTemplate="{StaticResource AdjustmentTemplate}" Margin="0,0,0,0"><ItemsControl.GroupStyle><StaticResource ResourceKey="AdjustmentGroups"/></ItemsControl.GroupStyle></ItemsControl>
               </StackPanel>
             </Expander>
             <!-- Windows Update: a red (Advanced) choice in its own card. Off means completely off, with every original value saved first and Undo. -->
@@ -1367,7 +1476,7 @@
             </StackPanel>
           </ScrollViewer>
           </Border>
-          <StackPanel Grid.Row="3" Margin="0,10,0,0" ClipToBounds="False">
+          <StackPanel Grid.Row="4" Margin="0,10,0,0" ClipToBounds="False">
             <TextBlock x:Name="WindowsSettingsStatus" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" LineHeight="22" Margin="4,0,4,8"/>
             <!-- The glass bar: the open tab's Actions (QuietButton) and Refresh at the left, what is staged where, and the one Review button (PrimaryButton, B Soft). -->
             <Border x:Name="TweaksFooterBar" CornerRadius="26" Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1" Padding="8" ClipToBounds="False">
@@ -1481,27 +1590,36 @@
                 <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource RaisedBrush}"/><Setter TargetName="Action" Property="Style" Value="{StaticResource AccentOutlineButton}"/></Trigger>
               </DataTemplate.Triggers>
             </DataTemplate>
-            <!-- One Store app (Phase 4G, the Software Updates row): its own logo from its manifest (a letter tile until it arrives, or when it has none), name,
-                 publisher and date installed, the badge of its group (a lock when it is Leave alone), its size, and one More button that opens Uninstall / Reset /
-                 Close (owner, December 5, 2026: 'finish it'; recommended option taken). The row takes the soft accent tint while the pointer is on it. -->
+            <!-- One Store app (round 2, owner's pick A, December 14, 2026): its own logo (a letter tile until it arrives,
+                 or when it has none), name with a green dot while it runs, publisher and date installed, its size, and plain buttons on the row: Close (only while
+                 it runs), Reset, Remove. A Leave alone app shows a lock and its reason instead, and offers only Close. -->
             <DataTemplate x:Key="StoreAppTemplate">
               <Grid x:Name="RowRoot" Margin="0,2" Background="Transparent">
                 <Border x:Name="Row" CornerRadius="12" Background="{DynamicResource RaisedBrush}" BorderBrush="Transparent" BorderThickness="1"/>
                 <Grid Margin="14,10,12,10">
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="84"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/><ColumnDefinition Width="76"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <Grid Width="38" Height="38" HorizontalAlignment="Left" VerticalAlignment="Center">
                     <Border x:Name="LetterTile" CornerRadius="10" Background="{Binding TileBrush}"><TextBlock Text="{Binding Initial}" FontSize="16" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
                     <Image x:Name="OwnIcon" Source="{Binding Icon}" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed"/>
                   </Grid>
                   <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
-                    <TextBlock Text="{Binding Name}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
-                    <TextBlock Text="{Binding Meta}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/>
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="{Binding Name}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                      <Ellipse Width="7" Height="7" Fill="{DynamicResource GoodBrush}" Margin="7,1,0,0" VerticalAlignment="Center" Visibility="{Binding RunningVisibility}" ToolTip="Running now" AutomationProperties.Name="Running now"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding Meta}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Visibility="{Binding MetaVisibility}"/>
                   </StackPanel>
-                  <Path Grid.Column="2" Width="16" Height="16" Stretch="None" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,6,0"
-                        Visibility="{Binding LockVisibility}" ToolTip="{Binding BadgeTip}" Data="M4.2,7.2 L11.8,7.2 Q13,7.2 13,8.4 L13,13.2 Q13,14.4 11.8,14.4 L4.2,14.4 Q3,14.4 3,13.2 L3,8.4 Q3,7.2 4.2,7.2 Z M5.4,7.2 L5.4,5 A2.6,2.6 0 0 1 10.6,5 L10.6,7.2"/>
-                  <local:StatusBadge Grid.Column="3" Text="{Binding BadgeText}" Tone="{Binding BadgeTone}" ToolTip="{Binding BadgeTip}" VerticalAlignment="Center"/>
-                  <TextBlock Grid.Column="4" Text="{Binding SizeLabel}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
-                  <Button Grid.Column="5" Content="More" Click="StoreMore_Click" Tag="{Binding}" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="16,0" Margin="14,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding ActionName}"/>
+                  <TextBlock Grid.Column="2" Text="{Binding SizeLabel}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource HeadingBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                  <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0" MinWidth="214" HorizontalAlignment="Right">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0" Visibility="{Binding LockVisibility}">
+                      <Path Width="16" Height="16" Stretch="None" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,6,0"
+                            Data="M4.2,7.2 L11.8,7.2 Q13,7.2 13,8.4 L13,13.2 Q13,14.4 11.8,14.4 L4.2,14.4 Q3,14.4 3,13.2 L3,8.4 Q3,7.2 4.2,7.2 Z M5.4,7.2 L5.4,5 A2.6,2.6 0 0 1 10.6,5 L10.6,7.2"/>
+                      <TextBlock Text="{Binding BadgeTip}" FontSize="13" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" MaxWidth="190" TextTrimming="CharacterEllipsis" ToolTip="{Binding BadgeTip}"/>
+                    </StackPanel>
+                    <Button Content="Close" Click="StoreClose_Click" Tag="{Binding}" Visibility="{Binding RunningVisibility}" Style="{StaticResource QuietButton}" Height="32" Padding="14,0" Margin="0,0,6,0" AutomationProperties.Name="{Binding CloseName}"/>
+                    <Button Content="Reset" Click="StoreReset_Click" Tag="{Binding}" Visibility="{Binding ChangeVisibility}" Style="{StaticResource QuietButton}" Height="32" Padding="14,0" Margin="0,0,6,0" AutomationProperties.Name="{Binding ResetName}"/>
+                    <Button Content="Remove" Click="StoreRemove_Click" Tag="{Binding}" Visibility="{Binding ChangeVisibility}" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="14,0" AutomationProperties.Name="{Binding RemoveName}"/>
+                  </StackPanel>
                 </Grid>
               </Grid>
               <DataTemplate.Triggers>
@@ -1509,6 +1627,106 @@
                 <Trigger SourceName="RowRoot" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource SoftAccentBrush}"/><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/></Trigger>
               </DataTemplate.Triggers>
             </DataTemplate>
+            <!-- A group's label in the Store apps list (owner, December 14, 2026: plain text, no filled background, no border): title, how many and why; the extras
+                 also get "Remove all", which asks first. -->
+            <DataTemplate x:Key="StoreGroupTemplate">
+              <Grid Margin="4,14,0,6">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                  <Run Text="{Binding Title, Mode=OneWay}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"/>
+                  <Run Text="{Binding CountWhy, Mode=OneWay}" FontSize="13" Foreground="{DynamicResource FaintBrush}"/>
+                </TextBlock>
+                <Button Grid.Column="1" Content="{Binding RemoveAllText}" Click="StoreRemoveAll_Click" Tag="{Binding}" Visibility="{Binding RemoveAllVisibility}" Style="{StaticResource AccentTextButton}" Padding="10,4" Margin="0,0,-10,0" AutomationProperties.Name="{Binding RemoveAllText}"/>
+              </Grid>
+            </DataTemplate>
+            <local:StoreRowTemplateSelector x:Key="StoreRows" App="{StaticResource StoreAppTemplate}" Head="{StaticResource StoreGroupTemplate}"/>
+            <!-- Software Updates rows (Phase 8, owner's pick, December 14, 2026): the icon, the name, the version you have in the normal text colour, an arrow, the
+                 new one in the accent colour, then one line on what changed (or why it did not update); a badge and one button on the right. -->
+            <DataTemplate x:Key="UpdateRowTemplate">
+              <Grid x:Name="RowRoot" Margin="0,2" Background="Transparent">
+                <Border x:Name="Row" CornerRadius="12" Background="{DynamicResource RaisedBrush}" BorderBrush="Transparent" BorderThickness="1"/>
+                <Grid Margin="14,11,12,11">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <Grid Width="38" Height="38" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,3,0,0">
+                    <Border x:Name="LetterTile" CornerRadius="10" Background="{Binding TileBrush}"><TextBlock Text="{Binding Initial}" FontSize="16" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                    <Image x:Name="OwnIcon" Source="{Binding ProgramIcon}" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed"/>
+                    <Border x:Name="DeviceTile" CornerRadius="10" Background="{DynamicResource AccentSelectedBrush}" BorderBrush="{DynamicResource AccentSelectedEdgeBrush}" BorderThickness="1" Visibility="Collapsed">
+                      <local:GlyphIcon Data="{Binding Icon}" Stroke="{DynamicResource TealTextBrush}" Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                  </Grid>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock Text="{Binding Name}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0" TextElement.FontSize="14">
+                      <TextBlock Text="{Binding From}" FontWeight="Medium" Foreground="{DynamicResource HeadingBrush}" Typography.NumeralAlignment="Tabular" Visibility="{Binding FromVisibility}"/>
+                      <TextBlock Text="→" Foreground="{DynamicResource FaintBrush}" Margin="7,0" Visibility="{Binding FromVisibility}"/>
+                      <TextBlock Text="{Binding To}" FontWeight="SemiBold" Foreground="{DynamicResource TealTextBrush}" Typography.NumeralAlignment="Tabular"/>
+                      <TextBlock Text="{Binding Tail}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="7,0,0,0" VerticalAlignment="Bottom"/>
+                    </StackPanel>
+                    <Grid Margin="0,3,0,0">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <TextBlock x:Name="News" Text="{Binding NewsLine}" FontSize="13" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding NewsLine}" VerticalAlignment="Center"/>
+                      <Button Grid.Column="1" Content="What's new" Click="UpdateNotes_Click" Tag="{Binding}" Style="{StaticResource AccentTextButton}" FontSize="13" Height="20" MinHeight="0" Padding="6,0" Margin="4,0,0,0" VerticalAlignment="Center" Visibility="{Binding NotesLinkVisibility}" AutomationProperties.Name="{Binding NotesLinkName}"/>
+                    </Grid>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <local:StatusBadge Text="{Binding BadgeText}" Tone="{Binding BadgeTone}" Visibility="{Binding BadgeVisibility}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBlock Text="Waiting" FontSize="13" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,4,0" Visibility="{Binding WaitingVisibility}"/>
+                    <!-- While it downloads and installs: a bar that eases toward full and completes only when the update is really done (EasedProgress). -->
+                    <Border x:Name="UpdateProgress" Width="150" Height="4" CornerRadius="2" Margin="0,0,8,0" VerticalAlignment="Center" Background="{DynamicResource GlassEdgeBrush}" Visibility="Collapsed"
+                            local:EasedProgress.ExpectedSeconds="{Binding ExpectedSeconds}" local:EasedProgress.State="{Binding FillState}">
+                      <Border CornerRadius="2" Background="{DynamicResource TealTextBrush}" HorizontalAlignment="Stretch" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform ScaleX="0" ScaleY="1"/></Border.RenderTransform></Border>
+                    </Border>
+                    <Button Content="{Binding RunText}" Click="UpdateRowRun_Click" Tag="{Binding}" Style="{StaticResource TextButton}" IsEnabled="{Binding CanRun}" Visibility="{Binding RunVisibility}" VerticalAlignment="Center" AutomationProperties.Name="{Binding RunName}"/>
+                    <Button Content="{Binding PrimaryText}" Click="UpdateRowPrimary_Click" Tag="{Binding}" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="14,0" VerticalAlignment="Center" Visibility="{Binding PrimaryVisibility}" AutomationProperties.Name="{Binding PrimaryName}"/>
+                    <Button Content="…" Click="UpdateRowMore_Click" Tag="{Binding}" Style="{StaticResource QuietButton}" Width="32" Height="32" Padding="0" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="{Binding MoreVisibility}" AutomationProperties.Name="{Binding MoreName}"/>
+                  </StackPanel>
+                </Grid>
+              </Grid>
+              <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding HasProgramIcon}" Value="True"><Setter TargetName="LetterTile" Property="Visibility" Value="Collapsed"/><Setter TargetName="OwnIcon" Property="Visibility" Value="Visible"/></DataTrigger>
+                <DataTrigger Binding="{Binding IsDriver}" Value="True"><Setter TargetName="LetterTile" Property="Visibility" Value="Collapsed"/><Setter TargetName="DeviceTile" Property="Visibility" Value="Visible"/></DataTrigger>
+                <DataTrigger Binding="{Binding NewsTone}" Value="faint"><Setter TargetName="News" Property="Foreground" Value="{DynamicResource FaintBrush}"/></DataTrigger>
+                <DataTrigger Binding="{Binding NewsTone}" Value="muted"><Setter TargetName="News" Property="Foreground" Value="{DynamicResource MutedBrush}"/></DataTrigger>
+                <DataTrigger Binding="{Binding NewsTone}" Value="warn"><Setter TargetName="News" Property="Foreground" Value="{DynamicResource MeterWarnBrush}"/></DataTrigger>
+                <Trigger SourceName="RowRoot" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource SoftAccentBrush}"/><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/></Trigger>
+              </DataTemplate.Triggers>
+            </DataTemplate>
+            <!-- A group's plain-text label (the Store apps look): title, how many and why. -->
+            <DataTemplate x:Key="UpdateGroupTemplate">
+              <TextBlock Margin="4,14,0,6" TextTrimming="CharacterEllipsis">
+                <Run Text="{Binding Title, Mode=OneWay}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"/>
+                <Run Text="{Binding CountWhy, Mode=OneWay}" FontSize="13" Foreground="{DynamicResource FaintBrush}"/>
+              </TextBlock>
+            </DataTemplate>
+            <DataTemplate x:Key="UpdateSubHeadTemplate">
+              <StackPanel Orientation="Horizontal" Margin="8,8,0,4">
+                <Ellipse Width="7" Height="7" Fill="{DynamicResource GoodBrush}" VerticalAlignment="Center" Visibility="{Binding GoodDot}"/>
+                <Ellipse Width="7" Height="7" Fill="{DynamicResource FaintBrush}" VerticalAlignment="Center" Visibility="{Binding DimDot}"/>
+                <TextBlock Text="{Binding Title}" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+            </DataTemplate>
+            <!-- One small up-to-date entry: a letter tile, the name, its version (or "Never" with Undo). -->
+            <DataTemplate x:Key="UpToDateEntryTemplate">
+              <Grid x:Name="Entry" MinHeight="42" Background="Transparent">
+                <Border x:Name="Fill" CornerRadius="10" Background="Transparent"/>
+                <Grid Margin="8,5">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <Border Width="28" Height="28" CornerRadius="8" Background="{Binding TileBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"><TextBlock Text="{Binding Initial}" FontSize="13" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                  <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Detail}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Typography.NumeralAlignment="Tabular" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                  <Button Grid.Column="3" Content="Undo" Click="UpdateUndo_Click" Tag="{Binding}" Style="{StaticResource TextButton}" Margin="4,0,-8,0" VerticalAlignment="Center" Visibility="{Binding UndoVisibility, FallbackValue=Collapsed}" AutomationProperties.Name="{Binding UndoName}"/>
+                </Grid>
+              </Grid>
+              <DataTemplate.Triggers><Trigger SourceName="Entry" Property="IsMouseOver" Value="True"><Setter TargetName="Fill" Property="Background" Value="{DynamicResource SoftAccentBrush}"/></Trigger></DataTemplate.Triggers>
+            </DataTemplate>
+            <DataTemplate x:Key="UpToDatePairTemplate">
+              <Grid Margin="0,1">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <ContentPresenter Content="{Binding Left}" ContentTemplate="{StaticResource UpToDateEntryTemplate}"/>
+                <Border Grid.Column="2" Visibility="{Binding RightVisibility}"><ContentPresenter Content="{Binding Right}" ContentTemplate="{StaticResource UpToDateEntryTemplate}"/></Border>
+              </Grid>
+            </DataTemplate>
+            <local:UpdateLineTemplateSelector x:Key="UpdateLines" Row="{StaticResource UpdateRowTemplate}" Head="{StaticResource UpdateGroupTemplate}" SubHead="{StaticResource UpdateSubHeadTemplate}" Pair="{StaticResource UpToDatePairTemplate}"/>
             <!-- One browser extension (the same row): name and where it lives; its own Remove (Firefox family) or Remove in the browser (Chromium) button; a policy's
                  extension is locked. -->
             <DataTemplate x:Key="ExtensionTemplate">
@@ -1596,26 +1814,21 @@
               </Grid>
             </DataTemplate>
           </Grid.Resources>
-          <!-- Option B full-width layout (owner-approved November 25, 2026): title + note on top, full-width 2-row centered pill bar so every tool is one click away,
-               and full ~856 DIP focus card below with floating-fading vertical dividers on Overview. -->
+          <!-- The Follow bar (Round 3, owner's pick "Follow", December 14, 2026; no title line, owner's pick): the categories, the open one's tools in the slim
+               row right under it (the Overview's row: one plain line), then the full-width card with the open tool. -->
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <Grid Margin="0,8,0,0">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <TextBlock x:Name="ToolsTitle" Text="Tools" Style="{StaticResource PageTitle}" VerticalAlignment="Center"/>
-              <Button x:Name="ToolsBackButton" Content="Back" Style="{StaticResource BackButton}" Click="ToolsBack_Click" Visibility="Collapsed" Margin="12,0,0,0" AutomationProperties.Name="Back from tools"/>
-            </StackPanel>
-            <TextBlock x:Name="ToolsSubtitle" Grid.Column="1" Text="Each tool reads your PC only when you open it." FontSize="13" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-          </Grid>
-          <Border x:Name="ToolsTabsBar" Grid.Row="1" Margin="0,12,0,0" CornerRadius="18" Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1" Padding="4" HorizontalAlignment="Center">
-            <ItemsControl x:Name="ToolTiles" Focusable="False" ItemsPanel="{StaticResource CategoryPillPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource CategoryPillTemplate}"/>
+          <Border x:Name="ToolsBar" Margin="0,8,0,0" Style="{StaticResource FollowBarFrame}">
+            <local:FollowBar>
+              <ItemsControl x:Name="ToolTiles" Focusable="False" ItemsPanel="{StaticResource FollowTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource FollowTabTemplate}"/>
+              <Grid x:Name="ToolsSubRow">
+                <ItemsControl x:Name="ToolSubTabs" Focusable="False" ItemsPanel="{StaticResource FollowSubPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource FollowSubTemplate}"/>
+                <TextBlock x:Name="ToolsTrayLine" Text="Each tool reads your PC only when you open it." Style="{StaticResource FollowLine}" Visibility="Collapsed"/>
+              </Grid>
+            </local:FollowBar>
           </Border>
           <Border x:Name="ToolFocusCard" Grid.Row="2" Margin="0,14,0,0" CornerRadius="18" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1">
           <ScrollViewer x:Name="ToolsScroll" Style="{StaticResource PageScroll}" Padding="24,0,24,16">
             <StackPanel x:Name="ToolsSectionsPanel" Expander.Expanded="ToolSection_Expanded">
-              <Border x:Name="ToolsSubTabsBar" Visibility="Collapsed" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="0,0,0,1" Margin="0,10,0,4">
-                <ItemsControl x:Name="ToolSubTabs" Focusable="False" ItemsPanel="{StaticResource IconTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource IconTabTemplate}"/>
-              </Border>
               <!-- Tools Overview (Option B + Evening/Morning, November 25, 2026): 3-column status strip with floating-fading vertical dividers, followed by smart suggestions. -->
               <StackPanel x:Name="ToolsOverview" Margin="0,16,0,4">
                 <TextBlock Text="Overview" Style="{StaticResource CardTitle}"/>
@@ -1658,25 +1871,22 @@
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
-                  <!-- Phase 4C (owner's pick A of the 4C mockup): icon tabs Installed | Removed programs, the Software Updates look. -->
-                  <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,10">
-                    <ItemsControl x:Name="ProgramsViewTabs" Focusable="False" ItemsPanel="{StaticResource IconTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource IconTabTemplate}"/>
-                  </Border>
-                  <StackPanel x:Name="ProgramsInstalledView">
+                  <!-- Phase 11 (owner's pick): one row with the Show menu (Installed | Removed programs), then, for Installed, the Sort menu and the search. -->
                   <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <!-- Owner's pick: largest first, with a switch to name or date installed; the sort sits at the left in the top-bar pill (SortPill rule). -->
-                    <Border Style="{StaticResource SortPill}">
-                      <local:SegmentPanel x:Name="ProgramsSortBar" Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16" AutomationProperties.Name="Sort programs by">
-                        <Button x:Name="SortBySizeButton" Content="Size" Tag="size" Click="ProgramsSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort programs by size"/>
-                        <Button x:Name="SortByNameButton" Content="Name" Tag="name" Click="ProgramsSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort programs by name"/>
-                        <Button x:Name="SortByDateButton" Content="Date installed" Tag="date" Click="ProgramsSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort programs by the date they were installed"/>
-                        <Button x:Name="SortByUsedButton" Content="Last used" Tag="used" Click="ProgramsSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort programs by when they were last used, least used first"/>
-                      </local:SegmentPanel>
-                    </Border>
-                    <TextBox x:Name="ProgramsSearch" Grid.Column="1" Margin="14,0,0,0" Style="{StaticResource SearchBox}" Tag="Find a program…" TextChanged="ProgramsSearch_Changed" AutomationProperties.Name="Find a program"/>
+                    <local:ChoiceMenu x:Name="ProgramsViewTabs" Label="Show" Picked="ProgramsViewTab_Select" AutomationProperties.Name="Show installed or removed programs"/>
+                    <Grid x:Name="ProgramsInstalledBar" Grid.Column="1" Margin="10,0,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <local:ChoiceMenu x:Name="ProgramsSortBar" Label="Sort" AutomationProperties.Name="Sort programs by">
+                        <Button x:Name="SortBySizeButton" Content="Size" Tag="size" Click="ProgramsSort_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Sort programs by size"/>
+                        <Button x:Name="SortByNameButton" Content="Name" Tag="name" Click="ProgramsSort_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Sort programs by name"/>
+                        <Button x:Name="SortByDateButton" Content="Date installed" Tag="date" Click="ProgramsSort_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Sort programs by the date they were installed"/>
+                        <Button x:Name="SortByUsedButton" Content="Last used" Tag="used" Click="ProgramsSort_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Sort programs by when they were last used, least used first"/>
+                      </local:ChoiceMenu>
+                    <TextBox x:Name="ProgramsSearch" Grid.Column="1" Margin="10,0,0,0" Style="{StaticResource SearchBox}" Tag="Find a program…" TextChanged="ProgramsSearch_Changed" AutomationProperties.Name="Find a program"/>
+                    </Grid>
                   </Grid>
+                  <StackPanel x:Name="ProgramsInstalledView">
                   <local:WaitSteps x:Name="ProgramsWait" Margin="0,4,0,8"/>
-                  <ItemsControl x:Name="ProgramsList" ItemTemplate="{StaticResource ProgramTemplate}"/>
+                  <ItemsControl x:Name="ProgramsList" ItemsPanel="{StaticResource VisibleRows}" VirtualizingPanel.ScrollUnit="Pixel" ItemTemplate="{StaticResource ProgramTemplate}"/>
                   <TextBlock x:Name="ProgramsEmpty" Text="No program matches." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,12,0,0"/>
                   <TextBlock x:Name="ProgramsStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,12,0,0"/>
                   <Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -1693,7 +1903,7 @@
                     <local:WaitSteps x:Name="HuntWait" Margin="0,4,0,8"/>
                     <TextBlock x:Name="HuntStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,4,0,8"/>
                     <local:SummaryCard x:Name="HuntSummaryCard" Margin="0,4,0,12" TickSafe="HuntSummary_TickSafe"/>
-                    <ItemsControl x:Name="HuntList">
+                    <ItemsControl x:Name="HuntList" ItemsPanel="{StaticResource VisibleRows}" VirtualizingPanel.ScrollUnit="Pixel">
                       <ItemsControl.ItemTemplate><DataTemplate>
                         <StackPanel Margin="0,2">
                           <Grid x:Name="RowRoot" Background="Transparent">
@@ -1751,52 +1961,35 @@
                   </StackPanel>
                 </StackPanel>
               </Expander>
-              <!-- Store apps: this account's Store apps (never the ones Windows needs). Phase 4G: the Software Updates rows, the summary card on top, a Size / Name /
-                   Date installed switch at the left of the top row, the search at its right, and one More menu for the whole list. -->
+              <!-- Store apps (round 2, owner's pick A, December 14, 2026): three short boxes say what Remove, Reset and Close do; the apps are grouped by what you
+                   would do under plain text labels; each row has its own buttons. The Sort menu and the search still work inside the groups. Nothing is ticked. -->
               <Expander x:Name="ToolsStoreSection" Style="{StaticResource ToolSection}" AutomationProperties.Name="Store apps" Expanded="StoreApps_Expanded" Collapsed="TopicCard_Collapsed">
                 <Expander.Header>
                   <StackPanel VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="Store Apps" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Apps from Windows' own Store installed for your account. More opens three actions: Uninstall removes one for your account, with its data. Reset puts it back to how it was when you installed it, which clears its data (the same as Windows' own Reset in Settings > Apps). Close ends it if it is running. Apps that are part of Windows are never listed; apps Windows or another app needs, or that your organization added, offer only Close. Each one asks first." AutomationProperties.Name="More about Store apps"/></StackPanel>
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Store Apps" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Apps from Windows' own Store installed for your account, grouped by what you would do with them. Remove takes one off for your account, with its data; you can get it back from the Store. Reset puts it back to how it was when you installed it, which clears its data (the same as Windows' own Reset in Settings > Apps). Close ends it while it runs. Apps that are part of Windows are never listed; apps Windows or another app needs, or that your organization added, offer only Close. Each one asks first." AutomationProperties.Name="More about Store apps"/></StackPanel>
                     <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Store"/>
                     <TextBlock x:Name="StoreAppsSummary" Text="Open to see your Store apps" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
                   <local:WaitSteps x:Name="StoreWait" Margin="0,4,0,8"/>
-                  <local:SummaryCard x:Name="StoreSummaryCard" Margin="0,4,0,12"/>
-                  <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <Border x:Name="StoreSortBar" Style="{StaticResource SortPill}" Visibility="Collapsed" Margin="0,0,14,0">
-                      <local:SegmentPanel Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16" AutomationProperties.Name="Sort Store apps by">
-                        <Button x:Name="StoreSortSizeButton" Content="Size" Tag="size" Click="StoreAppsSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort Store apps by size"/>
-                        <Button x:Name="StoreSortNameButton" Content="Name" Tag="name" Click="StoreAppsSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort Store apps by name"/>
-                        <Button x:Name="StoreSortDateButton" Content="Date installed" Tag="date" Click="StoreAppsSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort Store apps by the date they were installed, newest first"/>
-                      </local:SegmentPanel>
-                    </Border>
+                  <UniformGrid x:Name="StoreLegend" Columns="3" Margin="-5,0,-5,10" Visibility="Collapsed">
+                    <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="12,9" Margin="5,0"><StackPanel><TextBlock Text="Remove" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}"/><TextBlock Text="Takes the app off this PC. You can get it back from the Store." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel></Border>
+                    <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="12,9" Margin="5,0"><StackPanel><TextBlock Text="Reset" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}"/><TextBlock Text="Makes the app like new. Its settings and saved data go; the app stays." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel></Border>
+                    <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="12,9" Margin="5,0"><StackPanel><TextBlock Text="Close" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}"/><TextBlock Text="Stops an app that is running now. Anything not saved in it is lost." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel></Border>
+                  </UniformGrid>
+                  <Grid Margin="0,0,0,2"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <local:ChoiceMenu x:Name="StoreSortBar" Label="Sort" Visibility="Collapsed" Margin="0,0,14,0" AutomationProperties.Name="Sort Store apps by">
+                        <Button x:Name="StoreSortSizeButton" Content="Size" Tag="size" Click="StoreAppsSort_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Sort Store apps by size"/>
+                        <Button x:Name="StoreSortNameButton" Content="Name" Tag="name" Click="StoreAppsSort_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Sort Store apps by name"/>
+                        <Button x:Name="StoreSortDateButton" Content="Date installed" Tag="date" Click="StoreAppsSort_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Sort Store apps by the date they were installed, newest first"/>
+                      </local:ChoiceMenu>
                     <TextBox x:Name="StoreAppsSearch" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Tag="Find a Store app…" TextChanged="StoreAppsSearch_Changed" AutomationProperties.Name="Find a Store app"/>
                   </Grid>
-                  <ItemsControl x:Name="StoreAppsList" ItemTemplate="{StaticResource StoreAppTemplate}"/>
+                  <ItemsControl x:Name="StoreAppsList" ItemsPanel="{StaticResource VisibleRows}" VirtualizingPanel.ScrollUnit="Pixel" ItemTemplateSelector="{StaticResource StoreRows}"/>
                   <TextBlock x:Name="StoreAppsEmpty" Text="No Store app matches." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,12,0,0"/>
                   <TextBlock x:Name="StoreAppsStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,12,0,0"/>
                   <Button x:Name="RefreshStoreAppsButton" Content="Refresh" Click="RefreshStoreApps_Click" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" HorizontalAlignment="Left" Margin="-14,12,0,0" AutomationProperties.Name="Read the Store apps again"/>
-                  <!-- The one More menu (never a popup per row): it opens under the pressed row's More button. Each action says in one line what it does. -->
-                  <Popup x:Name="StoreMorePopup" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" HorizontalOffset="-230">
-                    <Border Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="6" Margin="14,4,14,18">
-                      <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.35" Color="#000000"/></Border.Effect>
-                      <StackPanel Width="300">
-                        <TextBlock x:Name="StoreMenuTitle" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="14,8,14,4"/>
-                        <TextBlock x:Name="StoreMenuLocked" Visibility="Collapsed" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="14,0,14,6"/>
-                        <Button x:Name="StoreMenuUninstallButton" Style="{StaticResource MenuAction}" Click="StoreMenuUninstall_Click" AutomationProperties.Name="Uninstall this app">
-                          <StackPanel><TextBlock Text="Uninstall" FontWeight="SemiBold"/><TextBlock Text="Removes it for your account, with its data." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
-                        </Button>
-                        <Button x:Name="StoreMenuResetButton" Style="{StaticResource MenuAction}" Click="StoreMenuReset_Click" AutomationProperties.Name="Reset this app">
-                          <StackPanel><TextBlock Text="Reset" FontWeight="SemiBold"/><TextBlock Text="Back to how it was installed; its settings and data are cleared." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
-                        </Button>
-                        <Button x:Name="StoreMenuCloseButton" Style="{StaticResource MenuAction}" Click="StoreMenuClose_Click" AutomationProperties.Name="Close this app">
-                          <StackPanel><TextBlock Text="Close" FontWeight="SemiBold"/><TextBlock Text="Ends it if it is running; unsaved work in it is lost." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
-                        </Button>
-                      </StackPanel>
-                    </Border>
-                  </Popup>
                 </StackPanel>
               </Expander>
               <!-- Browser extensions: per browser and profile. -->
@@ -1811,125 +2004,74 @@
                 <StackPanel Margin="0,6,0,8">
                   <!-- One icon tab per browser that has extensions (owner, November 20, 2026: the Software Updates layout); the badge counts its extensions. -->
                   <local:SummaryCard x:Name="ExtensionsSummaryCard" Margin="0,4,0,12"/>
-                  <Border x:Name="ExtensionTabsBar" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,8" Visibility="Collapsed">
-                    <ItemsControl x:Name="ExtensionBrowserTabs" Focusable="False" ItemsPanel="{StaticResource IconTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource IconTabTemplate}"/>
-                  </Border>
+                  <Border x:Name="ExtensionTabsBar" Visibility="Collapsed" Margin="0,0,0,8"><local:ChoiceMenu x:Name="ExtensionBrowserTabs" Label="Show" Picked="ExtensionTab_Select" AutomationProperties.Name="Show the extensions of one browser"/></Border>
                   <local:WaitSteps x:Name="ExtensionsWait" Margin="0,4,0,8"/>
                   <ItemsControl x:Name="ExtensionsList" AlternationCount="2000" ItemTemplate="{StaticResource ExtensionTemplate}"><ItemsControl.GroupStyle><StaticResource ResourceKey="AdjustmentGroups"/></ItemsControl.GroupStyle></ItemsControl>
                   <TextBlock x:Name="ExtensionsStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,12,0,0"/>
                   <Button x:Name="RefreshExtensionsButton" Content="Refresh" Click="RefreshExtensions_Click" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" HorizontalAlignment="Left" Margin="-14,12,0,0" AutomationProperties.Name="Read the browser extensions again"/>
                 </StackPanel>
               </Expander>
-              <!-- Software updates (owner, November 20, 2026): a tab bar like Tweaks: Programs (Windows' app installer) and one tab per device type with driver
-                   updates from Windows Update (a device tab shows only while it holds one); the summary line says what is new; Hush installs what you tick. -->
+              <!-- Software Updates (Phase 8, owner's pick, December 14, 2026: the calm hybrid, everything inside the tool's one card). The head says what was found,
+                   with Options, Check again and "Update all ready"; then the named steps while it looks (programs first, then the ones matched by name, then
+                   drivers), and ONE list (built only where it shows) of calm groups: Ready to update, Needs you, Matched by name, then Up to date. -->
               <Expander x:Name="ToolsUpdatesSection" Style="{StaticResource ToolSection}" AutomationProperties.Name="Software Updates" Expanded="Updates_Expanded" Collapsed="TopicCard_Collapsed">
                 <Expander.Header>
-                  <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><TextBlock Text="Software Updates" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Hush asks Windows which of your programs and device drivers have a newer version. Programs come from each publisher's official source through Windows' own app installer; drivers come from Windows Update for the devices in this PC (graphics, Bluetooth, audio, network and the rest). Each line shows the version you have and the new one. Tick what you want and press Update: programs update one by one, quietly; drivers need administrator mode and Windows may ask for a restart. The publisher's license is accepted for you. Nothing updates unless you press Update." AutomationProperties.Name="More about Software Updates"/></StackPanel><TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Updates"/></StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,0">
-                      <StackPanel x:Name="UpdatesProgressWrap" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed" Margin="0,0,12,0">
-                        <Border Width="136" Height="5" CornerRadius="2.5" Background="{DynamicResource GlassEdgeBrush}" VerticalAlignment="Center" ClipToBounds="True">
-                          <Border x:Name="UpdatesProgressFill" CornerRadius="2.5" Background="{DynamicResource TealTextBrush}" HorizontalAlignment="Stretch" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform x:Name="UpdatesProgressScale" ScaleX="0" ScaleY="1"/></Border.RenderTransform></Border>
-                        </Border>
-                        <TextBlock x:Name="UpdatesProgressPct" Text="{Binding ScaleX, ElementName=UpdatesProgressScale, StringFormat={}{0:P0}}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TealTextBrush}" Typography.NumeralAlignment="Tabular" MinWidth="42" TextAlignment="Right" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                      </StackPanel>
-                      <TextBlock x:Name="UpdatesSummary" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"><Run x:Name="UpdatesHeadline" Text="Open to look for newer versions of your apps"/><Run x:Name="UpdatesDetail"/></TextBlock>
-                    </StackPanel>
-                  </Grid>
+                  <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><TextBlock Text="Software Updates" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Hush asks Windows which of your programs and device drivers have a newer version. Programs come from each maker's official source through Windows' own app installer; programs it cannot match are looked up by their name and shown apart, to check first. Drivers come from Windows Update for the devices in this PC and need administrator mode. Each line shows the version you have, the new one, and what the maker says changed. After an update Hush asks again which version is installed, so an update counts only when it really happened. Nothing updates unless you press Update." AutomationProperties.Name="More about Software Updates"/></StackPanel><TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Updates"/></StackPanel>
                 </Expander.Header>
-                <StackPanel Margin="0,6,0,8">
-                  <!-- The tabs (owner's pick, option C, November 20, 2026): each with the icon of what it holds and a count badge that turns accent while something
-                       waits; a tab for a device type appears only while that device has an update; the underline springs to the one you pick. -->
-                  <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,8">
-                    <ItemsControl x:Name="UpdateTabsList" Focusable="False" ItemsPanel="{StaticResource IconTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource IconTabTemplate}"/>
+                <StackPanel Margin="0,2,0,8">
+                  <Grid x:Name="UpdatesHead" Margin="0,0,0,10" MinHeight="40">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                      <TextBlock x:Name="UpdatesSay" Text="Open to look for newer versions" FontSize="16" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock x:Name="UpdatesSmall" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                    </StackPanel>
+                    <Button x:Name="UpdatesOptionsButton" Grid.Column="1" Content="Options" Click="UpdatesOptions_Click" Style="{StaticResource QuietButton}" Height="34" Padding="14,0" Margin="0,0,8,0" VerticalAlignment="Center" AutomationProperties.Name="Software Updates options"/>
+                    <Button x:Name="RefreshUpdatesButton" Grid.Column="2" Content="Check again" Click="RefreshUpdates_Click" Style="{StaticResource AccentOutlineButton}" Height="34" Padding="14,0" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <Button x:Name="UpdateAllButton" Grid.Column="3" Content="Update all ready" Click="UpdateAll_Click" Style="{StaticResource PrimaryButton}" Height="34" Padding="16,0" VerticalAlignment="Center" IsEnabled="False"/>
+                  </Grid>
+                  <!-- Options (owner's pick): a restore point before the first update, and drivers too. Updating on a schedule is not offered yet. -->
+                  <Border x:Name="UpdatesOptions" Visibility="Collapsed" CornerRadius="14" Background="{DynamicResource RaisedBrush}" Padding="16,4" Margin="0,0,0,10">
+                    <StackPanel>
+                      <Grid MinHeight="44"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="Make a restore point before the first update" FontSize="14" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="A restore point lets Windows go back to how it was before, if an update goes wrong. It needs administrator mode; Windows makes at most one a day, so a recent one is used." AutomationProperties.Name="More about the restore point"/></StackPanel>
+                        <CheckBox x:Name="UpdatesRestoreSwitch" Grid.Column="1" Style="{StaticResource SwitchCheckBox}" Click="UpdatesOption_Click" VerticalAlignment="Center" AutomationProperties.Name="Make a restore point before the first update"/>
+                      </Grid>
+                      <Grid MinHeight="44"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="Look for driver updates too" FontSize="14" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Driver updates come from Windows Update and take longer to find. They arrive after your programs." AutomationProperties.Name="More about driver updates"/></StackPanel>
+                        <CheckBox x:Name="UpdatesDriversSwitch" Grid.Column="1" Style="{StaticResource SwitchCheckBox}" Click="UpdatesOption_Click" VerticalAlignment="Center" AutomationProperties.Name="Look for driver updates too"/>
+                      </Grid>
+                    </StackPanel>
                   </Border>
                   <local:WaitSteps x:Name="UpdatesWait" Height="0" Opacity="0" IsHitTestVisible="False"/>
-                  <!-- The list's top row (owner, November 20, 2026): the sort pill at the left (Programs only: "by kind of program, in a switch like Size | Name"),
-                       Select all and Update selected at the right, level with it, so the bulk action is always in view above the list. -->
-                  <Grid x:Name="UpdatesActionBar" Margin="0,2,0,6" Visibility="Collapsed"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <Border x:Name="UpdatesSortBar" Style="{StaticResource SortPill}" Visibility="Collapsed">
-                      <local:SegmentPanel Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16" AutomationProperties.Name="Sort the program updates by">
-                        <Button x:Name="UpdatesSortKindButton" Content="Kind" Tag="kind" Click="UpdatesSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Group the program updates by kind of program"/>
-                        <Button x:Name="UpdatesSortSizeButton" Content="Size" Tag="size" Click="UpdatesSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort the program updates by the room each program takes"/>
-                        <Button x:Name="UpdatesSortNameButton" Content="Name" Tag="name" Click="UpdatesSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort the program updates by name"/>
-                      </local:SegmentPanel>
-                    </Border>
-                    <Button x:Name="SelectAllUpdatesButton" Grid.Column="2" Content="Select all" Click="SelectAllUpdates_Click" Style="{StaticResource AccentTextButton}" local:Motion.MouseOnly="True" VerticalAlignment="Center" Margin="0,0,10,0" Visibility="Collapsed" AutomationProperties.Name="Tick or clear every update on this tab"/>
-                    <Button x:Name="UpdateSelectedButton" Grid.Column="3" Content="Update selected" Click="UpdateSelected_Click" Style="{StaticResource AccentOutlineButton}" Height="38" Padding="18,0" VerticalAlignment="Center" IsEnabled="False"/>
-                  </Grid>
-                  <TextBlock x:Name="UpdatesEmpty" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,10,0,4"/>
-                  <!-- Phase 4G: the Store apps tab. Windows gives a desktop program no supported way to check Store apps quietly, so this one honest row says so
-                       and opens the Store's own updates page. Hush never pretends to check them. -->
-                  <Grid x:Name="StoreUpdatesRow" Margin="0,2" Visibility="Collapsed">
-                    <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}"/>
+                  <local:MustFinishLine x:Name="UpdatesMustFinish" Margin="0,0,0,8"/>
+                  <TextBlock x:Name="UpdatesStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,0,0,6"/>
+                  <Button x:Name="DriversUpdateOnButton" Content="Turn Windows Update back on" Click="DriversUpdateOn_Click" Style="{StaticResource AccentTextButton}" HorizontalAlignment="Left" Margin="-10,0,0,6" Visibility="Collapsed" AutomationProperties.Name="Turn Windows Update back on to check drivers"/>
+                  <ItemsControl x:Name="UpdatesList" ItemsPanel="{StaticResource VisibleRows}" VirtualizingPanel.ScrollUnit="Pixel" ItemTemplateSelector="{StaticResource UpdateLines}" Focusable="False"/>
+                  <TextBlock x:Name="UpdatesEmpty" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="4,10,0,4"/>
+                  <!-- Phase 4G (kept): Windows gives a desktop program no supported way to check Store apps quietly, so this one honest line says so and opens the
+                       Store's own updates page. Hush never pretends to check them. -->
+                  <Grid x:Name="StoreUpdatesRow" Margin="0,14,0,0" Visibility="Collapsed">
+                    <Rectangle RadiusX="12" RadiusY="12" Stroke="{DynamicResource GlassEdgeBrush}" StrokeThickness="1" StrokeDashArray="4 3"/>
                     <Grid Margin="14,12,12,12">
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                      <Border Width="38" Height="38" CornerRadius="10" Background="{DynamicResource AccentSelectedBrush}" BorderBrush="{DynamicResource AccentSelectedEdgeBrush}" BorderThickness="1" HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <local:GlyphIcon Data="M5 8 H19 L18 20 H6 Z M9 8 V6.5 A3 3 0 0 1 15 6.5 V8" Stroke="{DynamicResource TealTextBrush}" Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                      </Border>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <local:GlyphIcon Data="M5 8 H19 L18 20 H6 Z M9 8 V6.5 A3 3 0 0 1 15 6.5 V8" Stroke="{DynamicResource MutedBrush}" Width="20" Height="20" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                       <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
-                        <TextBlock x:Name="StoreUpdatesTitle" Text="Store apps update in Windows' own Store" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextWrapping="Wrap"/>
-                        <TextBlock Text="Windows lets only the Store look for their updates, so Hush does not check them." FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                        <TextBlock x:Name="StoreUpdatesTitle" Text="Store apps" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}"/>
+                        <TextBlock Text="Windows lets only its own Store update Store apps, so Hush does not check them." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
-                      <Button x:Name="OpenStoreUpdatesButton" Grid.Column="2" Content="Open Store updates" Click="OpenStoreUpdates_Click" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="16,0" VerticalAlignment="Center" AutomationProperties.Name="Open the Store's own updates page"/>
+                      <Button x:Name="OpenStoreUpdatesButton" Grid.Column="2" Content="Open Store updates" Click="OpenStoreUpdates_Click" Style="{StaticResource QuietButton}" Height="32" Padding="14,0" VerticalAlignment="Center" AutomationProperties.Name="Open the Store's own updates page"/>
                     </Grid>
                   </Grid>
-                  <ItemsControl x:Name="UpdatesList" AlternationCount="2000">
-                    <ItemsControl.ItemTemplate><DataTemplate>
-                      <!-- One update that waits: a soft accent fill and edge, its icon (a device icon for a driver, a colored letter for a program), the version change, a
-                           New chip on the right and its own Update button. -->
-                      <Grid Margin="0,2">
-                        <Border CornerRadius="12" Background="{DynamicResource SoftAccentBrush}" Visibility="{Binding WaitingVisibility}"/>
-                        <Border Width="3" CornerRadius="2" Margin="0,10" Background="{DynamicResource TealTextBrush}" HorizontalAlignment="Left" Visibility="{Binding WaitingVisibility}"/>
-                        <!-- While it downloads and installs (owner, November 20, 2026): a thin bar along the bottom of the row that eases toward full and completes only
-                             when the update is really done (EasedProgress); an empty track while it waits its turn. -->
-                        <Border x:Name="UpdateProgress" Height="3" CornerRadius="1.5" Margin="96,0,16,5" VerticalAlignment="Bottom" Background="{DynamicResource GlassEdgeBrush}" Visibility="Collapsed"
-                                local:EasedProgress.ExpectedSeconds="{Binding ExpectedSeconds}" local:EasedProgress.State="{Binding FillState}">
-                          <Border CornerRadius="1.5" Background="{DynamicResource TealTextBrush}" HorizontalAlignment="Stretch" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform ScaleX="0" ScaleY="1"/></Border.RenderTransform></Border>
-                        </Border>
-                        <Grid Margin="14,10,12,10">
-                          <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                          <CheckBox IsChecked="{Binding Checked, Mode=TwoWay}" IsEnabled="True" Visibility="{Binding UpdateVisibility}" VerticalAlignment="Center" AutomationProperties.Name="{Binding SelectName}"/>
-                          <Grid Grid.Column="1" Width="38" Height="38" HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <Border x:Name="LetterTile" CornerRadius="10" Background="{Binding TileBrush}"><TextBlock Text="{Binding Initial}" FontSize="16" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-                            <Image x:Name="OwnIcon" Source="{Binding ProgramIcon}" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed"/>
-                            <Border x:Name="DeviceTile" CornerRadius="10" Background="{DynamicResource AccentSelectedBrush}" BorderBrush="{DynamicResource AccentSelectedEdgeBrush}" BorderThickness="1" Visibility="Collapsed">
-                              <local:GlyphIcon Data="{Binding Icon}" Stroke="{DynamicResource TealTextBrush}" Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                          </Grid>
-                          <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0">
-                            <TextBlock Text="{Binding Name}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
-                            <TextBlock Text="{Binding Detail}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" ToolTip="{Binding Detail}"/>
-                          </StackPanel>
-                          <local:StatusBadge Grid.Column="3" Text="New" Tone="New" Visibility="{Binding NewVisibility}"/>
-                          <local:StatusBadge Grid.Column="3" Text="Updated" Tone="Good" Visibility="{Binding DoneVisibility}"/>
-                          <Button Grid.Column="4" Content="{Binding ButtonText}" Click="UpdateRow_Click" Tag="{Binding}" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="16,0" Margin="12,0,0,0" VerticalAlignment="Center" IsEnabled="{Binding CanPress}" Visibility="{Binding UpdateVisibility}" AutomationProperties.Name="{Binding ButtonName}"/>
-                        </Grid>
-                      </Grid>
-                      <DataTemplate.Triggers>
-                        <DataTrigger Binding="{Binding HasProgramIcon}" Value="True"><Setter TargetName="LetterTile" Property="Visibility" Value="Collapsed"/><Setter TargetName="OwnIcon" Property="Visibility" Value="Visible"/></DataTrigger>
-                        <DataTrigger Binding="{Binding IsDriver}" Value="True"><Setter TargetName="LetterTile" Property="Visibility" Value="Collapsed"/><Setter TargetName="DeviceTile" Property="Visibility" Value="Visible"/></DataTrigger>
-                      </DataTemplate.Triggers>
-                    </DataTemplate></ItemsControl.ItemTemplate>
-                    <!-- Kind view: a plain heading with the kind's icon and count (not collapsible: these are short lists). -->
-                    <ItemsControl.GroupStyle>
-                      <GroupStyle><GroupStyle.HeaderTemplate><DataTemplate>
-                        <StackPanel Orientation="Horizontal" Margin="4,14,0,4">
-                          <local:GlyphIcon Data="{Binding Name, Converter={StaticResource KindIcon}}" Stroke="{DynamicResource MutedBrush}" Width="16" Height="16" VerticalAlignment="Center"/>
-                          <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                          <TextBlock Text="{Binding ItemCount}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TealTextBrush}" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                        </StackPanel>
-                      </DataTemplate></GroupStyle.HeaderTemplate></GroupStyle>
-                    </ItemsControl.GroupStyle>
-                  </ItemsControl>
-                  <local:MustFinishLine x:Name="UpdatesMustFinish" Margin="0,10,0,0"/>
-                  <TextBlock x:Name="UpdatesStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,10,0,0"/>
-                  <Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <Button x:Name="RefreshUpdatesButton" Content="Check again" Click="RefreshUpdates_Click" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" Margin="-14,0,0,0"/>
-                    <Button x:Name="UpdatesStopButton" Grid.Column="1" Content="Stop" Click="UpdatesStop_Click" Style="{StaticResource TextButton}" Visibility="Collapsed"/>
-                    <Button x:Name="DriversUpdateOnButton" Grid.Column="2" Content="Turn Windows Update back on" Click="DriversUpdateOn_Click" Style="{StaticResource AccentTextButton}" HorizontalAlignment="Left" Visibility="Collapsed" AutomationProperties.Name="Turn Windows Update back on to check drivers"/>
-                  </Grid>
+                  <!-- The one "…" menu of the rows (built once, opened beside the row's button): skip this version, or never update this program. -->
+                  <Popup x:Name="UpdatesRowMenu" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" HorizontalOffset="-170">
+                    <Border Background="{DynamicResource PopupBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1" CornerRadius="12" Padding="5" Margin="14,4,14,18" MinWidth="210">
+                      <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.35" Color="#000000"/></Border.Effect>
+                      <StackPanel>
+                        <Button x:Name="UpdatesSkipVersionButton" Content="Skip this version" Click="UpdatesSkipVersion_Click" Style="{StaticResource ChoiceItem}"/>
+                        <Button x:Name="UpdatesNeverButton" Content="Never update this program" Click="UpdatesNever_Click" Style="{StaticResource ChoiceItem}"/>
+                      </StackPanel>
+                    </Border>
+                  </Popup>
                 </StackPanel>
               </Expander>
               <!-- Device repair, Bluetooth first (owner, November 20, 2026; owner's pick B: guided steps). Opening it runs the read-only check; the steps run one
@@ -2126,66 +2268,96 @@
                   <Button x:Name="RegistryDeleteButton" Content="Delete selected" Click="RegistryDelete_Click" Style="{StaticResource DangerButton}" Padding="22,9" HorizontalAlignment="Right" Margin="0,10,0,0" IsEnabled="False" Visibility="Collapsed" AutomationProperties.Name="Delete the ticked registry entries"/>
                 </StackPanel>
               </Expander>
-              <!-- Disk check (owner, November 19, 2026; ring alignment + centered cards + Cancel fixed November 25, 2026). -->
+              <!-- Disk check (round 2, owner's pick A, December 14, 2026): one top line with Check again; one card per
+                   drive (ring = how full, in the colour of its health; one badge; one line; Details); one Details panel under the cards. Each result is said once. -->
               <Expander x:Name="ToolsDiskSection" Style="{StaticResource ToolSection}" AutomationProperties.Name="Disk check" Expanded="Disk_Expanded" Collapsed="TopicCard_Collapsed">
                 <Expander.Header>
                   <StackPanel>
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="Disk Check" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Check runs Windows' own disk check in read-only mode: it looks for file system errors and changes nothing. If it finds any, you can let Windows repair the drive the next time the PC starts, before anything uses it. Health is what each drive reports about itself to Windows. Checking needs administrator mode." AutomationProperties.Name="More about Disk Check"/></StackPanel>
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Disk Check" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Health is what each drive reports about itself to Windows. The file check in Details runs Windows' own disk check in read-only mode: it looks for file system errors and changes nothing. If it finds any, Windows can repair the drive the next time the PC starts, before anything uses it. The file check needs administrator mode." AutomationProperties.Name="More about Disk Check"/></StackPanel>
                     <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Disk"/>
-                    <TextBlock x:Name="DiskSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
-                  <Grid Margin="0,0,0,10">
+                  <local:WaitSteps x:Name="DiskWait" Margin="0,0,0,12"/>
+                  <Grid x:Name="DiskTop" Visibility="Collapsed" Margin="0,0,0,8">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <local:WaitSteps x:Name="DiskWait"/>
-                    <Button x:Name="DiskCancelButton" Grid.Column="1" Content="Cancel" Click="DiskCancel_Click" Style="{StaticResource QuietButton}" Height="34" Padding="16,0" Margin="12,0,0,0" VerticalAlignment="Top" Visibility="Collapsed"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock x:Name="DiskSay" FontSize="{DynamicResource BodyFontSize}" Foreground="{DynamicResource HeadingBrush}" TextWrapping="Wrap"/>
+                      <TextBlock x:Name="DiskSayMore" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0" Visibility="Collapsed"/>
+                    </StackPanel>
+                    <Button x:Name="DiskAgainButton" Grid.Column="1" Content="Check again" Click="DiskAgain_Click" Style="{StaticResource QuietButton}" Height="34" Padding="16,0" Margin="12,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Check the drives again"/>
                   </Grid>
-                  <Grid x:Name="DiskHealthRow" Visibility="Collapsed" Margin="0,0,0,12">
-                    <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}"/>
-                    <Grid Margin="14,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                      <TextBlock x:Name="DiskHealthText" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                      <local:StatusBadge x:Name="DiskHealthChip" Grid.Column="1" Tone="Good" Margin="12,0,0,0"/>
-                    </Grid>
-                  </Grid>
-                  <ItemsControl x:Name="DiskDrivesList" Focusable="False">
+                  <ItemsControl x:Name="DiskDrivesList" Focusable="False" Margin="-6,0" Visibility="Collapsed">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3" VerticalAlignment="Top"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate><DataTemplate>
-                      <Grid Margin="0,4">
-                        <Border x:Name="Card" CornerRadius="14" Background="{DynamicResource RaisedBrush}" BorderBrush="Transparent" BorderThickness="1"/>
-                        <StackPanel Margin="14,11">
-                          <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="58"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Grid Width="46" Height="46" HorizontalAlignment="Left" VerticalAlignment="Center">
-                              <!-- Margin="10" gives outer diameter 138 and centerline radius 63, matching ProgressRing.Create(Used) 1:1. -->
-                              <Viewbox><Grid Width="158" Height="158">
-                                <Ellipse Margin="10" Stroke="{DynamicResource GlassEdgeBrush}" StrokeThickness="14"/>
-                                <Path Data="{Binding UsedRing}" Stroke="{DynamicResource TealTextBrush}" StrokeThickness="14" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                              </Grid></Viewbox>
-                              <TextBlock Text="{Binding UsedText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
-                            </Grid>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
-                              <TextBlock Text="{Binding Name}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis"/>
-                              <TextBlock Text="{Binding FreeText}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0"/>
-                              <TextBlock Text="{Binding Line}" Visibility="{Binding LineVisible}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,0"/>
-                            </StackPanel>
-                            <local:StatusBadge x:Name="Chip" Grid.Column="2" Text="{Binding Chip}" Tone="New" Margin="0,0,10,0" Visibility="{Binding ChipVisible}"/>
-                            <Button Grid.Column="3" Content="Check" Click="DiskCheck_Click" Tag="{Binding}" IsEnabled="{Binding CanCheck}" Style="{StaticResource QuietButton}" Height="34" Padding="18,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding CheckName}"/>
+                      <Grid Margin="6">
+                        <Border x:Name="Card" CornerRadius="18" Background="{DynamicResource RaisedBrush}" BorderBrush="Transparent" BorderThickness="1"/>
+                        <StackPanel Margin="12,16,12,10">
+                          <Grid Width="76" Height="76" HorizontalAlignment="Center" AutomationProperties.Name="{Binding RingName}" ToolTip="How full the drive is">
+                            <!-- Margin="10" gives outer diameter 138 and centerline radius 63, matching ProgressRing.Create(Used) 1:1. -->
+                            <Viewbox><Grid Width="158" Height="158">
+                              <Ellipse Margin="10" Stroke="{DynamicResource GlassEdgeBrush}" StrokeThickness="12"/>
+                              <Path x:Name="Ring" Data="{Binding UsedRing}" Stroke="{DynamicResource GoodBrush}" StrokeThickness="12" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            </Grid></Viewbox>
+                            <TextBlock Text="{Binding UsedText}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource HeadingBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
                           </Grid>
-                          <Border Height="3" CornerRadius="1.5" Margin="58,8,0,0" Background="{DynamicResource GlassEdgeBrush}" Visibility="Collapsed" local:EasedProgress.ExpectedSeconds="120" local:EasedProgress.State="{Binding FillState}">
-                            <Border CornerRadius="1.5" Background="{DynamicResource TealTextBrush}" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform ScaleX="0" ScaleY="1"/></Border.RenderTransform></Border>
-                          </Border>
+                          <TextBlock Text="{Binding Name}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,10,0,0"/>
+                          <TextBlock Text="{Binding Kind}" FontSize="13" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                          <local:StatusBadge Text="{Binding Word}" Tone="{Binding Tone}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                          <TextBlock Text="{Binding Line}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" TextAlignment="Center" MinHeight="21" Margin="0,6,0,0"/>
+                          <Button Click="DiskDetails_Click" Tag="{Binding}" Style="{StaticResource TextButton}" Padding="10,6" Margin="0,4,0,0" HorizontalAlignment="Center" AutomationProperties.Name="{Binding DetailsName}">
+                            <StackPanel Orientation="Horizontal">
+                              <TextBlock Text="Details" VerticalAlignment="Center"/>
+                              <Path Data="M 0,0 L 4,4 L 0,8" Width="5" Height="9" Margin="7,1,0,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
+                                <Path.RenderTransform><RotateTransform x:Name="DetailsTurn"/></Path.RenderTransform>
+                              </Path>
+                            </StackPanel>
+                          </Button>
                         </StackPanel>
                       </Grid>
                       <DataTemplate.Triggers>
-                        <DataTrigger Binding="{Binding State}" Value="good"><Setter TargetName="Chip" Property="Tone" Value="Good"/></DataTrigger>
-                        <DataTrigger Binding="{Binding State}" Value="problems"><Setter TargetName="Chip" Property="Tone" Value="Check"/><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource MeterWarnBrush}"/></DataTrigger>
-                        <DataTrigger Binding="{Binding State}" Value="failed"><Setter TargetName="Chip" Property="Tone" Value="Neutral"/></DataTrigger>
-                        <DataTrigger Binding="{Binding State}" Value="checking"><Setter TargetName="Card" Property="Background" Value="{DynamicResource SoftAccentBrush}"/><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Tone}" Value="Check"><Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource MeterWarnBrush}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Tone}" Value="Risk"><Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource CleanTextBrush}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Tone}" Value="Neutral"><Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource FaintBrush}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Selected}" Value="True">
+                          <Setter TargetName="Card" Property="Background" Value="{DynamicResource SoftAccentBrush}"/>
+                          <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentSelectedEdgeBrush}"/>
+                          <DataTrigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="DetailsTurn" Storyboard.TargetProperty="Angle" To="90" Duration="0:0:0.28"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></DataTrigger.EnterActions>
+                          <DataTrigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="DetailsTurn" Storyboard.TargetProperty="Angle" To="0" Duration="0:0:0.28"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></DataTrigger.ExitActions>
+                        </DataTrigger>
                       </DataTemplate.Triggers>
                     </DataTemplate></ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <TextBlock x:Name="DiskStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,10,0,0"/>
-                  <Button x:Name="DiskRepairButton" Content="Repair at next restart" Click="DiskRepair_Click" Style="{StaticResource PrimaryButton}" Height="38" Padding="20,0" HorizontalAlignment="Right" Margin="0,12,0,0" Visibility="Collapsed"/>
+                  <Border x:Name="DiskDetails" Visibility="Collapsed" Margin="0,8,0,0" CornerRadius="18" Background="{DynamicResource RaisedBrush}" Padding="18,16">
+                    <StackPanel>
+                      <TextBlock Text="{Binding Name}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}"/>
+                      <ItemsControl ItemsSource="{Binding Facts}" Focusable="False" Margin="0,12,0,0">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate><DataTemplate>
+                          <StackPanel Margin="0,0,18,12">
+                            <StackPanel Orientation="Horizontal">
+                              <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                              <local:HelpMark Style="{StaticResource HelpMark}" HelpText="{Binding Help}" Visibility="{Binding HelpVisible}" AutomationProperties.Name="{Binding Label, StringFormat=More about {0}}"/>
+                            </StackPanel>
+                            <TextBlock Text="{Binding Value}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource HeadingBrush}" Typography.NumeralAlignment="Tabular" Margin="0,2,0,0"/>
+                          </StackPanel>
+                        </DataTemplate></ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBlock Text="{Binding FactsNote}" Visibility="{Binding FactsNoteVisible}" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                      <Border Height="1" Background="{DynamicResource RowDividerBrush}" Margin="0,0,0,12"/>
+                      <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <local:StatusBadge Text="{Binding FileBadge}" Tone="{Binding FileTone}" Visibility="{Binding FileBadgeVisible}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <TextBlock x:Name="DiskFileText" Grid.Column="1" Text="{Binding FileText}" Visibility="{Binding FileTextVisible}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        <local:HelpMark Grid.Column="2" Style="{StaticResource HelpMark}" HelpText="The file check reads the drive's list of files for mistakes. It changes nothing. It needs administrator mode." AutomationProperties.Name="More about the file check" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                          <Button x:Name="DiskCheckButton" Content="Check files" Click="DiskCheck_Click" IsEnabled="{Binding CanCheck}" Visibility="{Binding CheckVisible}" Style="{StaticResource QuietButton}" Height="34" Padding="16,0" AutomationProperties.Name="{Binding CheckName}"/>
+                          <Button x:Name="DiskRepairButton" Content="Repair at next restart" Click="DiskRepair_Click" Visibility="{Binding RepairVisible}" Style="{StaticResource QuietButton}" Height="34" Padding="16,0"/>
+                        </StackPanel>
+                      </Grid>
+                      <local:WaitSteps x:Name="DiskFileWait" Margin="0,10,0,0"/>
+                    </StackPanel>
+                  </Border>
                 </StackPanel>
               </Expander>
               <!-- Registry size (simplified plain-language strip + Cancel, November 25, 2026). -->
@@ -2290,12 +2462,10 @@
                       <TextBlock x:Name="ShredderSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                      <Border Style="{StaticResource SortPill}">
-                        <local:SegmentPanel x:Name="ShredderModeBar" Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16">
-                          <Button x:Name="ShredModeFilesButton" Content="Shred files" Tag="On" Click="ShredderMode_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True"/>
-                          <Button x:Name="ShredModeWipeButton" Content="Wipe free space" Tag="Off" Click="ShredderMode_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True"/>
-                        </local:SegmentPanel>
-                      </Border>
+                      <local:ChoiceMenu x:Name="ShredderModeBar" Label="Show" AutomationProperties.Name="Show shredding or wiping free space">
+                          <Button x:Name="ShredModeFilesButton" Content="Shred files" Tag="On" local:SegmentPanel.IsSelected="True" Click="ShredderMode_Click" Style="{StaticResource ChoiceItem}"/>
+                          <Button x:Name="ShredModeWipeButton" Content="Wipe free space" Tag="Off" Click="ShredderMode_Click" Style="{StaticResource ChoiceItem}"/>
+                        </local:ChoiceMenu>
                     </StackPanel>
                   </Grid>
                 </Expander.Header>
@@ -2376,16 +2546,14 @@
                   </StackPanel>
                   <local:WaitSteps x:Name="SpaceMapWait" Margin="0,4,0,8"/>
                   <TextBlock x:Name="SpaceMapSummaryText" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,10"/>
-                  <!-- Phase 4E (owner's pick A of the Space Map mockup): the shared summary (read-only, nothing ticked), then the view switch at the left (SortPill rule)
+                  <!-- Phase 4E (owner's pick A of the Space Map mockup): the shared summary (read-only, nothing ticked), then the Show menu at the left (Phase 11)
                        and the path line beside it; a folder row goes one level deeper, a part of the path goes back. -->
                   <local:SummaryCard x:Name="SpaceMapSummaryCard" Margin="0,0,0,12"/>
                   <Grid x:Name="SpaceMapViewBar" Visibility="Collapsed" Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <Border Style="{StaticResource SortPill}">
-                      <local:SegmentPanel Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16" AutomationProperties.Name="Show folders or the biggest files">
-                        <Button x:Name="SpaceMapFoldersButton" Content="Folders" Tag="folders" Click="SpaceMapView_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Show folders"/>
-                        <Button x:Name="SpaceMapFilesButton" Content="Biggest files" Tag="files" Click="SpaceMapView_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Show the biggest files"/>
-                      </local:SegmentPanel>
-                    </Border>
+                    <local:ChoiceMenu Label="Show" AutomationProperties.Name="Show folders or the biggest files">
+                        <Button x:Name="SpaceMapFoldersButton" Content="Folders" Tag="folders" Click="SpaceMapView_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Show folders"/>
+                        <Button x:Name="SpaceMapFilesButton" Content="Biggest files" Tag="files" Click="SpaceMapView_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Show the biggest files"/>
+                      </local:ChoiceMenu>
                     <ItemsControl x:Name="SpaceMapCrumbList" Grid.Column="1" Focusable="False" Margin="14,0,0,0" VerticalAlignment="Center">
                       <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                       <ItemsControl.ItemTemplate><DataTemplate>
@@ -2688,14 +2856,12 @@
                 <StackPanel Margin="0,6,0,8">
                   <Grid Margin="0,0,0,10">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <Border Style="{StaticResource SortPill}">
-                      <local:SegmentPanel Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16" AutomationProperties.Name="Sort by">
-                        <Button x:Name="UsageByCpuButton" Content="Processor" Tag="cpu" Click="UsageSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" local:SegmentPanel.IsSelected="True" AutomationProperties.Name="Sort by processor"/>
-                        <Button x:Name="UsageByMemoryButton" Content="Memory" Tag="memory" Click="UsageSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort by memory"/>
-                        <Button x:Name="UsageByDiskButton" Content="Disk" Tag="disk" Click="UsageSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort by disk"/>
-                        <Button x:Name="UsageByNetworkButton" Content="Network" Tag="network" Click="UsageSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort by network connections"/>
-                      </local:SegmentPanel>
-                    </Border>
+                    <local:ChoiceMenu Label="Sort" AutomationProperties.Name="Sort by">
+                        <Button x:Name="UsageByCpuButton" Content="Processor" Tag="cpu" Click="UsageSort_Click" Style="{StaticResource ChoiceItem}" local:SegmentPanel.IsSelected="True" AutomationProperties.Name="Sort by processor"/>
+                        <Button x:Name="UsageByMemoryButton" Content="Memory" Tag="memory" Click="UsageSort_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Sort by memory"/>
+                        <Button x:Name="UsageByDiskButton" Content="Disk" Tag="disk" Click="UsageSort_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Sort by disk"/>
+                        <Button x:Name="UsageByNetworkButton" Content="Network" Tag="network" Click="UsageSort_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Sort by network connections"/>
+                      </local:ChoiceMenu>
                     <Button x:Name="UsageRefreshButton" Grid.Column="2" Content="Measure again" Click="UsageRefresh_Click" Style="{StaticResource QuietButton}" Height="36" Padding="16,0" VerticalAlignment="Center"/>
                   </Grid>
                   <local:WaitSteps x:Name="UsageWait" Margin="0,0,0,10"/>
@@ -2831,44 +2997,266 @@
                   <Button x:Name="SystemHealthRepairButton" Content="Repair" Click="SystemHealthRepair_Click" Style="{StaticResource QuietButton}" Height="38" Padding="22,0" HorizontalAlignment="Right" Margin="0,12,0,0" Visibility="Collapsed"/>
                 </StackPanel>
               </Expander>
-              <!-- Repair > Network (Phase B): quick network repair actions + on-demand active TCP connections. -->
+              <!-- Repair > Network (round 2, owner's pick B, December 14, 2026): the path from this PC to a website
+                   (This PC, router, internet, website names) with the part that does not answer marked; a click on a part shows its fixes, each with a "?". -->
               <Expander x:Name="ToolsNetworkSection" Style="{StaticResource ToolSection}" AutomationProperties.Name="Network" Expanded="Network_Expanded" Collapsed="TopicCard_Collapsed">
                 <Expander.Header>
                   <StackPanel>
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="Network" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Flush DNS clears cached website address lookups safely without disconnecting you. Reset network stack resets Winsock and TCP/IP (requires administrator mode and a PC restart). Active connections is an on-demand snapshot with no background polling." AutomationProperties.Name="More about Network"/></StackPanel>
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="Network" Style="{StaticResource CardTitle}"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Check the path asks each part between this PC and a website whether it answers: this PC's network adapter, your router, the internet (a small test packet to a public address) and website names (a name lookup). It changes nothing. Click a part to see the fixes that help there; each asks first. Switch DNS saves the setting in use first, so Undo can put it back." AutomationProperties.Name="More about Network"/></StackPanel>
                     <TextBlock Style="{StaticResource PlainLine}" local:PlainLine.Key="Tool:Network"/>
-                    <TextBlock x:Name="NetworkSummary" Text="" Style="{StaticResource SummaryLine}" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
-                  <StackPanel Orientation="Horizontal">
-                    <Button x:Name="NetworkFlushDnsButton" Content="Flush DNS Cache" Click="NetworkFlushDns_Click" Style="{StaticResource QuietButton}" Height="36" Padding="18,0"/>
-                    <Button x:Name="NetworkResetButton" Content="Reset Network Stack" Click="NetworkReset_Click" Style="{StaticResource QuietButton}" Height="36" Padding="18,0" Margin="10,0,0,0"/>
-                  </StackPanel>
-                  <local:WaitSteps x:Name="NetworkResetWait" Margin="0,10,0,0"/>
-                  <TextBlock x:Name="NetworkStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,10,0,0"/>
-                  <Border Height="1" Background="{DynamicResource RowDividerBrush}" Margin="0,16"/>
-                  <Grid Margin="0,0,0,10">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBox x:Name="NetworkSearch" Style="{StaticResource SearchBox}" Tag="Filter active connections…" TextChanged="NetworkSearch_Changed" AutomationProperties.Name="Filter active connections"/>
-                    <Button x:Name="NetworkRefreshButton" Grid.Column="1" Content="Refresh" Click="NetworkRefresh_Click" Style="{StaticResource QuietButton}" Height="36" Padding="18,0" Margin="10,0,0,0"/>
+                  <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="NetPathSay" Text="The path from this PC to a website. Check it, or click a part to see its fixes." FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    <Button x:Name="NetPathButton" Grid.Column="1" Content="Check the path" Click="NetPath_Click" Style="{StaticResource QuietButton}" Height="34" Padding="16,0" Margin="12,0,0,0" VerticalAlignment="Center"/>
                   </Grid>
-                  <local:WaitSteps x:Name="NetworkWait" Margin="0,0,0,10"/>
-                  <ItemsControl x:Name="NetworkConnectionsList" Focusable="False">
-                    <ItemsControl.ItemTemplate><DataTemplate>
-                      <Border CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,10" Margin="0,3">
+                  <Border CornerRadius="18" Background="{DynamicResource RaisedBrush}" Padding="10,8">
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <Button x:Name="NetNodePc" Grid.Column="0" Tag="pc" Click="NetNode_Click" Style="{StaticResource TextButton}" Padding="0" Width="124" Height="Auto" VerticalAlignment="Top" AutomationProperties.Name="This PC">
                         <Grid>
-                          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                          <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{Binding AppName}" FontSize="{DynamicResource SupportFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Text="{Binding RemoteSummary}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding RemoteSummary}"/>
+                          <Border x:Name="NetSelPc" CornerRadius="14" Background="{DynamicResource SoftAccentBrush}" Opacity="0"/>
+                          <StackPanel Margin="6,10">
+                            <Grid Width="56" Height="56" HorizontalAlignment="Center">
+                              <Ellipse x:Name="NetRingPc" Stroke="{DynamicResource GlassEdgeBrush}" StrokeThickness="2"/>
+                              <Path Width="20" Height="20" Stretch="None" Data="M3,4 H17 V13 H3 Z M7,16.5 H13 M10,13 V16.5" Stroke="{DynamicResource TealTextBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                            <TextBlock x:Name="NetTitlePc" Text="This PC" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                            <TextBlock x:Name="NetSubPc" Text="Not checked yet" FontSize="12" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
                           </StackPanel>
-                          <local:StatusBadge Grid.Column="2" Text="{Binding ConnectionCount, StringFormat={}{0} conn}" Tone="Neutral"/>
                         </Grid>
+                      </Button>
+                      <Border Grid.Column="1" Height="4" CornerRadius="2" Background="{DynamicResource GlassEdgeBrush}" VerticalAlignment="Top" Margin="2,37,2,0">
+                        <Border x:Name="NetLinkRouter" CornerRadius="2" Background="{DynamicResource GoodBrush}" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform ScaleX="0" ScaleY="1"/></Border.RenderTransform></Border>
                       </Border>
-                    </DataTemplate></ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <TextBlock x:Name="NetworkEmpty" Text="No active TCP connections match." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="0,8,0,0"/>
+                      <Button x:Name="NetNodeRouter" Grid.Column="2" Tag="router" Click="NetNode_Click" Style="{StaticResource TextButton}" Padding="0" Width="124" Height="Auto" VerticalAlignment="Top" AutomationProperties.Name="Router">
+                        <Grid>
+                          <Border x:Name="NetSelRouter" CornerRadius="14" Background="{DynamicResource SoftAccentBrush}" Opacity="0"/>
+                          <StackPanel Margin="6,10">
+                            <Grid Width="56" Height="56" HorizontalAlignment="Center">
+                              <Ellipse x:Name="NetRingRouter" Stroke="{DynamicResource GlassEdgeBrush}" StrokeThickness="2"/>
+                              <Path Width="20" Height="20" Stretch="None" Data="M3,11 H17 V15.5 H3 Z M6,13.2 H6.01 M9,13.2 H9.01 M12.5,11 L15,5.5 M7.5,11 L5,5.5" Stroke="{DynamicResource TealTextBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                            <TextBlock x:Name="NetTitleRouter" Text="Router" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                            <TextBlock x:Name="NetSubRouter" Text="Not checked yet" FontSize="12" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                          </StackPanel>
+                        </Grid>
+                      </Button>
+                      <Border Grid.Column="3" Height="4" CornerRadius="2" Background="{DynamicResource GlassEdgeBrush}" VerticalAlignment="Top" Margin="2,37,2,0">
+                        <Border x:Name="NetLinkNet" CornerRadius="2" Background="{DynamicResource GoodBrush}" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform ScaleX="0" ScaleY="1"/></Border.RenderTransform></Border>
+                      </Border>
+                      <Button x:Name="NetNodeNet" Grid.Column="4" Tag="net" Click="NetNode_Click" Style="{StaticResource TextButton}" Padding="0" Width="124" Height="Auto" VerticalAlignment="Top" AutomationProperties.Name="Internet">
+                        <Grid>
+                          <Border x:Name="NetSelNet" CornerRadius="14" Background="{DynamicResource SoftAccentBrush}" Opacity="0"/>
+                          <StackPanel Margin="6,10">
+                            <Grid Width="56" Height="56" HorizontalAlignment="Center">
+                              <Ellipse x:Name="NetRingNet" Stroke="{DynamicResource GlassEdgeBrush}" StrokeThickness="2"/>
+                              <Path Width="20" Height="20" Stretch="None" Data="M10,2.5 A7.5,7.5 0 1 1 9.99,2.5 Z M2.5,10 H17.5 M10,2.5 C6.8,5.8 6.8,14.2 10,17.5 M10,2.5 C13.2,5.8 13.2,14.2 10,17.5" Stroke="{DynamicResource TealTextBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                            <TextBlock x:Name="NetTitleNet" Text="Internet" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                            <TextBlock x:Name="NetSubNet" Text="Not checked yet" FontSize="12" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                          </StackPanel>
+                        </Grid>
+                      </Button>
+                      <Border Grid.Column="5" Height="4" CornerRadius="2" Background="{DynamicResource GlassEdgeBrush}" VerticalAlignment="Top" Margin="2,37,2,0">
+                        <Border x:Name="NetLinkNames" CornerRadius="2" Background="{DynamicResource GoodBrush}" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform ScaleX="0" ScaleY="1"/></Border.RenderTransform></Border>
+                      </Border>
+                      <Button x:Name="NetNodeNames" Grid.Column="6" Tag="names" Click="NetNode_Click" Style="{StaticResource TextButton}" Padding="0" Width="124" Height="Auto" VerticalAlignment="Top" AutomationProperties.Name="Website names">
+                        <Grid>
+                          <Border x:Name="NetSelNames" CornerRadius="14" Background="{DynamicResource SoftAccentBrush}" Opacity="0"/>
+                          <StackPanel Margin="6,10">
+                            <Grid Width="56" Height="56" HorizontalAlignment="Center">
+                              <Ellipse x:Name="NetRingNames" Stroke="{DynamicResource GlassEdgeBrush}" StrokeThickness="2"/>
+                              <Path Width="20" Height="20" Stretch="None" Data="M4,5 H16 M4,10 H16 M4,15 H11" Stroke="{DynamicResource TealTextBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                            <TextBlock x:Name="NetTitleNames" Text="Website names" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                            <TextBlock x:Name="NetSubNames" Text="Not checked yet" FontSize="12" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                          </StackPanel>
+                        </Grid>
+                      </Button>
+                    </Grid>
+                  </Border>
+                  <local:WaitSteps x:Name="NetPathWait" Margin="0,10,0,0"/>
+                  <TextBlock x:Name="NetFixesHead" Text="This PC · fixes" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" Margin="4,16,0,6"/>
+                  <StackPanel x:Name="NetFixesPanel">
+                    <Border x:Name="NetFixRenew" CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,10" Margin="0,2">
+                      <StackPanel>
+                        <Grid>
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                          <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SoftAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <Path Width="20" Height="20" Stretch="None" Data="M3,11 H17 V15.5 H3 Z M6,13.2 H6.01 M9,13.2 H9.01 M12.5,11 L15,5.5 M7.5,11 L5,5.5" Stroke="{DynamicResource TealTextBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="Renew the address" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" VerticalAlignment="Center"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Asks your router for a fresh address for this PC. Helps when the PC says connected but nothing loads. It needs administrator mode." AutomationProperties.Name="More about renew the address"/></StackPanel>
+                            <TextBlock Text="Your connection drops for a few seconds." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                          </StackPanel>
+                          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="NetRenewButton" Content="Renew" Click="NetRenew_Click" Style="{StaticResource QuietButton}" Height="32" Padding="14,0" AutomationProperties.Name="Renew: renew the address"/>
+                          </StackPanel>
+                        </Grid>
+                        <local:WaitSteps x:Name="NetRenewWait" Margin="46,8,0,0"/>
+                        <TextBlock x:Name="NetRenewSay" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" Margin="46,8,0,0" Visibility="Collapsed"/>
+                      </StackPanel>
+                    </Border>
+                    <Border x:Name="NetFixWifi" CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,10" Margin="0,2">
+                      <StackPanel>
+                        <Grid>
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                          <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SoftAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <Path Width="20" Height="20" Stretch="None" Data="M4,14 A8,8 0 0 1 16,14 M6.5,14 A5.5,5.5 0 0 1 13.5,14 M10,14.5 H10.01" Stroke="{DynamicResource TealTextBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="Forget a Wi-Fi network" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" VerticalAlignment="Center"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Windows forgets the saved settings of that network. Helps when one network keeps dropping or will not connect. To join it again you need its password." AutomationProperties.Name="More about forget a wi-fi network"/></StackPanel>
+                            <TextBlock Text="Then join it again with its password." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                          </StackPanel>
+                          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="NetWifiButton" Content="Show networks" Click="NetWifi_Click" Style="{StaticResource QuietButton}" Height="32" Padding="14,0" AutomationProperties.Name="Show networks: forget a wi-fi network"/>
+                          </StackPanel>
+                        </Grid>
+                        <StackPanel x:Name="NetWifiBody" Visibility="Collapsed" Margin="46,8,0,0">
+                          <ItemsControl x:Name="NetWifiList" Focusable="False">
+                            <ItemsControl.ItemTemplate><DataTemplate>
+                              <Grid Margin="0,2"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis"><Run Text="{Binding Name, Mode=OneWay}" FontSize="14" Foreground="{DynamicResource TextBrush}"/><Run Text="{Binding Note, Mode=OneWay}" FontSize="13" Foreground="{DynamicResource MutedBrush}"/></TextBlock>
+                                <Button Grid.Column="1" Content="Forget" Click="NetWifiForget_Click" Tag="{Binding}" Style="{StaticResource AccentTextButton}" Padding="10,4" AutomationProperties.Name="{Binding ForgetName}"/>
+                              </Grid>
+                            </DataTemplate></ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                          <TextBlock x:Name="NetWifiEmpty" Text="No saved Wi-Fi networks on this PC." Visibility="Collapsed" FontSize="13" Foreground="{DynamicResource MutedBrush}"/>
+                        </StackPanel>
+                        <TextBlock x:Name="NetWifiSay" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" Margin="46,8,0,0" Visibility="Collapsed"/>
+                      </StackPanel>
+                    </Border>
+                    <Border x:Name="NetFixReset" CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,10" Margin="0,2">
+                      <StackPanel>
+                        <Grid>
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                          <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SoftAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <Path Width="20" Height="20" Stretch="None" Data="M15.5,6.5 A6.5,6.5 0 1 0 16.5,11 M15.5,3 V6.5 H12" Stroke="{DynamicResource TealTextBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="Reset network settings" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" VerticalAlignment="Center"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Puts Windows network sockets and internet settings back to how they came. Saved Wi-Fi networks stay; VPN and proxy settings may need setting again. It needs administrator mode and a restart." AutomationProperties.Name="More about reset network settings"/></StackPanel>
+                            <TextBlock Text="The strongest fix." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                          </StackPanel>
+                          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"><local:StatusBadge Text="Needs a restart" Tone="Check" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <Button x:Name="NetworkResetButton" Content="Reset" Click="NetworkReset_Click" Style="{StaticResource QuietButton}" Height="32" Padding="14,0" AutomationProperties.Name="Reset: reset network settings"/>
+                          </StackPanel>
+                        </Grid>
+                        <local:WaitSteps x:Name="NetworkResetWait" Margin="46,8,0,0"/>
+                        <TextBlock x:Name="NetResetSay" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" Margin="46,8,0,0" Visibility="Collapsed"/>
+                      </StackPanel>
+                    </Border>
+                    <Border x:Name="NetFixDelay" CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,10" Margin="0,2">
+                      <StackPanel>
+                        <Grid>
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                          <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SoftAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <Path Width="20" Height="20" Stretch="None" Data="M2,10 H6 L8,5 L12,15 L14,10 H18" Stroke="{DynamicResource TealTextBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="Delay check" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" VerticalAlignment="Center"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Measures how quickly your router, the internet and website names answer, three times each. Lower is better. It changes nothing." AutomationProperties.Name="More about delay check"/></StackPanel>
+                            <TextBlock Text="How long answers take, in milliseconds." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                          </StackPanel>
+                          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="NetDelayButton" Content="Measure" Click="NetDelay_Click" Style="{StaticResource QuietButton}" Height="32" Padding="14,0" AutomationProperties.Name="Measure: delay check"/>
+                          </StackPanel>
+                        </Grid>
+                        <local:WaitSteps x:Name="NetDelayWait" Margin="46,8,0,0"/>
+                        <ItemsControl x:Name="NetDelayList" Focusable="False" Margin="46,4,0,0">
+                          <ItemsControl.ItemTemplate><DataTemplate>
+                            <Grid Margin="0,3"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="160"/><ColumnDefinition Width="90"/></Grid.ColumnDefinitions>
+                              <TextBlock Text="{Binding Name}" FontSize="13" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                              <Border Grid.Column="1" Height="6" CornerRadius="3" Background="{DynamicResource GlassEdgeBrush}" VerticalAlignment="Center">
+                                <Border CornerRadius="3" Background="{DynamicResource GoodBrush}" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform ScaleX="{Binding Share}" ScaleY="1"/></Border.RenderTransform></Border>
+                              </Border>
+                              <TextBlock Grid.Column="2" Text="{Binding Text}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource HeadingBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                            </Grid>
+                          </DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="NetDelayNote" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" Margin="46,8,0,0" Visibility="Collapsed"/>
+                      </StackPanel>
+                    </Border>
+                    <Border x:Name="NetFixOnline" CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,10" Margin="0,2">
+                      <StackPanel>
+                        <Grid>
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                          <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SoftAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <Path Width="20" Height="20" Stretch="None" Data="M10,2.5 A7.5,7.5 0 1 1 9.99,2.5 Z M2.5,10 H17.5 M10,2.5 C6.8,5.8 6.8,14.2 10,17.5 M10,2.5 C13.2,5.8 13.2,14.2 10,17.5" Stroke="{DynamicResource TealTextBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="What is online right now" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" VerticalAlignment="Center"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Programs with an open connection right now. Seeing one here is normal; it is only a list, nothing is changed." AutomationProperties.Name="More about what is online right now"/></StackPanel>
+                            <TextBlock Text="Programs using the internet this moment." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                          </StackPanel>
+                          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="NetOnlineButton" Content="Show" Click="NetOnline_Click" Style="{StaticResource QuietButton}" Height="32" Padding="14,0" AutomationProperties.Name="Show: what is online right now"/>
+                          </StackPanel>
+                        </Grid>
+                        <local:WaitSteps x:Name="NetworkWait" Margin="46,8,0,0"/>
+                        <TextBlock x:Name="NetOnlineSay" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" Margin="46,8,0,0" Visibility="Collapsed"/>
+                        <ItemsControl x:Name="NetworkConnectionsList" Focusable="False" Margin="46,6,0,0" ItemsPanel="{StaticResource VisibleRows}" VirtualizingPanel.ScrollUnit="Pixel">
+                          <ItemsControl.ItemTemplate><DataTemplate>
+                            <Grid Margin="0,3"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                              <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding AppName}" FontSize="{DynamicResource SupportFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding RemoteSummary}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding RemoteSummary}"/>
+                              </StackPanel>
+                              <TextBlock Grid.Column="1" Text="{Binding CountText}" FontSize="13" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                            </Grid>
+                          </DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </Border>
+                    <Border x:Name="NetFixDns" CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,10" Margin="0,2">
+                      <StackPanel>
+                        <Grid>
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                          <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SoftAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <Path Width="20" Height="20" Stretch="None" Data="M4,5 H16 M4,10 H16 M4,15 H11" Stroke="{DynamicResource TealTextBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="Switch DNS" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" VerticalAlignment="Center"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="DNS turns website names into addresses. If the one in use is slow or does not answer, another can help. Hush saves the one in use first, so Undo can put it back. It needs administrator mode." AutomationProperties.Name="More about switch dns"/></StackPanel>
+                            <TextBlock x:Name="NetDnsLine" Text="Now: not read yet." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                          </StackPanel>
+                          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="NetDnsButton" Content="Choose" Click="NetDnsChoose_Click" Style="{StaticResource QuietButton}" Height="32" Padding="14,0" AutomationProperties.Name="Choose: switch dns"/>
+                          </StackPanel>
+                        </Grid>
+                        <StackPanel x:Name="NetDnsBody" Visibility="Collapsed" Orientation="Horizontal" Margin="46,10,0,0">
+                          <local:ChoiceMenu x:Name="NetDnsMenu" Label="DNS" Margin="0,0,12,0" AutomationProperties.Name="Choose a DNS">
+                            <Button Content="Automatic (from your router)" Tag="auto" Click="NetDnsChoice_Click" Style="{StaticResource ChoiceItem}"/>
+                            <Button Content="Public DNS 1.1.1.1" Tag="a" Click="NetDnsChoice_Click" Style="{StaticResource ChoiceItem}"/>
+                            <Button Content="Public DNS 9.9.9.9" Tag="b" Click="NetDnsChoice_Click" Style="{StaticResource ChoiceItem}"/>
+                            <Button Content="Public DNS 8.8.8.8" Tag="c" Click="NetDnsChoice_Click" Style="{StaticResource ChoiceItem}"/>
+                          </local:ChoiceMenu>
+                          <Button x:Name="NetDnsSwitchButton" Content="Switch" Click="NetDnsSwitch_Click" Style="{StaticResource AccentOutlineButton}" Height="32" Padding="14,0" VerticalAlignment="Center"/>
+                          <TextBlock Text="You can undo it right after." FontSize="13" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                        </StackPanel>
+                        <local:WaitSteps x:Name="NetDnsWait" Margin="46,8,0,0"/>
+                        <TextBlock x:Name="NetDnsSay" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" Margin="46,8,0,0" Visibility="Collapsed"/>
+                        <Button x:Name="NetDnsUndoButton" Content="Undo: put the saved DNS back" Click="NetDnsUndo_Click" Visibility="Collapsed" Style="{StaticResource AccentTextButton}" Padding="10,4" Margin="36,4,0,0" HorizontalAlignment="Left"/>
+                      </StackPanel>
+                    </Border>
+                    <Border x:Name="NetFixFlush" CornerRadius="12" Background="{DynamicResource RaisedBrush}" Padding="14,10" Margin="0,2">
+                      <StackPanel>
+                        <Grid>
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                          <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SoftAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <Path Width="20" Height="20" Stretch="None" Data="M4,5 H16 M4,10 H16 M4,15 H11" Stroke="{DynamicResource TealTextBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="Clear the name cache" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}" VerticalAlignment="Center"/><local:HelpMark Style="{StaticResource HelpMark}" HelpText="Windows remembers the addresses of websites. Clearing the list makes it ask again, which fixes old or wrong addresses. Open connections stay." AutomationProperties.Name="More about clear the name cache"/></StackPanel>
+                            <TextBlock Text="Quick and harmless. A good first step." FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                          </StackPanel>
+                          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="NetFlushButton" Content="Clear" Click="NetFlush_Click" Style="{StaticResource QuietButton}" Height="32" Padding="14,0" AutomationProperties.Name="Clear: clear the name cache"/>
+                          </StackPanel>
+                        </Grid>
+                        <TextBlock x:Name="NetFlushSay" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" Margin="46,8,0,0" Visibility="Collapsed"/>
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
                 </StackPanel>
               </Expander>
               <!-- Phase 5 (3-4): Changes and Undo. Read only when opened (steps and Cancel); one icon tab per kind of change; one ordered list (Newest | Name);
@@ -2883,19 +3271,16 @@
                 </Expander.Header>
                 <StackPanel Margin="0,6,0,8">
                   <local:WaitSteps x:Name="ChangesWait" Margin="0,4,0,8"/>
-                  <Border x:Name="ChangesTabsBar" Visibility="Collapsed" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,10">
-                    <ItemsControl x:Name="ChangesTabs" Focusable="False" ItemsPanel="{StaticResource IconTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource IconTabTemplate}"/>
-                  </Border>
-                  <Grid x:Name="ChangesListBar" Visibility="Collapsed" Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <Border Style="{StaticResource SortPill}" Margin="0,0,14,0">
-                      <local:SegmentPanel Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16" AutomationProperties.Name="Sort changes by">
-                        <Button x:Name="ChangesSortNewestButton" Content="Newest" Tag="newest" Click="ChangesSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort changes, newest first"/>
-                        <Button x:Name="ChangesSortNameButton" Content="Name" Tag="name" Click="ChangesSort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort changes by name"/>
-                      </local:SegmentPanel>
-                    </Border>
-                    <TextBlock x:Name="ChangesKindNote" Grid.Column="1" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  <!-- Phase 11: one row with the Show menu (one kind of change), the Sort menu and the note on what Undo does. -->
+                  <Grid x:Name="ChangesListBar" Visibility="Collapsed" Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Border x:Name="ChangesTabsBar" Visibility="Collapsed" Margin="0,0,10,0"><local:ChoiceMenu x:Name="ChangesTabs" Label="Show" Picked="ChangesTab_Select" AutomationProperties.Name="Show one kind of change"/></Border>
+                    <local:ChoiceMenu Grid.Column="1" Label="Sort" Margin="0,0,14,0" AutomationProperties.Name="Sort changes by">
+                        <Button x:Name="ChangesSortNewestButton" Content="Newest" Tag="newest" Click="ChangesSort_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Sort changes, newest first"/>
+                        <Button x:Name="ChangesSortNameButton" Content="Name" Tag="name" Click="ChangesSort_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Sort changes by name"/>
+                      </local:ChoiceMenu>
+                    <TextBlock x:Name="ChangesKindNote" Grid.Column="2" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                   </Grid>
-                  <ItemsControl x:Name="ChangesList" ItemTemplate="{StaticResource ChangeTemplate}"/>
+                  <ItemsControl x:Name="ChangesList" ItemsPanel="{StaticResource VisibleRows}" VirtualizingPanel.ScrollUnit="Pixel" ItemTemplate="{StaticResource ChangeTemplate}"/>
                   <TextBlock x:Name="ChangesEmpty" Text="Hush has nothing changed in Windows right now, and keeps no backups. Changes you make in Tweaks and Tools show here." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                   <TextBlock x:Name="ChangesStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,12,0,0"/>
                   <Button x:Name="RefreshChangesButton" Content="Refresh" Click="RefreshChanges_Click" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" HorizontalAlignment="Left" Margin="-14,12,0,0" AutomationProperties.Name="Read the changes again"/>
@@ -2938,15 +3323,13 @@
                     <ItemsControl x:Name="CleanHistoryCategories" ItemTemplate="{StaticResource CleanKindTemplate}"/>
                   </StackPanel>
                   <Grid x:Name="CleanHistoryRunsBar" Visibility="Collapsed" Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <Border Style="{StaticResource SortPill}" Margin="0,0,14,0">
-                      <local:SegmentPanel Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16" AutomationProperties.Name="Sort cleans by">
-                        <Button x:Name="CleanHistoryNewestButton" Content="Newest" Tag="newest" Click="CleanHistorySort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort cleans, newest first"/>
-                        <Button x:Name="CleanHistoryLargestButton" Content="Largest" Tag="largest" Click="CleanHistorySort_Click" Style="{StaticResource SegmentChoice}" local:Motion.MouseOnly="True" AutomationProperties.Name="Sort cleans, largest first"/>
-                      </local:SegmentPanel>
-                    </Border>
+                    <local:ChoiceMenu Label="Sort" Margin="0,0,14,0" AutomationProperties.Name="Sort cleans by">
+                        <Button x:Name="CleanHistoryNewestButton" Content="Newest" Tag="newest" Click="CleanHistorySort_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Sort cleans, newest first"/>
+                        <Button x:Name="CleanHistoryLargestButton" Content="Largest" Tag="largest" Click="CleanHistorySort_Click" Style="{StaticResource ChoiceItem}" AutomationProperties.Name="Sort cleans, largest first"/>
+                      </local:ChoiceMenu>
                     <TextBlock Grid.Column="1" Text="Each clean" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
                   </Grid>
-                  <ItemsControl x:Name="CleanHistoryRuns" ItemTemplate="{StaticResource CleanRunTemplate}"/>
+                  <ItemsControl x:Name="CleanHistoryRuns" ItemsPanel="{StaticResource VisibleRows}" VirtualizingPanel.ScrollUnit="Pixel" ItemTemplate="{StaticResource CleanRunTemplate}"/>
                   <TextBlock x:Name="CleanHistoryEmpty" Text="No clean has been logged yet. After you clean, what was freed shows here." Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                   <TextBlock x:Name="CleanHistoryNote" FontSize="13" Foreground="{DynamicResource FaintBrush}" TextWrapping="Wrap" Margin="0,12,0,0"/>
                   <Button x:Name="RefreshCleanHistoryButton" Content="Refresh" Click="RefreshCleanHistory_Click" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" HorizontalAlignment="Left" Margin="-14,8,0,0" AutomationProperties.Name="Read the clean logs again"/>

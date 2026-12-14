@@ -134,91 +134,15 @@ internal static class FileFinder
     }
 }
 
-// ----- Software updates (winget) -----
-
-internal sealed record AppUpdate(string Name, string Id, string Version, string Available, string Source);
-
-internal interface ISoftwareUpdater
-{
-    bool Available { get; }
-    Task<IReadOnlyList<AppUpdate>> ListAsync(CancellationToken token);
-    Task<(bool Ok, string Message)> UpdateAsync(AppUpdate update, CancellationToken token);
-}
-
-internal sealed class WingetUpdater : ISoftwareUpdater
-{
-    private static string? Exe => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps\winget.exe") is var path && File.Exists(path) ? path : null;
-    public bool Available => Exe != null;
-
-    public async Task<IReadOnlyList<AppUpdate>> ListAsync(CancellationToken token)
-    {
-        var (code, output) = await Run("upgrade --include-unknown --accept-source-agreements --disable-interactivity", token, TimeSpan.FromMinutes(3));
-        if (code == int.MinValue) throw new IOException("Windows' app installer did not answer in time.");
-        return ParseTable(output);
-    }
-
-    public async Task<(bool Ok, string Message)> UpdateAsync(AppUpdate update, CancellationToken token)
-    {
-        if (!Regex.IsMatch(update.Id, @"^[A-Za-z0-9._+\-]{2,128}$")) return (false, "Its id is unusual, so Hush does not pass it on.");
-        string arguments = $"upgrade --id \"{update.Id}\" --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity";
-        var (code, output) = await Runner(arguments, token, TimeSpan.FromMinutes(20));
-        // A program installed for the persons own account (Codex CLI, a portable one) cannot be changed by an administrator process: Windows app installer
-        // says 0x8A15007D. Hush then runs the same update as the person, with normal rights (owner, November 20, 2026).
-        if (code == AdminContextRefused && IsElevated())
-        {
-            try { (code, output) = await UserRunner(Exe ?? throw new IOException("Windows app installer is not on this PC."), arguments, token, TimeSpan.FromMinutes(20)); }
-            catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception) { return (false, "Not updated: it is installed for your account only, and Hush could not run the update as you (" + ex.Message + ")."); }
-        }
-        if (code == 0) return (true, $"Updated to {update.Available}.");
-        string last = output.Split('\n').Select(line => line.Trim()).LastOrDefault(line => line.Length > 3 && !line.All(c => "-\\|/ █▒".Contains(c, StringComparison.Ordinal))) ?? "";
-        return (false, code == int.MinValue ? "It took too long and was stopped." : "Not updated" + (last.Length > 0 ? ": " + last : $" (code {code})."));
-    }
-
-    // winget prints a table: a header (Name, Id, Version, Available, Source), a line of dashes, then one row per app, then a summary line.
-    internal static List<AppUpdate> ParseTable(string output)
-    {
-        var lines = output.Replace("\r", "\n", StringComparison.Ordinal).Split('\n').Where(line => line.Trim().Length > 0).ToList();
-        int dash = lines.FindIndex(line => Regex.IsMatch(line.Trim(), @"^-{10,}$"));
-        if (dash < 1) return [];
-        string header = lines[dash - 1];
-        int id = header.IndexOf(" Id", StringComparison.Ordinal) + 1, version = header.IndexOf(" Version", StringComparison.Ordinal) + 1,
-            available = header.IndexOf(" Available", StringComparison.Ordinal) + 1, source = header.IndexOf(" Source", StringComparison.Ordinal) + 1;
-        if (id <= 0 || version <= id || available <= version) return [];
-        string Cut(string line, int from, int to) => from >= line.Length ? "" : line[from..Math.Min(line.Length, to <= 0 ? line.Length : to)].Trim();
-        var updates = new List<AppUpdate>();
-        foreach (string line in lines.Skip(dash + 1))
-        {
-            if (line.Length < available || Regex.IsMatch(line, @"^\d+ (upgrades|upgrade|package)", RegexOptions.IgnoreCase)) break;
-            string appId = Cut(line, id, version);
-            if (appId.Length == 0 || appId.Contains(' ', StringComparison.Ordinal)) continue;
-            updates.Add(new(Cut(line, 0, id), appId, Cut(line, version, available), Cut(line, available, source > 0 ? source : line.Length), source > 0 ? Cut(line, source, line.Length) : ""));
-        }
-        return updates;
-    }
-
-    // Windows app installer: "not permitted from an administrator context on packages installed within the user scope".
-    internal const int AdminContextRefused = unchecked((int)0x8A15007D);
-    // Test seams: how winget runs normally, as the signed-in person, and whether Hush is elevated.
-    internal static Func<string, CancellationToken, TimeSpan, Task<(int Code, string Output)>> Runner = Run;
-    internal static Func<string, string, CancellationToken, TimeSpan, Task<(int Code, string Output)>> UserRunner = DeElevated.RunAsync;
-    internal static Func<bool> IsElevated = WindowsSystemTools.IsElevated;
-
-    private static async Task<(int Code, string Output)> Run(string arguments, CancellationToken token, TimeSpan limit)
-    {
-        string exe = Exe ?? throw new IOException("Windows' app installer is not on this PC.");
-        var result = await ToolRunner.RunAsync(new ToolStart { File = exe, CommandLine = arguments, Limit = limit, OutputEncoding = Encoding.UTF8 }, token);
-        if (result.End == ToolEnd.Canceled) throw new OperationCanceledException(token);
-        return result.Exited ? (result.ExitCode, result.Output + result.Error) : (int.MinValue, "");
-    }
-}
-
 // ----- Disk check (read-only) and drive health -----
 
 internal sealed record DiskCheckResult(bool Ran, bool Problems, string Summary, string Details);
 // Phase 4E: besides Windows' own word, the few numbers that matter (owner's pick), from the drive's reliability counters when Windows gives them
 // (usually only in administrator mode): temperature in °C, wear in % of its life used, read errors it could not correct, hours switched on.
-internal sealed record DriveHealth(string Name, string Media, string Health, int? Temperature = null, int? Wear = null, long? ReadErrors = null, long? Hours = null)
+// Letters: the drive letters on this physical disk (round 2 Disk check, owner's pick A, December 14, 2026: one card per drive letter carries its disk's health).
+internal sealed record DriveHealth(string Name, string Media, string Health, int? Temperature = null, int? Wear = null, long? ReadErrors = null, long? Hours = null, string Letters = "")
 {
+    internal bool Holds(string root) => root.Length > 0 && Letters.Contains(char.ToUpperInvariant(root[0]), StringComparison.Ordinal);
     internal bool HasNumbers => Temperature is not null || Wear is not null || ReadErrors is not null || Hours is not null;
     internal string Numbers => string.Join(" · ", new[]
     {
@@ -230,21 +154,21 @@ internal sealed record DriveHealth(string Name, string Media, string Health, int
 // Windows' health word in plain words with a badge and what to do (Phase 4E). The drive's own report, kept apart from the file check (chkdsk).
 internal static class DiskHealthWords
 {
+    // Advice is the one short line under a drive's badge (round 2, owner's pick A: one ring, one badge, one line).
     internal static (string Word, BadgeTone Tone, string Advice) Of(string health) => health.Trim().ToLowerInvariant() switch
     {
-        "healthy" => ("Healthy", BadgeTone.Good, "The drive reports no hardware problem. Nothing to do."),
-        "warning" => ("Worth a look", BadgeTone.Check, "The drive reports a warning. Back up your files, then run the file check below."),
-        "unhealthy" => ("Failing", BadgeTone.Risk, "The drive reports it may stop working. Back up now and plan to replace it."),
-        _ => ("Unknown", BadgeTone.Neutral, "Windows did not say how this drive is doing."),
+        "healthy" => ("Healthy", BadgeTone.Good, "Nothing to do."),
+        "warning" => ("Worth a look", BadgeTone.Check, "Back up your files, then check its files."),
+        "unhealthy" => ("Failing", BadgeTone.Risk, "Back up now and plan to replace it."),
+        _ => ("Not reported", BadgeTone.Neutral, "Windows does not say how this drive is doing."),
     };
-    internal static int Rank(BadgeTone tone) => tone switch { BadgeTone.Risk => 3, BadgeTone.Check => 2, BadgeTone.Neutral => 1, _ => 0 };
 }
 
 internal interface IDiskCheck
 {
     Task<DiskCheckResult> CheckAsync(string drive, CancellationToken token);
     Task<string?> ScheduleRepairAsync(string drive);   // null on success
-    Task<IReadOnlyList<DriveHealth>> HealthAsync();
+    Task<IReadOnlyList<DriveHealth>> HealthAsync(CancellationToken token);
 }
 
 internal sealed class WindowsDiskCheck : IDiskCheck
@@ -274,22 +198,24 @@ internal sealed class WindowsDiskCheck : IDiskCheck
     }
 
     // What Windows' storage service reports about each physical disk (Healthy / Warning / Unhealthy), read through PowerShell's storage cmdlets.
-    public async Task<IReadOnlyList<DriveHealth>> HealthAsync()
+    public async Task<IReadOnlyList<DriveHealth>> HealthAsync(CancellationToken token)
     {
         var (code, output) = await Hidden(System32(@"WindowsPowerShell\v1.0\powershell.exe"),
-            "-NoProfile -NonInteractive -Command \"Get-PhysicalDisk | ForEach-Object { $r = $_ | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue; $_.FriendlyName + '|' + $_.MediaType + '|' + $_.HealthStatus + '|' + $r.Temperature + '|' + $r.Wear + '|' + $r.ReadErrorsUncorrected + '|' + $r.PowerOnHours }\"", CancellationToken.None, TimeSpan.FromSeconds(45));
+            "-NoProfile -NonInteractive -Command \"Get-PhysicalDisk | ForEach-Object { $r = $_ | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue; $_.FriendlyName + '|' + $_.MediaType + '|' + $_.HealthStatus + '|' + $r.Temperature + '|' + $r.Wear + '|' + $r.ReadErrorsUncorrected + '|' + $r.PowerOnHours + '|' + ((Get-Partition -DiskNumber $_.DeviceId -ErrorAction SilentlyContinue | Where-Object DriveLetter | ForEach-Object { $_.DriveLetter }) -join '') }\"", token, TimeSpan.FromSeconds(45));
+        token.ThrowIfCancellationRequested();
         if (code != 0) return [];
         return ParseHealth(output);
     }
 
-    // One line per disk: name|media|health|temperature|wear|read errors|hours (the numbers are empty when Windows does not give them).
+    // One line per disk: name|media|health|temperature|wear|read errors|hours|letters (the numbers are empty when Windows does not give them).
     internal static List<DriveHealth> ParseHealth(string output)
     {
         static int? Int(string text) => int.TryParse(text.Trim(), out int value) ? value : null;
         static long? Long(string text) => long.TryParse(text.Trim(), out long value) ? value : null;
         return output.Split('\n').Select(line => line.Trim().Split('|')).Where(parts => parts.Length >= 3 && parts[0].Length > 0)
             .Select(parts => new DriveHealth(parts[0], parts[1], parts[2],
-                parts.Length > 3 ? Int(parts[3]) : null, parts.Length > 4 ? Int(parts[4]) : null, parts.Length > 5 ? Long(parts[5]) : null, parts.Length > 6 ? Long(parts[6]) : null)).ToList();
+                parts.Length > 3 ? Int(parts[3]) : null, parts.Length > 4 ? Int(parts[4]) : null, parts.Length > 5 ? Long(parts[5]) : null, parts.Length > 6 ? Long(parts[6]) : null,
+                parts.Length > 7 ? parts[7].Trim().ToUpperInvariant() : "")).ToList();
     }
 
     internal static async Task<(int Code, string Output)> Hidden(string exe, string arguments, CancellationToken token, TimeSpan limit)

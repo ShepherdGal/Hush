@@ -81,13 +81,6 @@ public partial class MainWindow
 
     // Store apps (Phase 4G): Hush cannot tell which apps you still use, so nothing is ticked and no app is Safe. Leave alone = StoreAppRules (your
     // organization installed it, another app needs it, or Windows' own Store parts); Check first = every other app.
-    internal static SearchSummary StoreSummaryOf(IReadOnlyList<StoreAppRow> rows) => new(
-        $"{rows.Count:N0} Store app{(rows.Count == 1 ? "" : "s")} take {InstalledProgram.FormatBytes(rows.Sum(row => row.Bytes))}",
-        new SummaryGroup(0, 0, "Only you know which ones you still use"),
-        Group(rows.Where(row => !row.Locked), row => row.Bytes, "Yours to keep or uninstall"),
-        Group(rows.Where(row => row.Locked), row => row.Bytes, "Windows, another app or your organization needs it"),
-        "Uninstall apps you no longer use. Reset one that misbehaves; Close one that hangs.",
-        CanTick: false);
 
     // Startup: only what starts now (and the locked ones). Safe = Hush's Suggested list, or its program file is missing; Leave alone = locked;
     // Check first = every other start-up entry.
@@ -97,8 +90,8 @@ public partial class MainWindow
         return new($"{shown.Count:N0} thing{(shown.Count == 1 ? "" : "s")} start with Windows",
             Group(shown.Where(row => IsSafeStartup(row)), _ => 0, "Updaters and helpers, or their file is gone"),
             Group(shown.Where(row => row.CanEdit && !IsSafeStartup(row)), _ => 0, "Programs you may want at sign-in"),
-            Group(shown.Where(row => !row.CanEdit), _ => 0, "Locked by a policy or Windows"),
-            "Turn off the safe ones. They still start when you open them.",
+            Group(shown.Where(row => !row.CanEdit), _ => 0, "Locked by a policy, Windows or its program"),
+            "Turn off the safe ones. They close now and still start when you open them.",
             CanTick: true, SafeName: "Safe to turn off");
     }
     private static bool IsSafeStartup(StartupItemChoice row) => row.CanEdit && (row.Suggested || row.Candidate.FileMissing);

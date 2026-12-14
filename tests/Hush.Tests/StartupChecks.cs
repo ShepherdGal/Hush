@@ -17,6 +17,7 @@ internal static class StartupChecks
         public readonly StartupLockedPlaces Locked;
         public readonly TaskChecks.FakeTasks Tasks = new();
         public readonly ServiceChecks.FakeServices Services = new();
+        public readonly FakePrograms Programs = new();
         public Fixture(string fixture, string name)
         {
             string root = Path.Combine(fixture, "startup-" + name);
@@ -29,8 +30,19 @@ internal static class StartupChecks
         }
         public void Set(string sub, string name, object value) { using var key = Registry.CurrentUser.CreateSubKey(KeyPath + "\\" + sub); key.SetValue(name, value); }
         public object? Get(string sub, string name) { using var key = Registry.CurrentUser.OpenSubKey(KeyPath + "\\" + sub); return key?.GetValue(name); }
-        public StartupTuning Tuning() => new(Apps, Tasks, Services, History, Locked);
+        public StartupTuning Tuning() => new(Apps, Tasks, Services, History, Locked, Programs);
         public void Dispose() { try { Registry.CurrentUser.DeleteSubKeyTree(KeyPath, false); } catch { } }
+    }
+
+    // Round 2: the programs "running" on the little PC. Nothing real is listed or ended; End only records the name.
+    internal sealed class FakePrograms : IProcessManager
+    {
+        internal readonly List<AppProcess> Running = [];
+        internal readonly List<string> Ended = [];
+        public IReadOnlyList<AppProcess> List() => [];
+        public IReadOnlyList<AppProcess> ListBackground() => Running.ToList();
+        public EndOutcome End(AppProcess app, CancellationToken token) { Ended.Add(app.Path); Running.Remove(app); return new(1, 0, 0); }
+        internal static AppProcess Of(string path) => new(Path.GetFileNameWithoutExtension(path), path, 1 << 20, [(4242, new DateTime(2026, 12, 14))], Kind: ProcessKind.NoWindow);
     }
 
     // A little PC: two Run apps (one this account, one all users, one with a missing file), a folder shortcut, Windows Security's tray (never), Hush's own
@@ -58,7 +70,11 @@ internal static class StartupChecks
             new ServiceInfo("VendorDriver", "Vendor Driver", 1, 2, false, @"C:\Program Files\Vendor\drv.sys", true, 0),      // a driver: never
             new ServiceInfo("AvSvc", "Contoso Antivirus Service", 0x10, 2, false, @"C:\Program Files\Contoso\av.exe", true, 43), // security: never
             new ServiceInfo("ManualSvc", "Vendor Manual", 0x10, 3, false, @"C:\Program Files\Vendor\manual.exe", false, 0),  // does not start with Windows
+            new ServiceInfo("StoreAppSvc", "Store App Helper", 0x10, 2, false, "\"C:\\Program Files\\WindowsApps\\Contoso.App_1.0.0.0_x64__abc\\svc.exe\"", true, 44), // its program protects it
         ]);
+        pc.Services.Guarded.Add("StoreAppSvc");
+        // Running now: Spotify (tray, no window) and the vendor agent the sign-in task started.
+        pc.Programs.Running.AddRange([FakePrograms.Of(@"C:\Users\Me\AppData\Roaming\Spotify\Spotify.exe"), FakePrograms.Of(@"C:\Program Files\Vendor\agent.exe")]);
         pc.Set(@"Packages\ContosoLtd.Sketchpad_fnn82j28hfe8t\SketchpadStartup", "State", 2);              // a Store app that starts at sign-in
         pc.Set(@"Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\StartTerminalOnLoginTask", "State", 1); // turned off by the person
         pc.Set(@"Packages\Contoso.Managed_abc\App", "State", 3);                                          // set by a policy: locked
@@ -94,6 +110,32 @@ internal static class StartupChecks
         pc.Set("Winlogon", "Shell", @"explorer.exe, C:\Evil\shell.exe");
         check(tuning.Scan().Any(item => item.Title == "Windows shell" && item.Locked), "A changed Windows shell is shown, locked");
 
+        // Round 2 (December 14, 2026): a service whose program protects it is locked BEFORE anyone ticks it, with the plain reason, and never attempted.
+        var guarded = Item("Store App Helper");
+        int callsBefore = pc.Services.Calls.Count;
+        var guardedReport = tuning.Change([guarded!.Id], off: true);
+        check(guarded is { CanChange: false, Blocked: ServiceTuning.ProtectedByItsProgram } && guarded.Status.StartsWith("Locked · Its program protects", StringComparison.Ordinal)
+            && guardedReport.Changed.Count == 0 && guardedReport.Failed.Single().Contains("only that program", StringComparison.Ordinal) && pc.Services.Calls.Count == callsBefore,
+            $"A service its program protects is locked before ticking with the plain reason and is never attempted ({guarded.Status})");
+        check(RealServiceSystem.AdministratorsMayChange(new System.Security.AccessControl.RawSecurityDescriptor("D:(A;;CCLCSWRPWPDTLOCRRC;;;AU)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;S-1-5-80-1-2-3-4-5)").DiscretionaryAcl) == false
+            && RealServiceSystem.AdministratorsMayChange(new System.Security.AccessControl.RawSecurityDescriptor("D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)").DiscretionaryAcl) == true
+            && RealServiceSystem.AdministratorsMayChange(new System.Security.AccessControl.RawSecurityDescriptor("D:(D;;DC;;;BA)(A;;GA;;;BA)").DiscretionaryAcl) == false
+            && RealServiceSystem.RefusalReason(5, true, false) == ServiceTuning.ProtectedByItsProgram && RealServiceSystem.RefusalReason(5, false, null) == "it needs administrator mode",
+            "The service's own security settings tell whether administrator mode could change it (owner's refusal: only the service's own account may); a refusal says why");
+
+        // Turning off also stops it now; the confirmation's list names exactly what runs. Windows' own programs are never named or ended.
+        pc.Set(@"User\Run", "ShellHelper", @"%windir%\explorer.exe /factory");
+        string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        pc.Programs.Running.Add(FakePrograms.Of(explorer));
+        string shellId = tuning.Scan().Single(item => item.Title == "ShellHelper").Id;
+        var named = tuning.RunningNow([Item("Spotify")!.Id, Item("Vendor Agent at logon")!.Id, Item("Vendor Helper Service")!.Id, Item("Notes")!.Id, shellId]);
+        check(named.Select(item => item.Line).Order().SequenceEqual(new[] { "Spotify", "Vendor Agent at logon (task, ended)", "Vendor Helper Service (service, stopped)" }.Order()),
+            $"The confirmation names what runs now (an app, a task's program, a service) and never Windows' own ({string.Join(", ", named.Select(item => item.Line))})");
+        var shellReport = tuning.Change([shellId], off: true);
+        check(shellReport.Text(false).StartsWith("1 item no longer starts with Windows", StringComparison.Ordinal) && shellReport.Closed is null or { Count: 0 } && !pc.Programs.Ended.Contains(explorer),
+            $"One item reads \"1 item no longer starts with Windows\"; Windows' own program is never ended ({shellReport.Text(false)})");
+        tuning.Undo([shellId]);
+
         // Turning off: the Run flag in the right hive, the task disabled, the service set to Manual; originals saved first; read back; logged.
         bool historyFirst = false;
         pc.Tasks.OnBeforeChange = _ => historyFirst = File.Exists(Path.Combine(pc.History, "startup-changed.json"));
@@ -101,6 +143,10 @@ internal static class StartupChecks
             found.Single(item => item.Title == "Vendor Helper Service").Id, found.First(item => item.Title == "CorpAgent").Id, "service|WinThing", "task|\\Microsoft\\Windows\\Shell\\Something"];
         var report = tuning.Change(off, off: true);
         check(report.Changed.Count == 4 && report.Failed.Count == 0 && historyFirst, $"Four items stop starting with Windows, the originals saved before the first change ({report.Text(false)})");
+        check(pc.Programs.Ended.Contains(@"C:\Users\Me\AppData\Roaming\Spotify\Spotify.exe") && pc.Programs.Ended.Contains(@"C:\Program Files\Vendor\agent.exe") && !pc.Programs.Ended.Contains(explorer)
+            && pc.Services.Calls.Contains("stop VendorSvc") && !pc.Services.Read("VendorSvc")!.Running && pc.Tasks.Calls.Contains(@"end \Vendor\Vendor Agent at logon")
+            && report.Closed!.Count == 3 && report.Text(false).Contains("Stopped now: ", StringComparison.Ordinal),
+            $"Turning off an app, a task and a service also stops each now (the app asked to close, the service stopped, the task's run ended) ({report.Text(false)})");
         check(StartupAppsService.IsDisabled(pc.Get(@"Approved\Run", "Spotify") as byte[]) && pc.Get(@"User\Run", "Spotify") != null && pc.Get(@"Machine\Run", "VendorTray") != null,
             "Run entries are turned off with Task Manager's flag; the entries themselves stay");
         check(pc.Tasks.Read(@"\Vendor\Vendor Agent at logon")!.Enabled == false && pc.Services.Read("VendorSvc")!.Start == 3 && pc.Services.Read("WinThing")!.Start == 2
@@ -109,7 +155,7 @@ internal static class StartupChecks
         var after = tuning.Scan();
         check(after.Single(item => item.Title == "Spotify") is { StartsNow: false, ChangedByHush: true } && after.Single(item => item.Title == "Vendor Helper Service") is { StartsNow: false, ChangedByHush: true }
             && tuning.ChangedCount == 4, "What Hush turned off is still listed, as turned off by Hush, so it can be turned back on");
-        check(File.ReadAllLines(Path.Combine(fixture, "startup-engine", "Logs", "startup-changes.jsonl")).Count(line => line.Contains("\"action\":\"off\"")) == 5, "Every change is logged (four here and the Store app above)");
+        check(File.ReadAllLines(Path.Combine(fixture, "startup-engine", "Logs", "startup-changes.jsonl")).Count(line => line.Contains("\"action\":\"off\"")) == 6, "Every change is logged (four here, the Store app and the shell helper above)");
 
         // Without administrator rights: this account's Run apps only; anything else refuses before changing anything.
         pc.Tasks.Admin = false;
@@ -153,7 +199,7 @@ internal static class StartupChecks
     {
         using var pc = new Fixture(fixture, "ui");
         Populate(pc);
-        var window = new MainWindow(engine, preferencesPath: Path.Combine(fixture, "startup-ui", "preferences.json"), startupApps: pc.Apps, serviceSystem: pc.Services, taskSystem: pc.Tasks, startupLocked: pc.Locked)
+        var window = new MainWindow(engine, preferencesPath: Path.Combine(fixture, "startup-ui", "preferences.json"), startupApps: pc.Apps, serviceSystem: pc.Services, taskSystem: pc.Tasks, startupLocked: pc.Locked, processManager: pc.Programs)
         { ShowActivated = false, ShowInTaskbar = false };
         var oldHistory = MainWindow.TaskHistoryDirectory;
         try
@@ -176,7 +222,7 @@ internal static class StartupChecks
             var topics = view.Groups.Cast<System.Windows.Data.CollectionViewGroup>().Select(group => group.Name.ToString()).ToList();
             check(window.StartupTabs.Select(tab => tab.Key).SequenceEqual(["Apps", "Store", "Tasks", "Services", "Locked"]) && window.OpenStartupTab == "Apps"
                 && window.StartupTabs.All(tab => tab.IconGeometry != null && int.Parse(tab.Count) > 0) && window.StartupTabs.Sum(tab => int.Parse(tab.Count)) == window.StartupChoices.Count
-                && topics.SequenceEqual(StartupTuning.TopicOrder.Take(2)) && Text("StartupSummary").StartsWith("7 of ") && Text("StartupSummary").Contains("start with Windows"),
+                && topics.SequenceEqual(StartupTuning.TopicOrder.Take(2)) && Text("StartupSummary").StartsWith("8 of ") && Text("StartupSummary").Contains("start with Windows"),
                 $"Startup has an icon tab per source with its count, opening on Apps with the registry and folder headings ({string.Join(" | ", topics)}; {Text("StartupSummary")})");
             window.ShowStartupTab("Services");
             check(view.Groups is null or { Count: 0 } &&view.Cast<StartupItemChoice>().All(choice => StartupTuning.TopicOrder[4] == choice.Candidate.Topic) && view.Count > 0,
@@ -184,6 +230,9 @@ internal static class StartupChecks
             window.ShowStartupTab("Apps");
             var locked = window.StartupChoices.First(choice => choice.Title == "CorpAgent"); // the fixture reads policies of both hives from one key, so it shows twice
             check(!locked.CanEdit && locked.Status.StartsWith("Shown only"), "A locked line cannot be switched and says why");
+            var protectedRow = window.StartupChoices.Single(choice => choice.Title == "Store App Helper");
+            check(!protectedRow.CanEdit && protectedRow.LockVisibility == Visibility.Visible && protectedRow.LockNote.StartsWith("Its program protects", StringComparison.Ordinal) && protectedRow.LevelLabel == "Locked",
+                "Round 2: a service its program protects shows a lock with the plain reason before anyone ticks it");
             UiLayoutChecks.Layout(root, new Size(920, 820));
             if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string shots)
             {
@@ -195,6 +244,12 @@ internal static class StartupChecks
                 window.ToggleTheme(); UiLayoutChecks.Wait(500); UiLayoutChecks.Layout(root, new Size(920, 820));
                 UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(shots, "startup-card-light.png"));
                 window.ToggleTheme(); UiLayoutChecks.Wait(500);
+                // Round 2: the Services source with the locked row (its program protects it).
+                window.ShowStartupTab("Services"); UiLayoutChecks.Wait(300); UiLayoutChecks.Layout(root, new Size(920, 820));
+                var list = (FrameworkElement)window.FindName("StartupList");
+                scroll.ScrollToVerticalOffset(Math.Max(0, list.TransformToAncestor((System.Windows.Media.Visual)scroll.Content).Transform(new Point()).Y - 40)); UiLayoutChecks.Wait(150);
+                UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(shots, "startup-locked-dark.png"));
+                window.ShowStartupTab("Apps"); UiLayoutChecks.Wait(200);
             }
 
             // Staged into the one Review changes button with everything else; confirmed; changed; reported; Undo.
@@ -206,6 +261,9 @@ internal static class StartupChecks
                 "Switching ON stages 'stop starting with Windows' and the one Review button counts it");
             Click("ApplyWindowsSettingsButton"); UiLayoutChecks.PumpUntil(() => ((FrameworkElement)window.FindName("ConsentOverlay")).Visibility == Visibility.Visible); UiLayoutChecks.Wait(340);
             check(Text("ConsentTitle") == "Apply 2 changes?" && Text("ConsentText").Contains("Stop starting with Windows (2)") && Text("ConsentText").Contains("Spotify"), "Review lists what will stop starting with Windows");
+            check(Text("ConsentText").Contains("Closed now as well, because they are running (2)") && Text("ConsentText").Contains("• Vendor Helper Service (service, stopped)")
+                && Text("ConsentText").Contains("Unsaved work in these is lost"),
+                "Round 2: the one confirmation names the programs that will be closed now and says unsaved work in them is lost");
             Click("ConsentConfirmButton");
             UiLayoutChecks.PumpUntil(() => ((FrameworkElement)window.FindName("ResultOverlay")).Visibility == Visibility.Visible && Text("ResultTitle") == "Changes applied");
             // Owner, November 20, 2026 (mockup A): a clear success mark, the checked list, and ONE centered OK.

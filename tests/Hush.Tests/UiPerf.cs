@@ -10,7 +10,7 @@ using Hush;
 // `Hush.Tests.exe --ui-perf`: shows a real Hush window for about half a minute (not activated, not in the taskbar) and measures what it costs:
 // CPU share while idle on Home and in Settings, frame times while cards expand and collapse and while a popup opens and closes, and memory.
 // Read-only: it uses a synthetic fixture folder, a fake update client and never cleans anything. Run it before and after touching animation or layout.
-internal static class UiPerf
+internal static partial class UiPerf
 {
     private sealed class QuietClient : IUpdateClient
     {
@@ -119,34 +119,89 @@ internal static class UiPerf
         return count;
     }
 
+    private static readonly Stopwatch pumped = new();
     private static void Pump(int milliseconds)
     {
         var frame = new DispatcherFrame();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
         timer.Tick += (_, _) => frame.Continue = false;
-        timer.Start(); try { Dispatcher.PushFrame(frame); } finally { timer.Stop(); }
+        bool outer = !pumped.IsRunning;
+        if (outer) pumped.Start();
+        timer.Start(); try { Dispatcher.PushFrame(frame); } finally { timer.Stop(); if (outer) pumped.Stop(); }
+    }
+    private static void PumpUntil(Func<bool> done, int limitMilliseconds)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!done() && clock.ElapsedMilliseconds < limitMilliseconds) Pump(30);
     }
 
     // Listening to CompositionTarget.Rendering itself keeps WPF drawing 60 frames a second, so idle readings are taken WITHOUT it (frames = false).
+    // Phase 7 (December 14, 2026): a frame is counted from the last frame drawn BEFORE the action (the listener runs for a moment first), so the time a click
+    // itself holds the window thread is part of the first frame, as the person sees it. Before, a freeze inside the click was invisible to this number.
+    // The second line says what held the window thread: the action's own code, the longest single piece of window-thread work, layout-and-draw passes,
+    // first-time compiling on the window thread, and memory collections (each one stops the window thread: ConcurrentGarbageCollection is off).
+    internal static int SlowFrames, MeasuredScenarios;
+    internal static double WorstFrame; internal static string WorstScenario = "";
+    private static readonly System.Reflection.PropertyInfo? OperationName = typeof(DispatcherOperation).GetProperty("Name", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+    // HUSH_PERF_ONLY=popup,Programs: measure only the actions whose name holds one of these words; the others still happen (so the window ends up in the same
+    // state) but are not timed and wait only a moment. For profiling one action without sitting through the whole run.
+    private static readonly string[]? only = Environment.GetEnvironmentVariable("HUSH_PERF_ONLY")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     private static void Measure(string name, Action begin, int milliseconds, bool frames = true)
     {
+        if (only is { Length: > 0 } && !only.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (frames) { begin(); Pump(Math.Min(milliseconds, 250)); }
+            return;
+        }
         var intervals = new List<double>();
+        var late = new List<string>();
         TimeSpan last = TimeSpan.MinValue;
+        var sinceBegin = new Stopwatch();
         void Rendering(object? sender, EventArgs e)
         {
             var now = ((RenderingEventArgs)e).RenderingTime;
             if (now == last) return; // WPF can raise the event twice for one frame
-            if (last != TimeSpan.MinValue) intervals.Add((now - last).TotalMilliseconds);
+            if (last != TimeSpan.MinValue && sinceBegin.IsRunning)
+            {
+                double interval = (now - last).TotalMilliseconds;
+                intervals.Add(interval);
+                if (interval > 33.4) late.Add($"{interval:0} ms at +{sinceBegin.ElapsedMilliseconds}");
+            }
             last = now;
         }
+        // HUSH_PERF_TRACE=<words>|<go file>: before this action, wait (pumping) until the go file exists, so a profiler can be attached for just this action.
+        if (Environment.GetEnvironmentVariable("HUSH_PERF_TRACE") is string trace && trace.Split('|') is [var words, var go] && name.Contains(words, StringComparison.OrdinalIgnoreCase))
+        {
+            Console.WriteLine($"TRACE READY {Environment.ProcessId}"); Console.Out.Flush();
+            while (!File.Exists(go)) Pump(100);
+        }
+        if (frames) { CompositionTarget.Rendering += Rendering; Pump(80); }
         using var me = Process.GetCurrentProcess();
         var cpuBefore = me.TotalProcessorTime;
         var threadsBefore = ThreadTimes(me);
+        (double Ms, string What) longest = (0, ""); double passes = 0; var opClock = new Stopwatch();
+        double layoutDoneAt = 0, longestLayout = 0;
+        EventHandler laidOut = (_, _) => layoutDoneAt = opClock.Elapsed.TotalMilliseconds;
+        DispatcherHookEventHandler started = (_, _) => { opClock.Restart(); layoutDoneAt = 0; };
+        DispatcherHookEventHandler done = (_, e) =>
+        {
+            double ms = opClock.Elapsed.TotalMilliseconds;
+            if (e.Operation.Priority == DispatcherPriority.Render) passes += ms;
+            if (ms > longest.Ms) { longest = (ms, e.Operation.Priority + " " + (ms > 4 ? OperationName?.GetValue(e.Operation) as string ?? "" : "")); longestLayout = layoutDoneAt; }
+        };
+        gcPauses?.Take();
+        var jit0 = System.Runtime.JitInfo.GetCompilationTime(currentThread: true); long methods0 = System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true);
+        int rows0 = VisibleRowsPanel.RowsCreated, measures0 = VisibleRowsPanel.Measures;
+        int gen0 = GC.CollectionCount(0), gen2 = GC.CollectionCount(2); long allocated0 = GC.GetAllocatedBytesForCurrentThread();
+        var host = Application.Current?.Windows.OfType<Window>().FirstOrDefault();
+        if (frames) { Dispatcher.CurrentDispatcher.Hooks.OperationStarted += started; Dispatcher.CurrentDispatcher.Hooks.OperationCompleted += done; if (host != null) host.LayoutUpdated += laidOut; }
         var clock = Stopwatch.StartNew();
-        if (frames) CompositionTarget.Rendering += Rendering;
+        sinceBegin.Start();
+        var pumpedBefore = pumped.Elapsed;
         begin();
+        double action = (clock.Elapsed - (pumped.Elapsed - pumpedBefore)).TotalMilliseconds;
         Pump(milliseconds);
-        if (frames) CompositionTarget.Rendering -= Rendering;
+        if (frames) { CompositionTarget.Rendering -= Rendering; Dispatcher.CurrentDispatcher.Hooks.OperationStarted -= started; Dispatcher.CurrentDispatcher.Hooks.OperationCompleted -= done; if (host != null) host.LayoutUpdated -= laidOut; }
         clock.Stop();
         me.Refresh();
         double cpu = (me.TotalProcessorTime - cpuBefore).TotalMilliseconds / clock.Elapsed.TotalMilliseconds * 100;
@@ -156,10 +211,43 @@ internal static class UiPerf
             var top = after.Select(pair => (Id: pair.Key, Ms: (pair.Value - (threadsBefore.TryGetValue(pair.Key, out var b) ? b : TimeSpan.Zero)).TotalMilliseconds)).Where(x => x.Ms >= 5).OrderByDescending(x => x.Ms).Take(5);
             Console.WriteLine("      threads: " + string.Join(", ", top.Select(x => $"{(x.Id == uiThreadId ? "UI" : x.Id.ToString())} {x.Ms:0} ms")));
         }
+        double worst = intervals.Count == 0 ? 0 : intervals.Max();
+        int slow = intervals.Count(f => f > 33.4);
         intervals.Sort();
         string frameText = !frames ? "" : intervals.Count == 0 ? "no frames drawn"
-            : $"{intervals.Count} frames, median {intervals[intervals.Count / 2]:0.0} ms, worst {intervals[^1]:0.0} ms, {intervals.Count(f => f > 33.4)} slower than 33 ms";
+            : $"{intervals.Count} frames, median {intervals[intervals.Count / 2]:0.0} ms, worst {worst:0.0} ms, {slow} slower than 33 ms";
         Console.WriteLine($"{name,-44} CPU {cpu,5:0.0}% of one core ({cpu / processors,4:0.00}% of the PC)   {frameText}");
+        if (!frames) return;
+        MeasuredScenarios++; SlowFrames += slow;
+        if (worst > WorstFrame) { WorstFrame = worst; WorstScenario = name; }
+        var (collections, paused, longestPause) = gcPauses?.Take() ?? (0, 0, 0);
+        double jit = (System.Runtime.JitInfo.GetCompilationTime(currentThread: true) - jit0).TotalMilliseconds; long methods = System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true) - methods0;
+        if (slow > 0 || Environment.GetEnvironmentVariable("HUSH_PERF_WHY") == "1")
+            Console.WriteLine($"      why: the action itself {action:0} ms; longest window-thread piece {longest.Ms:0} ms ({longest.What.Trim()}{(longestLayout > 0 ? $", layout done after {longestLayout:0} ms" : "")}); layout-and-draw passes {passes:0} ms; compiling {jit:0} ms ({methods} methods); "
+                + $"collections {GC.CollectionCount(0) - gen0} ({GC.CollectionCount(2) - gen2} full), paused {paused:0.0} ms in {collections}, longest {longestPause:0.0} ms; {(GC.GetAllocatedBytesForCurrentThread() - allocated0) / 1048576.0:N1} MB allocated"
+                + (late.Count > 0 ? "; late: " + string.Join(", ", late.Take(8)) : "") + (VisibleRowsPanel.Measures > measures0 ? $"; list rows built {VisibleRowsPanel.RowsCreated - rows0} in {VisibleRowsPanel.Measures - measures0} passes" : ""));
+    }
+
+    // Every pause the memory collector makes (the window thread stands still for each one), from the runtime's own events.
+    private static GcPauses? gcPauses;
+    private sealed class GcPauses : System.Diagnostics.Tracing.EventListener
+    {
+        private DateTime suspended;
+        private readonly List<double> pauses = [];
+        protected override void OnEventSourceCreated(System.Diagnostics.Tracing.EventSource source)
+        {
+            if (source.Name == "Microsoft-Windows-DotNETRuntime") EnableEvents(source, System.Diagnostics.Tracing.EventLevel.Informational, (System.Diagnostics.Tracing.EventKeywords)0x1);
+        }
+        protected override void OnEventWritten(System.Diagnostics.Tracing.EventWrittenEventArgs e)
+        {
+            if (e.EventName == null) return;
+            if (e.EventName.StartsWith("GCSuspendEEBegin", StringComparison.Ordinal)) suspended = e.TimeStamp;
+            else if (e.EventName.StartsWith("GCRestartEEEnd", StringComparison.Ordinal) && suspended != default) { lock (pauses) pauses.Add((e.TimeStamp - suspended).TotalMilliseconds); suspended = default; }
+        }
+        internal (int Count, double Total, double Longest) Take()
+        {
+            lock (pauses) { var result = (pauses.Count, pauses.Sum(), pauses.Count == 0 ? 0 : pauses.Max()); pauses.Clear(); return result; }
+        }
     }
 
     private static int RunOnWindowThread()
@@ -171,18 +259,30 @@ internal static class UiPerf
         Directory.CreateDirectory(fixture);
         try
         {
-            string old = Path.Combine(fixture, "old.tmp");
+            // The engine's one cleanup location is its own sub-folder, so the real-size list fixtures beside it are never scanned as junk.
+            string temp = Path.Combine(fixture, "temp"); Directory.CreateDirectory(temp);
+            string old = Path.Combine(temp, "old.tmp");
             File.WriteAllText(old, "synthetic");
             File.SetCreationTimeUtc(old, DateTime.UtcNow.AddDays(-10)); File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-10));
-            var engine = new CleanupEngine([new(fixture, "User temp", CleanupKind.Temp, TimeSpan.Zero)], dataDirectory: Path.Combine(fixture, "audit"));
+            var engine = new CleanupEngine([new(temp, "User temp", CleanupKind.Temp, TimeSpan.Zero)], dataDirectory: Path.Combine(fixture, "audit"));
+            // Phase 7: lists as long as a real PC's (the small test fakes hid what a long list costs), unless HUSH_PERF_SMALL=1 asks for the old small ones.
+            bool realSize = Environment.GetEnvironmentVariable("HUSH_PERF_SMALL") != "1";
+            if (realSize) InstallRealSizeLists(fixture);
+            gcPauses = new GcPauses();
             Console.WriteLine($"Before Hush loads anything:  {Memory()}");
             var app = new App(); app.InitializeComponent();
             Console.WriteLine($"After the shared styles:     {Memory()}");
             // HUSH_PERF_CORES=n: run on n logical processors only (an Intel i3 has 4 threads; the cores are also slower, so read times as a lower bound).
             if (int.TryParse(Environment.GetEnvironmentVariable("HUSH_PERF_CORES"), out int cores) && cores is > 0 and < 32) { using var self = Process.GetCurrentProcess(); self.ProcessorAffinity = (IntPtr)((1L << cores) - 1); Console.WriteLine($"EXPERIMENT: limited to {cores} logical processors"); }
             if (Environment.GetEnvironmentVariable("HUSH_PERF_SW") == "1") RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
-            // HUSH_PERF_GLASS=1: measure the Glass window (a test process is Layered otherwise) (a test process is Layered unless it asks).
-            WindowGlass.Forced = Environment.GetEnvironmentVariable("HUSH_PERF_GLASS") == "1" ? WindowLook.Glass : null;
+            // Phase 7: what the person gets by default: the Glass window on Windows 11 (HUSH_PERF_LAYERED=1 measures the old layered window) and animations at
+            // the display's own refresh rate (the app sets it in App.OnStartup, which a test process never runs).
+            WindowGlass.Forced = Environment.GetEnvironmentVariable("HUSH_PERF_LAYERED") == "1" || Environment.OSVersion.Version.Build < 22000 ? WindowLook.Layered : WindowLook.Glass;
+            // HUSH_PERF_HZ=59 (an experiment, Phase 7): animate at this rate instead, as a display that reports 59 Hz would make Hush do on this 60 Hz one.
+            if (int.TryParse(Environment.GetEnvironmentVariable("HUSH_PERF_HZ"), out int hz)) { System.Windows.Media.Animation.Timeline.DesiredFrameRateProperty.OverrideMetadata(typeof(System.Windows.Media.Animation.Timeline), new FrameworkPropertyMetadata { DefaultValue = (int?)hz }); Console.WriteLine($"EXPERIMENT: animations asked for {hz} frames a second"); }
+            else RefreshRate.Apply();
+            Console.WriteLine($"Animation rate: {RefreshRate.Applied} frames a second (fastest display: {RefreshRate.Fastest()} Hz). Concurrent collection: {(System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.Batch ? "off" : "on")}. "
+                + $"An accessibility client listening: {(System.Windows.Automation.Provider.AutomationInteropProvider.ClientsAreListening ? "yes (WPF then reports every change on screen to it, which costs window-thread time)" : "no")}.");
             var buildClock = Stopwatch.StartNew();
             var window = new MainWindow(engine, preferencesPath: AcceptedPreferences(fixture), updateFactory: () => new QuietClient())
             { ShowActivated = false, ShowInTaskbar = false };
@@ -213,6 +313,14 @@ internal static class UiPerf
             }
             WindowGlass.Forced = null;
             Console.WriteLine($"Window look: {WindowGlass.Active}");
+            // HUSH_PERF_NO_POPUP_SHADOW=1 (an experiment): the popups without their soft shadow, to see what the shadow costs while a popup fades in and out.
+            if (Environment.GetEnvironmentVariable("HUSH_PERF_NO_POPUP_SHADOW") == "1")
+            {
+                int stripped = 0;
+                void Strip(object node) { if (node is Border { Effect: System.Windows.Media.Effects.DropShadowEffect { BlurRadius: >= 30 } } plate) { plate.Effect = null; stripped++; } if (node is DependencyObject d) foreach (var child in LogicalTreeHelper.GetChildren(d)) Strip(child); }
+                Strip(window);
+                Console.WriteLine($"EXPERIMENT: {stripped} popup shadows removed");
+            }
             // HUSH_PERF_OPAQUE=1: the same window without per-pixel transparency (an experiment: how much of the cost is the layered window?).
             if (Environment.GetEnvironmentVariable("HUSH_PERF_OPAQUE") == "1") { window.AllowsTransparency = false; window.Background = Brushes.Black; Console.WriteLine("EXPERIMENT: window is NOT transparent"); }
             processors = UsableProcessors();
@@ -350,7 +458,9 @@ internal static class UiPerf
             {
                 // The window thread's longest pieces of work while Tweaks opens (each dispatcher operation timed), to find a frame over 33 ms.
                 var pieces = new List<(double Ms, string What)>(); var opClock = new Stopwatch();
-                DispatcherHookEventHandler started = (_, _) => opClock.Restart();
+                double layoutDoneAt = 0;
+        EventHandler laidOut = (_, _) => layoutDoneAt = opClock.Elapsed.TotalMilliseconds;
+        DispatcherHookEventHandler started = (_, _) => { opClock.Restart(); layoutDoneAt = 0; };
                 DispatcherHookEventHandler done = (_, e) => { double ms = opClock.Elapsed.TotalMilliseconds; if (ms > 8) pieces.Add((ms, e.Operation.Priority + " " + (e.Operation.GetType().GetProperty("Name", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(e.Operation) ?? ""))); };
                 Dispatcher.CurrentDispatcher.Hooks.OperationStarted += started; Dispatcher.CurrentDispatcher.Hooks.OperationCompleted += done;
                 var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
@@ -427,6 +537,7 @@ internal static class UiPerf
             Measure("Close About popup", () => Click(window, "CloseAboutButton"), 900);
             Measure("Open and close About again", () => { Click(window, "AboutButton"); Pump(500); Click(window, "CloseAboutButton"); }, 900);
 
+            if (realSize) MeasureRealSize(window);
             Pump(3000); // let tiered JIT settle, then read Home again
             Measure("Home, idle for 8 s (warmed up)", () => { }, 8000, frames: false);
             // The Morning / Evening switch on a shown window (every brush of the theme is replaced): the click itself blocks the window thread, then 320 ms of easing.
@@ -446,6 +557,7 @@ internal static class UiPerf
             Console.WriteLine($"After Hush's own trim (what happens a few seconds after it loses focus): {Memory()}");
             Click(window, "SettingsButton"); Pump(900);
             Console.WriteLine($"...and back in use (Settings opened again):      {Memory()}");
+            Console.WriteLine($"WHOLE RUN: {MeasuredScenarios} measured actions, {SlowFrames} frames slower than 33 ms, worst {WorstFrame:0.0} ms ({WorstScenario}). Collections: {GC.CollectionCount(0)} ({GC.CollectionCount(1)} gen 1, {GC.CollectionCount(2)} full), paused {GC.GetTotalPauseDuration().TotalMilliseconds:0} ms in all.");
             window.Close();
             return 0;
         }

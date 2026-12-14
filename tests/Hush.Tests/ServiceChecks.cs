@@ -13,6 +13,9 @@ internal static class ServiceChecks
         internal bool Admin = true;
         internal HashSet<string> Missing = new(StringComparer.OrdinalIgnoreCase);
         internal HashSet<string> Refuse = new(StringComparer.OrdinalIgnoreCase), StopFails = new(StringComparer.OrdinalIgnoreCase);
+        // Services whose own security settings leave administrators out (round 2): Windows refuses even administrator mode.
+        internal HashSet<string> Guarded = new(StringComparer.OrdinalIgnoreCase);
+        public bool? AdministratorsCanChange(string name) => !Guarded.Contains(name);
         internal List<string> Calls = [];
         internal Func<string, bool>? OnBeforeChange;
         internal bool HistoryExistedBeforeFirstChange;
@@ -28,6 +31,7 @@ internal static class ServiceChecks
             if (OnBeforeChange != null && Calls.Count == 0) HistoryExistedBeforeFirstChange = OnBeforeChange(name);
             Calls.Add($"set {name} {start}{(delayed ? " delayed" : "")}");
             if (Refuse.Contains(name)) { error = "Windows refused the change"; return false; }
+            if (Guarded.Contains(name)) { error = RealServiceSystem.RefusalReason(5, Admin, false); return false; }
             int index = All.FindIndex(info => info.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             All[index] = All[index] with { Start = start, Delayed = delayed };
             return true;

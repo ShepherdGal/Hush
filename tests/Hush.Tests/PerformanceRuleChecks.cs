@@ -35,8 +35,9 @@ internal static class PerformanceRuleChecks
         //     (transforms and opacity of pre-built shapes only: no opacity mask, no clip, no effect) with no effect on any ancestor.
         check(Only(new Regex(@"DesiredFrameRate|FrameInterval"), "UI/RefreshRate.cs") && Text(Path.Combine(source, "App.xaml.cs")).Contains("RefreshRate.Apply()"),
             "Rule: animations run at the monitor's own refresh rate, set in one place (RefreshRate) at start; nothing else sets or caps a frame rate");
-        check(RefreshRate.Clamp(165) == 165 && RefreshRate.Clamp(144) == 144 && RefreshRate.Clamp(1) == RefreshRate.Fallback && RefreshRate.Clamp(0) == RefreshRate.Fallback && RefreshRate.Fastest() is 0 or >= 24,
-            $"The refresh rate is read from the displays (this PC: {RefreshRate.Fastest()} Hz) and an unusable answer falls back to 60");
+        check(RefreshRate.Clamp(165) == 165 && RefreshRate.Clamp(144) == 144 && RefreshRate.Clamp(59) == 60 && RefreshRate.Clamp(119) == 120 && RefreshRate.Clamp(143) == 144
+            && RefreshRate.Clamp(164) == 165 && RefreshRate.Clamp(239) == 240 && RefreshRate.Clamp(50) == 50 && RefreshRate.Clamp(1) == RefreshRate.Fallback && RefreshRate.Clamp(0) == RefreshRate.Fallback && RefreshRate.Fastest() is 0 or >= 24,
+            $"The refresh rate is read from the displays (this PC: {RefreshRate.Fastest()} Hz), a rate one below a round one (59, 119, 143, 164, 239) counts as that one, and an unusable answer falls back to 60");
         check(new[] { "UI/ScanActivity.cs", "UI/ScanRadar.cs" }.All(file => !new Regex(@"OpacityMask|\.Clip\b|Clip =|Effect").IsMatch(Text(Path.Combine(source, file)))),
             "Rule: the scan cues (dust, radar) use no opacity mask, clip or effect: one transform or opacity animation per moving element");
         check(Text(Path.Combine(source, "MainWindow.xaml")).Contains(@"x:Name=""GlowUnderlay"" Width=""250"""),
@@ -48,8 +49,8 @@ internal static class PerformanceRuleChecks
         check(Only(new Regex(@"PreviewMouseWheel|MouseWheel\b"), "UI/SmoothScroll.cs", "MainWindow.xaml", "MainWindow.xaml.cs"), "Rule: mouse-wheel handling lives in SmoothScroll (no per-screen wheel code)");
         // 6. Transparent windows: the main and setup windows, the two popups. Anything else is a new layered window (each costs a full copy per frame).
         check(Only(new Regex(@"AllowsTransparency"), "MainWindow.xaml", "Setup/SetupWindow.xaml", "UI/HelpMark.cs", "UI/WindowGlass.cs"), "Rule: AllowsTransparency only on the app windows and the two popups (each layered window costs a copy of its pixels per frame)");
-        // 7. Nothing on the UI path may block: sleeps and waits belong to code that already runs on a worker (the engine, Windows tools), never in window code.
-        check(Only(new Regex(@"Thread\.Sleep|\.GetAwaiter\(\)\.GetResult\(\)|\.Wait\("), "Cleaning/CleanupEngine.cs", "Cleaning/SystemTools.cs", "SmartBoost/MemoryBooster.cs", "SmartBoost/ProcessManager.cs", "Admin/AdminMode.cs", "WindowsSettings/ServiceTuning.cs", "WindowsSettings/WindowsUpdateSwitch.cs", "Native/ToolRunner.cs"),
+        // 7. Nothing on the UI path may block: sleeps and waits belong to code that already runs on a worker (the engine, Windows tools), never in window code. Phase 8: the driver search waits for its side-by-side searches on its own worker thread (RunAlone).
+        check(Only(new Regex(@"Thread\.Sleep|\.GetAwaiter\(\)\.GetResult\(\)|\.Wait\("), "Cleaning/CleanupEngine.cs", "Cleaning/SystemTools.cs", "SmartBoost/MemoryBooster.cs", "SmartBoost/ProcessManager.cs", "Admin/AdminMode.cs", "WindowsSettings/ServiceTuning.cs", "WindowsSettings/WindowsUpdateSwitch.cs", "Native/ToolRunner.cs", "Tools/DriverUpdates.cs"),
             "Rule: no Thread.Sleep or blocking wait in window code (only the engine and Windows-tool classes, which run on a worker)");
         // 8. The popup/help marks are built when first shown, never per row.
         check(Text(Path.Combine(source, "UI", "HelpMark.cs")).Contains("EnsurePopup()") && !new Regex(@"private readonly Popup popup = new").IsMatch(Text(Path.Combine(source, "UI", "HelpMark.cs"))),

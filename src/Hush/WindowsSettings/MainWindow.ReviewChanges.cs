@@ -48,6 +48,14 @@ public partial class MainWindow
         bool admin = (plan == null || !windowsSettings.NeedsAdministrator(plan)) && (services.Count == 0 || serviceTuning.CanChange) && (tasks.Count == 0 || taskTuning.CanChange)
             && (!startup.Any(choice => choice.Candidate.NeedsAdministrator) || startupTuning.CanChangeAll) && tweaks.All(choice => Tweaks.CanChange(choice.State.Tweak));
         int total = (plan?.Changes.Count ?? 0) + services.Count + tasks.Count + startup.Count + tweaks.Count;
+        // Round 2 (December 14, 2026): turning a startup item off also stops it now, so the one confirmation names what runs right now (read-only, on a worker).
+        IReadOnlyList<StartupRunning> runningNow = [];
+        var startupOff = startup.Where(choice => !choice.WasOff).Select(choice => choice.Id).ToList();
+        if (startupOff.Count > 0)
+        {
+            try { runningNow = await Task.Run(() => startupTuning.RunningNow(startupOff)); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException) { runningNow = []; }
+        }
 
         var body = new StringBuilder();
         void Group(string heading, IEnumerable<string> lines)
@@ -66,6 +74,9 @@ public partial class MainWindow
         Group("Scheduled tasks to turn back on", tasks.Where(choice => choice.WasOff).Select(choice => choice.Title));
         Group("Stop starting with Windows", startup.Where(choice => !choice.WasOff).Select(choice => choice.Title));
         Group("Start with Windows again", startup.Where(choice => choice.WasOff).Select(choice => choice.Title));
+        Group("Closed now as well, because they are running", runningNow.Select(item => item.Line));
+        if (runningNow.Count > 0)
+            body.Append("Unsaved work in ").Append(runningNow.Count == 1 ? "it" : "these").Append(" is lost. Each app is asked to close first and ended only if it does not. Undo lets them start with Windows again but does not reopen them.\n\n");
         Group("Windows tweaks to apply", tweaks.Where(choice => !choice.WasOff).Select(choice => choice.Title));
         Group("Windows tweaks to switch back", tweaks.Where(choice => choice.WasOff).Select(choice => choice.Title));
         body.Append("Nothing is uninstalled or deleted. Hush saves every original setting first, and Undo puts them back.");

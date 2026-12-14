@@ -8,15 +8,46 @@ using Hush;
 // Fakes for winget, the disk check, the registry measurement and the Recycle Bin; temp folders only.
 internal static class SystemCareChecks
 {
+    // Phase 8: a small catalog. Two programs with updates, one held back (pinned), one up to date, and one the installer cannot match (found by name).
+    // Stuck: the installer says it finished but the version stays (a failed update must look like one). Refuse: the program is open.
     internal sealed class FakeUpdater : ISoftwareUpdater
     {
         public readonly List<string> Updated = [];
+        public readonly Dictionary<string, string> Versions = new() { ["Contoso.Editor"] = "1.0", ["Fabrikam.Player"] = "3.1", ["Woodgrove.Sync"] = "4.2", ["Tailspin.Clock"] = "1.0" };
+        private static readonly Dictionary<string, (string Name, string Newest)> Catalog = new()
+        {
+            ["Contoso.Editor"] = ("Contoso Editor", "2.0"), ["Fabrikam.Player"] = ("Fabrikam Player", "3.2"), ["Woodgrove.Sync"] = ("Woodgrove Sync", "5.0"), ["Tailspin.Clock"] = ("Tailspin Clock", "1.5"),
+        };
+        public readonly HashSet<string> Stuck = [], Refuse = [];
+        public int Lists, Lookups;
         public bool Available => true;
-        public Task<IReadOnlyList<AppUpdate>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<AppUpdate>>(
-            [new("Contoso Editor", "Contoso.Editor", "1.0", "2.0", "winget"), new("Fabrikam Player", "Fabrikam.Player", "3.1", "3.2", "winget")]);
-        // Hold: a test keeps an update running until it lets go (to see the rows progress bar mid-update).
+        public Task<IReadOnlyList<AppUpdate>> ListAsync(CancellationToken token)
+        {
+            Lists++;
+            return Task.FromResult<IReadOnlyList<AppUpdate>>([.. Catalog.Where(entry => entry.Key != "Woodgrove.Sync" && UpdateWords.Compare(Versions[entry.Key], entry.Value.Newest) < 0)
+                .Select(entry => new AppUpdate(entry.Value.Name, entry.Key, Versions[entry.Key], entry.Value.Newest, "winget", entry.Key == "Tailspin.Clock" ? UpdateKind.HeldBack : UpdateKind.Ready))]);
+        }
+        public Task<IReadOnlyList<InstalledApp>> InstalledAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<InstalledApp>>(
+            [new("Northwind Notes", "Northwind.Notes", "4.0", "", "winget"), new("Woodgrove Sync " + Versions["Woodgrove.Sync"], @"ARP\Machine\X64\Woodgrove", Versions["Woodgrove.Sync"], "", "")]);
+        public Task<AppUpdate?> FindByNameAsync(InstalledApp app, CancellationToken token)
+        {
+            Lookups++;
+            return Task.FromResult(UpdateWords.BareName(app.Name) == "Woodgrove Sync" && UpdateWords.Compare(app.Version, "5.0") < 0
+                ? new AppUpdate(app.Name, "Woodgrove.Sync", app.Version, "5.0", "winget", UpdateKind.ByName) : null);
+        }
+        public Task<UpdateNotes?> NotesAsync(AppUpdate update, CancellationToken token) =>
+            Task.FromResult<UpdateNotes?>(new(update.Id == "Contoso.Editor" ? ["Opens newer files.", "Fixes a rare crash."] : []));
+        public Task<string?> VersionNowAsync(AppUpdate update, CancellationToken token) => Task.FromResult<string?>(Versions.GetValueOrDefault(update.Id));
+        // Hold: a test keeps an update running until it lets go (to see the row's progress bar mid-update).
         public TaskCompletionSource? Hold;
-        public async Task<(bool Ok, string Message)> UpdateAsync(AppUpdate update, CancellationToken token) { if (Hold != null) await Hold.Task; Updated.Add(update.Id); return (true, "Updated to " + update.Available + "."); }
+        public async Task<UpdateResult> UpdateAsync(AppUpdate update, CancellationToken token)
+        {
+            if (Hold != null) await Hold.Task;
+            Updated.Add(update.Id);
+            if (Refuse.Contains(update.Id)) return new(false, UpdateWords.Of(UpdateWords.InUse));
+            if (!Stuck.Contains(update.Id)) Versions[update.Id] = update.Available;
+            return new(true, "Updated to " + update.Available + ".");
+        }
     }
 
     // Administrator mode as a test says it is; launching never happens (no permission prompt in a test).
@@ -31,19 +62,25 @@ internal static class SystemCareChecks
     internal sealed class FakeDrivers : IDriverUpdates
     {
         public readonly List<string> Installed = [];
+        public readonly HashSet<string> WithErrors = [];   // Windows Update says "succeeded with errors" for these
         public bool UpdateOff;
-        public Task<IReadOnlyList<DriverUpdate>> SearchAsync(CancellationToken token) => UpdateOff ? Task.FromException<IReadOnlyList<DriverUpdate>>(new WindowsUpdateOffException())
-            : Task.FromResult<IReadOnlyList<DriverUpdate>>(
-            [
+        public TaskCompletionSource? SearchHold;           // keeps the driver search running (programs must show first)
+        public async Task<IReadOnlyList<DriverUpdate>> SearchAsync(CancellationToken token)
+        {
+            if (SearchHold != null) await SearchHold.Task.WaitAsync(token);
+            if (UpdateOff) throw new WindowsUpdateOffException();
+            return [
                 new("bt-1", "Contoso - Bluetooth - 23.40.0.2", "Contoso Wireless Bluetooth", "Bluetooth", "Contoso", "23.40.0.2", "22.150.0.6", new DateTime(2026, 10, 3), 12_400_000),
                 new("gpu-1", "Fabrikam - Display - 32.0.101.6", "Fabrikam Graphics", "Graphics", "Fabrikam", "32.0.101.6", null, new DateTime(2026, 9, 18), 640_000_000),
-            ]);
+            ];
+        }
         public TaskCompletionSource? Hold;   // keeps an install running (Phase 4A: a driver install that has started must finish)
         public async Task<DriverInstallResult> InstallAsync(IReadOnlyList<DriverUpdate> chosen, IProgress<string>? progress, CancellationToken token)
         {
             if (Hold != null) await Hold.Task;
             Installed.AddRange(chosen.Select(driver => driver.UpdateId));
-            return new DriverInstallResult(chosen.Count, 0, true, chosen.ToDictionary(driver => driver.UpdateId, _ => "Installed"));
+            int bad = chosen.Count(driver => WithErrors.Contains(driver.UpdateId));
+            return new DriverInstallResult(chosen.Count - bad, bad, true, chosen.ToDictionary(driver => driver.UpdateId, driver => WindowsDriverUpdates.DriverOutcome(WithErrors.Contains(driver.UpdateId) ? 3 : 2, 0)));
         }
     }
 
@@ -52,7 +89,7 @@ internal static class SystemCareChecks
         public readonly List<string> Repairs = [];
         public Task<DiskCheckResult> CheckAsync(string drive, CancellationToken token) => Task.FromResult(new DiskCheckResult(true, true, "Windows found problems on this drive. A repair at the next restart can fix them.", ""));
         public Task<string?> ScheduleRepairAsync(string drive) { Repairs.Add(drive); return Task.FromResult<string?>(null); }
-        public Task<IReadOnlyList<DriveHealth>> HealthAsync() => Task.FromResult<IReadOnlyList<DriveHealth>>([new("Test SSD", "SSD", "Healthy")]);
+        public Task<IReadOnlyList<DriveHealth>> HealthAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<DriveHealth>>([new("Test SSD", "SSD", "Healthy", Letters: "Z")]);
     }
 
     internal sealed class FakeCompactor : IRegistryCompactor
@@ -74,11 +111,11 @@ internal static class SystemCareChecks
             var winget = new WingetUpdater();
             if (winget.Available)
             {
-                var (ok, message) = winget.UpdateAsync(new AppUpdate("Codex CLI", "OpenAI.Codex", "0.161.0", "0.171.0", "winget"), CancellationToken.None).GetAwaiter().GetResult();
+                var (ok, message, _) = winget.UpdateAsync(new AppUpdate("Codex CLI", "OpenAI.Codex", "0.161.0", "0.171.0", "winget"), CancellationToken.None).GetAwaiter().GetResult();
                 check(ok && asUser.Count == 1 && asUser[0].Contains("--id \"OpenAI.Codex\""), "An update Windows refuses from administrator mode (a program installed for your account) is run again as you: " + message);
                 WingetUpdater.IsElevated = () => false; asUser.Clear();
-                var (notOk, refused) = winget.UpdateAsync(new AppUpdate("Codex CLI", "OpenAI.Codex", "0.161.0", "0.171.0", "winget"), CancellationToken.None).GetAwaiter().GetResult();
-                check(!notOk && asUser.Count == 0 && refused.Contains("not permitted"), "Without administrator mode there is nothing to retry: the refusal is reported as it is");
+                var (notOk, refused, _) = winget.UpdateAsync(new AppUpdate("Codex CLI", "OpenAI.Codex", "0.161.0", "0.171.0", "winget"), CancellationToken.None).GetAwaiter().GetResult();
+                check(!notOk && asUser.Count == 0 && refused.Contains("8A15007D"), "Without administrator mode there is nothing to retry: the refusal is reported as it is");
             }
         }
         finally { WingetUpdater.Runner = oldRunner; WingetUpdater.UserRunner = oldUser; WingetUpdater.IsElevated = oldElevated; }
@@ -89,6 +126,31 @@ internal static class SystemCareChecks
         check(parsed.Count == 2 && parsed[0] is { Name: "Contoso Editor", Id: "Contoso.Editor", Version: "1.0", Available: "2.0", Source: "winget" } && parsed[1].Version == "3.1.4",
             $"winget's update table is read into name, id, versions and source ({parsed.Count})");
         check(WingetUpdater.ParseTable("No installed package found matching input criteria.").Count == 0, "No table means no updates");
+
+        // Phase 8: read everything the app installer prints. The second table (programs that "require explicit targeting") is kept as "updates itself".
+        string twoTables = table.Replace("2 upgrades available.\r\n", "") + "\r\nThe following packages have an upgrade available, but require explicit targeting for upgrade:\r\n"
+            + "Name           Id               Version Available Source\r\n------------------------------------------------------\r\nTailspin Chat  Tailspin.Chat    1.2     1.4       winget\r\n";
+        var both = WingetUpdater.ParseTable(twoTables);
+        check(both.Count == 3 && both[2] is { Id: "Tailspin.Chat", Available: "1.4", Kind: UpdateKind.OwnUpdater } && both[0].Kind == UpdateKind.Ready,
+            "The second table (programs that need explicit targeting) is read too, as programs that normally update themselves");
+        // What's new comes only from the catalog's own release notes: headings, bullets and links are cleaned; nothing is made up when there are none.
+        var notes = WingetUpdater.ParseNotes("Found X [X.X]\nVersion: 2.0\nRelease Notes:\n  Remarks\n  - Opens [newer files](https://example.invalid/n).\n  - Fixes a crash.\nRelease Notes Url: https://example.invalid\nTags:\n  a\n");
+        check(notes.Lines.SequenceEqual(["Opens newer files.", "Fixes a crash."]) && notes.First == "Opens newer files." && WingetUpdater.ParseNotes("Found X\nVersion: 2.0\nTags:\n  a").Lines.Count == 0,
+            "Release notes are read from the catalog only (cleaned of headings, bullets and links); a program without notes gets none: " + string.Join(" | ", notes.Lines));
+        // Matched by name: exactly one catalog program with the same name (without version or architecture) and a newer version.
+        var arp = new InstalledApp("Woodgrove Sync 4.2 (x64)", @"ARP\Machine\X64\Woodgrove", "4.2", "", "");
+        var found = WingetUpdater.ParseTables("Name            Id              Version\n------------------------------------------\nWoodgrove Sync  Woodgrove.Sync  5.0\nWoodgrove Sync Beta  Woodgrove.Beta  6.0\n");
+        var twins = WingetUpdater.ParseTables("Name            Id              Version\n------------------------------------------\nWoodgrove Sync  Woodgrove.Sync  5.0\nWoodgrove Sync  Other.Sync      5.1\n");
+        check(!arp.Matched && WingetUpdater.PickByName(arp, found) is { Id: "Woodgrove.Sync", Version: "4.2", Available: "5.0", Kind: UpdateKind.ByName }
+            && WingetUpdater.PickByName(arp, twins) == null && WingetUpdater.PickByName(arp with { Version = "5.0" }, found) == null,
+            "A program the installer could not match is matched by its bare name only when exactly one catalog program has it, and only with a newer version");
+        check(UpdateWords.Compare("1.21.442", "1.22.0") < 0 && UpdateWords.Compare("2.0", "2.0.0") == 0 && UpdateWords.Compare("07 OCT 2026", "1.0") == null && UpdateWords.BareName("Guitar version 4.0.1") == "Guitar",
+            "Versions compare by their numbers; a date or a word is never compared");
+        // One plain line per known outcome; "succeeded with errors" is not shown as installed.
+        check(UpdateWords.Of(UpdateWords.InUse).Contains("is open") && UpdateWords.Of(UpdateWords.RestartToFinish).StartsWith("Restart") && UpdateWords.Of(UpdateWords.NotApplicable).Contains("already the newest")
+            && UpdateWords.Of(UpdateWords.OtherInstaller).Contains("different kind of installer") && UpdateWords.Of(UpdateWords.Cancelled).Contains("needs you") && UpdateWords.Of(-1).Contains("installer failed")
+            && WindowsDriverUpdates.DriverOutcome(2, 0) == "Installed" && WindowsDriverUpdates.DriverOutcome(3, 0).StartsWith("Not fully installed") && WindowsDriverUpdates.DriverOutcome(4, unchecked((int)0x80240016)).Contains("another install"),
+            "Each known outcome has one plain line; a driver that installed with errors is not called installed");
 
         // Programs are grouped by what they are, not by the first letter (owner, November 20, 2026).
         var kinds = new (string Name, string Id, string Kind)[]
@@ -152,7 +214,6 @@ internal static class SystemCareChecks
             T Find<T>(string name) where T : class => (T)window.FindName(name);
             void Click(string name) => Find<Button>(name).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             string Text(string name) => Find<TextBlock>(name).Text;
-            string Badge(string name) => Find<StatusBadge>(name).Text;
             Click("ToolsButton");
             UiLayoutChecks.PumpUntil(() => !window.IsPageTransitioning); UiLayoutChecks.Wait(300);
             // The four system-care tools live under Apps, Storage, and Registry categories, not yet read, and nothing has run.
@@ -171,188 +232,137 @@ internal static class SystemCareChecks
             check(matched.TryGetValue("Mozilla Firefox", out var fox) && ReferenceEquals(fox.Icon, iconImage) && fox.Bytes == 300 && !matched.ContainsKey("Zed") && !matched.ContainsKey("Unknown Tool"),
                 "An update finds its installed program's own icon and size by name; short or unknown names keep the letter tile");
 
-            // Software updates (owner, November 20, 2026): Programs and one tab per device type that has a driver update, a smart summary, Hush installs.
-            Find<Expander>("ToolsUpdatesSection").IsExpanded = true;
-            UiLayoutChecks.PumpUntil(() => window.AppUpdateRows.Count == 2 && window.DriverUpdateRows.Count == 2);
-            // Owner, November 20, 2026: never blank while searching (mockup B): named steps tick off with what each found, then the steps leave.
-            var wait = Find<WaitSteps>("UpdatesWait");
-            UiLayoutChecks.PumpUntil(() => wait.Shown.Count == 2 && wait.Shown.All(step => step.State == "done"));
-            check(wait.Shown.Select(step => step.Title).SequenceEqual(["Your programs", "Drivers from Windows Update"])
-                && wait.Shown[0].Detail == "2 updates found" && wait.Shown[1].Detail == "2 driver updates found" && !wait.IsSpinning,
-                $"The search shows its steps ticking off with what each found ({string.Join(" | ", wait.Shown.Select(step => step.Title + ": " + step.Detail))})");
-            UiLayoutChecks.PumpUntil(() => !wait.IsVisible);
-            check(window.UpdateTabs.Select(tab => tab.Key).SequenceEqual(["Programs", "Graphics", "Bluetooth", "Store"]) && window.UpdateTabs.All(tab => tab.Count == (tab.Key == "Programs" ? "2" : tab.Key == "Store" ? "" : "1"))
-                && window.OpenUpdatesTab == "Programs" && !Find<Button>("UpdateSelectedButton").IsEnabled,
-                "The tabs are Programs, only the device types that have an update (in their fixed order), each with its count, and Store apps last with no count; nothing is ticked");
-            check(window.UpdatesSummaryShown == "4 updates ready · 2 programs, 2 drivers",
-                "The summary says that updates are ready, then only a short split (owner: the longer line was too cluttered): " + window.UpdatesSummaryShown);
-            var headlineRun = (System.Windows.Documents.Run)window.FindName("UpdatesHeadline"); var detailRun = (System.Windows.Documents.Run)window.FindName("UpdatesDetail");
-            check(headlineRun.Text == "4 updates ready" && headlineRun.FontWeight == FontWeights.SemiBold && headlineRun.Foreground is SolidColorBrush ready
-                && Find<TextBlock>("UpdatesSummary").Foreground is SolidColorBrush rest && ready.Color != rest.Color && detailRun.Text == " · 2 programs, 2 drivers",
-                "\"4 updates ready\" stands out in the accent color; the rest of the line is muted");
-            // The tabs have their own icon, and a count badge that is accent while something waits.
-            check(window.UpdateTabs.All(tab => tab.IconGeometry != null) && window.UpdateTabs.Where(tab => tab.Key != "Store").All(tab => tab.HasUpdates) && window.UpdateTabs.Select(tab => tab.IconGeometry).Distinct().Count() == 4,
-                "Every tab has an icon of its own (apps, monitor, Bluetooth, Store) and the update tabs an accent count badge");
-            // Phase 4G: Windows gives a desktop program no supported way to check Store apps, so the Store tab never pretends: one honest row opens the Store's page.
-            window.ShowUpdatesTab("Store");
-            string? openedPage = null; var previousOpener = MainWindow.LinkOpener; MainWindow.LinkOpener = url => openedPage = url;
-            try { Click("OpenStoreUpdatesButton"); } finally { MainWindow.LinkOpener = previousOpener; }
-            check(Find<FrameworkElement>("StoreUpdatesRow").Visibility == Visibility.Visible && Find<FrameworkElement>("UpdatesActionBar").Visibility == Visibility.Collapsed
-                && ((System.Collections.IEnumerable?)Find<ItemsControl>("UpdatesList").ItemsSource)?.Cast<object>().Any() != true && openedPage == "ms-windows-store://downloadsandupdates"
-                && Text("StoreUpdatesTitle").Contains("Store apps update in", StringComparison.Ordinal),
-                "The Store apps tab says plainly that the Store updates them and opens the Store's own updates page; nothing is checked or listed");
-            if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string storeTabShots)
+            // Software Updates (Phase 8, owner's pick, December 14, 2026): the calm hybrid inside the one card; programs first, drivers later; matched by name;
+            // an update counts only when its version changed; the list and Home's tile follow a run. All on fakes.
+            var restorePoints = new FakeRestorePoints(); var oldRestore = MainWindow.RestorePoints; MainWindow.RestorePoints = restorePoints;
+            string prefsPath = Path.Combine(fixture, "systemcare-ui", "preferences.json");
+            UpdateRow Row(string name) => window.AppUpdateRows.Cast<UpdateRow>().Concat(window.DriverUpdateRows).Concat(window.UpdatedNowRows).First(row => row.Name.StartsWith(name, StringComparison.Ordinal));
+            List<string> Heads() => window.UpdateLines.OfType<UpdateGroupHead>().Select(head => head.Title).ToList();
+            List<object> GroupOf(string title) => window.UpdateLines.SkipWhile(line => line is not UpdateGroupHead head || head.Title != title).Skip(1).TakeWhile(line => line is not UpdateGroupHead).ToList();
+            try
             {
-                window.ShowTool("Updates"); UiLayoutChecks.Wait(500); UiLayoutChecks.Layout(root, new Size(920, 820));
-                UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(storeTabShots, "tools-updates-store-dark.png"));
-            }
-            window.ShowUpdatesTab("Programs");
-            window.ShowTool("Updates"); UiLayoutChecks.Wait(250);
-            // Programs by kind (owner: "by kind of program, in a switch like Size | Name"), not by letters.
-            var programView = (System.ComponentModel.ICollectionView)Find<ItemsControl>("UpdatesList").ItemsSource;
-            check(window.UpdatesSort == "kind" && programView.Groups?.Cast<System.Windows.Data.CollectionViewGroup>().Select(group => group.Name as string).SequenceEqual(["Media", "Other"]) == true
-                && Find<FrameworkElement>("UpdatesSortBar").Visibility == Visibility.Visible,
-                "Programs start grouped by kind (Media, Other), with the Kind / Size / Name switch above the list");
-            // The sort-pill rule (owner, November 20, 2026): the switch is the top bar's pill at the LEFT of the list's top row, and Update selected sits on that
-            // same row at the right, level with it, so the bulk action is always in view.
-            {
-                var sortPill = Find<Border>("UpdatesSortBar"); var updateButton = Find<Button>("UpdateSelectedButton"); var bar = Find<FrameworkElement>("UpdatesActionBar");
-                UiLayoutChecks.Layout(root, new Size(920, 820));
-                var pillAt = sortPill.TranslatePoint(new Point(0, sortPill.ActualHeight / 2), bar); var buttonAt = updateButton.TranslatePoint(new Point(0, updateButton.ActualHeight / 2), bar);
-                check(sortPill.Style == (Style)Application.Current.FindResource("SortPill") && pillAt.X < 1 && buttonAt.X > bar.ActualWidth / 2
-                    && Math.Abs(pillAt.Y - buttonAt.Y) < 1 && Math.Abs(buttonAt.X + updateButton.ActualWidth - bar.ActualWidth) < 1,
-                    $"The sort pill sits at the left and Update selected at the right of one row, centered on the same line (pill {pillAt}, button {buttonAt}, row {bar.ActualWidth})");
-                // The same rule everywhere: every sort button in the XAML is a SegmentChoice of the top-bar pill, and no sort pill is placed in a right-hand column.
-                string sourceXaml = File.ReadAllText(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Hush", "MainWindow.xaml")));
-                var sortButtons = System.Text.RegularExpressions.Regex.Matches(sourceXaml, "<Button [^>]*Sort_Click\"[^>]*>").Select(match => match.Value).ToList();
-                var pills = System.Text.RegularExpressions.Regex.Matches(sourceXaml, "<Border [^>]*SortPill[^>]*>").Select(match => match.Value).ToList();
-                check(sortButtons.Count >= 6 && sortButtons.All(button => button.Contains("{StaticResource SegmentChoice}")) && pills.Count >= 2
-                    && pills.All(pill => !pill.Contains("Grid.Column") && !pill.Contains("HorizontalAlignment=\"Right\"")),
-                    $"Every sort switch is the top bar's pill at the left of its row ({sortButtons.Count} sort buttons, {pills.Count} pills)");
-            }
-            if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string programShots)
-            {
-                UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(programShots, "software-updates-programs-dark.png"));
-                window.ToggleTheme(); UiLayoutChecks.Wait(500); UiLayoutChecks.Layout(root, new Size(920, 820));
-                UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(programShots, "software-updates-programs-light.png"));
-                window.ToggleTheme(); UiLayoutChecks.Wait(500);
-            }
-            Click("UpdatesSortNameButton"); UiLayoutChecks.Wait(250);
-            check(window.UpdatesSort == "name" && ((System.ComponentModel.ICollectionView)Find<ItemsControl>("UpdatesList").ItemsSource) is { Groups: null or { Count: 0 } } flat
-                && flat.Cast<AppUpdateRow>().Select(row => row.Name).SequenceEqual(["Contoso Editor", "Fabrikam Player"]), "Name view is one flat A to Z list");
-            Click("UpdatesSortKindButton"); UiLayoutChecks.Wait(250);
-            var bluetoothTab = UiLayoutChecks.Descendants<Button>(Find<ItemsControl>("UpdateTabsList")).Single(button => (button.Tag as TweaksTab)?.Key == "Bluetooth");
-            bluetoothTab.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); UiLayoutChecks.Wait(200);
-            var shownDrivers = Find<ItemsControl>("UpdatesList").Items.Cast<object>().ToList();
-            check(window.OpenUpdatesTab == "Bluetooth" && shownDrivers.Count == 1 && shownDrivers[0] is DriverUpdateRow bt && bt.Name == "Contoso Wireless Bluetooth"
-                && bt.Detail.StartsWith("22.150.0.6 → 23.40.0.2 · Contoso · released 3 Oct 2026"),
-                "The Bluetooth tab lists its driver with the installed and new versions, the maker and the release date");
-            if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string updatesShots)
-            {
-                UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(updatesShots, "software-updates-dark.png"));
-                window.ToggleTheme(); UiLayoutChecks.Wait(500); UiLayoutChecks.Layout(root, new Size(920, 820));
-                UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(updatesShots, "software-updates-light.png"));
-                window.ToggleTheme(); UiLayoutChecks.Wait(500);
-            }
-            // Drivers need administrator mode: without it, Update offers the restart and installs nothing.
-            AdminMode.Elevation = new FixedElevation(false);
-            window.DriverUpdateRows.Single(row => row.Driver.Category == "Bluetooth").Checked = true;
-            check(Find<Button>("UpdateSelectedButton").IsEnabled, "Ticking a driver enables Update");
-            Click("UpdateSelectedButton"); UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible); UiLayoutChecks.Wait(340);
-            check(Text("ConsentTitle") == "Restart as administrator?" && drivers.Installed.Count == 0, "Without administrator mode a driver install asks to restart as administrator first");
-            Click("ConsentCancelButton"); UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility != Visibility.Visible); UiLayoutChecks.Wait(200);
-            // As administrator: one confirmation for the program and the driver together, then only the ticked ones.
-            AdminMode.Elevation = new FixedElevation(true);
-            window.AppUpdateRows[0].Checked = true;
-            check(Find<Button>("UpdateSelectedButton").Content?.ToString() == "Update 2", "Update counts every ticked update across the tabs");
-            Click("UpdateSelectedButton"); UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible); UiLayoutChecks.Wait(340);
-            check(Text("ConsentTitle") == "Update 1 program and 1 driver?", "Update asks first: " + Text("ConsentTitle"));
-            Click("ConsentConfirmButton");
-            UiLayoutChecks.PumpUntil(() => Text("UpdatesStatus").StartsWith("Updated 1 program"));
-            check(updater.Updated.SequenceEqual(["Contoso.Editor"]) && drivers.Installed.SequenceEqual(["bt-1"]) && window.AppUpdateRows[0].Detail.Contains("Updated to 2.0")
-                && Text("UpdatesStatus").Contains("Installed 1 driver") && Text("UpdatesStatus").Contains("Restart Windows"),
-                "Only the ticked program and driver are installed; the lines and the status say the result and that a restart finishes it");
-            // The Update button on a line (owner, November 20, 2026): a New chip on the right and a button of its own; it asks the same question and updates only that one.
-            Click("RefreshUpdatesButton"); UiLayoutChecks.PumpUntil(() => Find<Button>("RefreshUpdatesButton").IsEnabled); UiLayoutChecks.Wait(300);
-            UiLayoutChecks.Descendants<Button>(Find<ItemsControl>("UpdateTabsList")).Single(button => (button.Tag as TweaksTab)?.Key == "Programs")
-                .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); UiLayoutChecks.Wait(250);
-            var rowButtons = UiLayoutChecks.Descendants<Button>(Find<ItemsControl>("UpdatesList")).Where(button => button.Tag is AppUpdateRow).ToList();
-            check(rowButtons.Count == 2 && rowButtons.All(button => button.Content as string == "Update" && button.IsEnabled) && window.AppUpdateRows.All(row => row.NewVisibility == Visibility.Visible),
-                "Every program line has its own Update button and a New chip");
-            int updatedBefore = updater.Updated.Count;
-            rowButtons.Single(button => ((AppUpdateRow)button.Tag).Name == "Fabrikam Player").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-            UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible); UiLayoutChecks.Wait(340);
-            check(Text("ConsentTitle") == "Update 1 program?", "A line's Update button asks first: " + Text("ConsentTitle"));
-            updater.Hold = new TaskCompletionSource();
-            Click("ConsentConfirmButton");
-            // Owner, November 20, 2026: a line that downloads and updates shows a bar that eases toward full, and completes only when the update is done.
-            var fabrikamRow = window.AppUpdateRows.Single(row => row.Name == "Fabrikam Player");
-            UiLayoutChecks.PumpUntil(() => fabrikamRow.FillState == "working"); UiLayoutChecks.Wait(400);
-            var updateBar = UiLayoutChecks.Descendants<Border>(Find<ItemsControl>("UpdatesList")).Single(border => border.Name == "UpdateProgress" && border.DataContext == fabrikamRow);
-            double midway = EasedProgress.Shown(updateBar);
-            var otherBar = UiLayoutChecks.Descendants<Border>(Find<ItemsControl>("UpdatesList")).Single(border => border.Name == "UpdateProgress" && border.DataContext is AppUpdateRow { Name: "Contoso Editor" });
-            check(updateBar.IsVisible && midway is > 0 and < EasedProgress.WorkingCeiling && !otherBar.IsVisible && fabrikamRow.Detail.Contains("downloading and updating"),
-                $"While a program updates, its line shows an easing bar that never claims to be finished ({midway:P0} after 0.4 s); other lines show none");
-            updater.Hold.SetResult(); updater.Hold = null;
-            UiLayoutChecks.PumpUntil(() => updater.Updated.Count > updatedBefore && Find<Button>("RefreshUpdatesButton").IsEnabled && Text("UpdatesStatus").StartsWith("Updated 1 program"));
-            UiLayoutChecks.PumpUntil(() => !updateBar.IsVisible);
-            check(fabrikamRow.FillState == "done" && Math.Abs(EasedProgress.Shown(updateBar) - 1) < 0.001, "When the update is done the bar completes, then fades away");   // (the status still holds the earlier run's text until this one ends)
-            var fabrikam = window.AppUpdateRows.Single(row => row.Name == "Fabrikam Player"); var contoso = window.AppUpdateRows.Single(row => row.Name == "Contoso Editor");
-            check(updater.Updated.Skip(updatedBefore).SequenceEqual(["Fabrikam.Player"]) && fabrikam.Succeeded && fabrikam.NewVisibility == Visibility.Collapsed && fabrikam.DoneVisibility == Visibility.Visible
-                && !contoso.Succeeded && contoso.NewVisibility == Visibility.Visible && window.UpdatesSummaryShown.StartsWith("3 updates ready"),
-                "Only that program was updated: its chip says Updated, the others still wait, and the summary counts what is left: " + window.UpdatesSummaryShown);
-            // Phase 4A (owner's picks): during a run each row's own button is its Cancel. "Skip" takes a waiting one out; "Stop after this" lets the program that
-            // is updating finish (never a half-updated program) and skips the rest; a driver install that has started shows no Cancel and says it must finish.
-            Click("RefreshUpdatesButton"); UiLayoutChecks.PumpUntil(() => Find<Button>("RefreshUpdatesButton").IsEnabled); UiLayoutChecks.Wait(300);
-            var runPrograms = window.AppUpdateRows.OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-            var runDriver = window.DriverUpdateRows.First();
-            int updatedAtStart = updater.Updated.Count, installedAtStart = drivers.Installed.Count;
-            updater.Hold = new TaskCompletionSource();
-            _ = window.RunUpdatesAsync(runPrograms, [runDriver]);
-            UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible); UiLayoutChecks.Wait(340);
-            Click("ConsentConfirmButton");
-            UiLayoutChecks.PumpUntil(() => runPrograms[0].FillState == "working");
-            check(runPrograms[0].ButtonText == "Stop after this" && runPrograms[0].CanPress && runPrograms[1].ButtonText == "Skip" && runDriver.ButtonText == "Skip"
-                && !Find<Button>("UpdatesStopButton").IsVisible,
-                "While programs update, the updating row offers Stop after this and every waiting row offers Skip (the Cancel is on the rows, not at the bottom)");
-            if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string runShots)
-            {
-                UiLayoutChecks.Wait(600); UiLayoutChecks.Layout(root, new Size(920, 820));
-                UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(runShots, "tools-updates-running-dark.png"));
-            }
-            window.StopOrSkipUpdate(runDriver);
-            window.StopOrSkipUpdate(runPrograms[0]);
-            check(runDriver.Skipped && runPrograms[0].ButtonText == "Stopping after this" && !runPrograms[0].CanPress && runPrograms[1].ButtonText == "Update",
-                "Skip takes a waiting update out at once; Stop after this answers at once and the other waiting rows stop offering Skip");
-            updater.Hold.SetResult(); updater.Hold = null;
-            UiLayoutChecks.PumpUntil(() => Find<Button>("RefreshUpdatesButton").IsEnabled);
-            check(updater.Updated.Skip(updatedAtStart).SequenceEqual([runPrograms[0].Update.Id]) && drivers.Installed.Count == installedAtStart
-                && runPrograms[1].Detail.Contains("skipped") && Text("UpdatesStatus").Contains("skipped") && Text("UpdatesStatus").Contains("stopped"),
-                "The program that was updating finished; the rest were not started, and the lines and the status say so: " + Text("UpdatesStatus"));
-            drivers.Hold = new TaskCompletionSource();
-            _ = window.RunUpdatesAsync([], [runDriver]);
-            UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible); UiLayoutChecks.Wait(340);
-            Click("ConsentConfirmButton");
-            UiLayoutChecks.PumpUntil(() => runDriver.FillState == "working");
-            check(Find<MustFinishLine>("UpdatesMustFinish").Shown.Contains("must finish") && !runDriver.CanPress,
-                "A driver install that has started offers no Cancel and says in one line that it must finish");
-            if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string driverShots)
-            {
-                UiLayoutChecks.Descendants<Button>(Find<ItemsControl>("UpdateTabsList")).FirstOrDefault(button => (button.Tag as TweaksTab)?.Key != "Programs")?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-                UiLayoutChecks.Wait(600); UiLayoutChecks.Layout(root, new Size(920, 820));
-                UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(driverShots, "tools-updates-driver-mustfinish-light.png"));
-            }
-            drivers.Hold.SetResult(); drivers.Hold = null;
-            UiLayoutChecks.PumpUntil(() => Find<Button>("RefreshUpdatesButton").IsEnabled);
-            check(Find<MustFinishLine>("UpdatesMustFinish").Shown.Length == 0 && drivers.Installed.Count == installedAtStart + 1, "When the driver install ends the line goes away");
+                AdminMode.Elevation = new FixedElevation(true);
+                drivers.SearchHold = new();
+                window.ShowTool("Updates"); Find<Expander>("ToolsUpdatesSection").IsExpanded = true; UiLayoutChecks.Wait(200);
+                UiLayoutChecks.PumpUntil(() => window.AppUpdateRows.Count == 4 && window.UpdatesHeadShown.Contains("drivers"));
+                check(window.DriverUpdateRows.Count == 0 && window.UpdatesBusy && Find<WaitSteps>("UpdatesWait").Shown.Select(step => step.Title).SequenceEqual(["Your programs", "Programs matched by name", "Drivers from Windows Update"])
+                    && Row("Contoso Editor").State == UpdateState.Ready && window.UpdateLines.Contains(Row("Contoso Editor")),
+                    "Programs show as soon as the app installer answers, while drivers are still being looked for on their own line: " + window.UpdatesHeadShown);
+                drivers.SearchHold.SetResult(); drivers.SearchHold = null;
+                UiLayoutChecks.PumpUntil(() => !window.UpdatesBusy && window.DriverUpdateRows.Count == 2); UiLayoutChecks.Wait(200);
 
-            Click("UpdatesSortNameButton"); Click("UpdatesSortKindButton");
-            // Windows Update off: drivers can't be checked, and the card offers to turn it back on (no trip to another page).
-            drivers.UpdateOff = true;
-            Click("RefreshUpdatesButton"); UiLayoutChecks.PumpUntil(() => Find<Button>("RefreshUpdatesButton").IsEnabled); UiLayoutChecks.Wait(100);
-            check(Text("UpdatesStatus").Contains("Windows Update is off") && Find<FrameworkElement>("DriversUpdateOnButton").Visibility == Visibility.Visible
-                && window.UpdateTabs.Select(tab => tab.Key).SequenceEqual(["Programs", "Store"]), "With Windows Update off the card says so and offers to turn it back on right here");
-            drivers.UpdateOff = false;
+                // The calm groups, in order, all inside the tool's one card; the matched-by-name program has a Check badge and nothing is ticked for the person.
+                var woodgrove = Row("Woodgrove Sync");
+                check(Heads().SequenceEqual(["Ready to update", "Needs you", "Matched by name", "Up to date"]) && GroupOf("Matched by name").SequenceEqual([woodgrove])
+                    && woodgrove is { ByName: true, BadgeText: "Check", BadgeTone: BadgeTone.Check, PrimaryText: "Same program, update" } && woodgrove.From == "4.2" && woodgrove.To == "5.0"
+                    && GroupOf("Needs you").SequenceEqual([Row("Tailspin Clock")]) && Row("Tailspin Clock").BadgeText == "Held back"
+                    && GroupOf("Ready to update").Count == 4 && window.UpdateLines.OfType<UpToDatePair>().Any(pair => pair.Left.Name == "Northwind Notes"),
+                    "Ready to update, Needs you (held back), Matched by name (badge Check) and Up to date, in that order: " + string.Join(", ", Heads()));
+                check(Find<Border>("ToolFocusCard").IsAncestorOf(Find<ItemsControl>("UpdatesList")) && Find<Border>("ToolFocusCard").IsAncestorOf(Find<FrameworkElement>("UpdatesHead"))
+                    && Find<Border>("ToolFocusCard").IsAncestorOf(Find<FrameworkElement>("StoreUpdatesRow")) && Find<ItemsControl>("UpdatesList").ItemsPanel.LoadContent() is VisibleRowsPanel,
+                    "Everything (head, list, Store apps line) lives inside the tool's one card, and the list builds only the rows on screen");
+                // What changed: only the maker's own notes; a plain line when there are none.
+                UiLayoutChecks.PumpUntil(() => Row("Fabrikam Player").NewsLine != "Reading what changed…");
+                check(Row("Contoso Editor") is { NewsLine: "Opens newer files.", NewsTone: "text", NotesLinkVisibility: Visibility.Visible } && Row("Fabrikam Player") is { NewsLine: "The maker did not say what changed.", NewsTone: "faint", NotesLinkVisibility: Visibility.Collapsed },
+                    "Each row says what changed from the maker's own notes, or that the maker did not say");
+                check(Preferences.Load(prefsPath).AppUpdatesCount == 5 && window.UpdatesWaiting == 5 && Find<Button>("UpdateAllButton").Content as string == "Update all ready (4)",
+                    "Home's App updates tile counts what waits (held back excluded); Update all ready counts only the Ready group: " + Find<Button>("UpdateAllButton").Content);
+                if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string updatesShots)
+                {
+                    UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(updatesShots, "software-updates-dark.png"));
+                    window.ToggleTheme(); UiLayoutChecks.Wait(500); UiLayoutChecks.Layout(root, new Size(920, 820));
+                    UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(updatesShots, "software-updates-light.png"));
+                    Find<ScrollViewer>("ToolsScroll").ScrollToEnd(); UiLayoutChecks.Wait(900); UiLayoutChecks.Layout(root, new Size(920, 820));
+                    UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(updatesShots, "software-updates-end-light.png"));
+                    window.ToggleTheme(); UiLayoutChecks.Wait(500); UiLayoutChecks.Layout(root, new Size(920, 820));
+                    UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(updatesShots, "software-updates-end-dark.png"));
+                    Find<ScrollViewer>("ToolsScroll").ScrollToHome(); UiLayoutChecks.Wait(600);
+                }
+                UiLayoutChecks.Layout(root, new Size(920, 820));
+                var card = Find<Border>("ToolFocusCard"); var allButton = Find<Button>("UpdateAllButton");
+                double right = allButton.TranslatePoint(new Point(allButton.ActualWidth, 0), card).X;
+                check(right <= card.ActualWidth - 8 && Find<TextBlock>("UpdatesSay").ActualWidth > 80, $"The head's buttons stay inside the card (right edge {right:0} of {card.ActualWidth:0})");
+
+                // A run: Contoso really updates; Fabrikam's installer says it finished but the version stays, so it is NOT counted as updated.
+                updater.Stuck.Add("Fabrikam.Player");
+                int listsBefore = updater.Lists;
+                var run = window.RunUpdatesAsync([(AppUpdateRow)Row("Contoso Editor"), (AppUpdateRow)Row("Fabrikam Player")], []);
+                UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible); UiLayoutChecks.Wait(340);
+                check(Text("ConsentTitle") == "Update 2 programs?" && Text("ConsentText").Contains("restore point first"), "Update asks first and says a restore point comes first: " + Text("ConsentText"));
+                Click("ConsentConfirmButton");
+                UiLayoutChecks.PumpUntil(() => run.IsCompleted && !window.UpdatesBusy); UiLayoutChecks.Wait(200);
+                var fabrikam = Row("Fabrikam Player"); var contoso = Row("Contoso Editor");
+                check(restorePoints.Created.Count == 1 && contoso.State == UpdateState.Done && window.UpdatedNowRows.Contains(contoso) && contoso.From == "1.0" && contoso.To == "2.0"
+                    && window.UpdateLines.OfType<UpdateSubHead>().Any(head => head.Title == "Updated just now") && !window.AppUpdateRows.Contains(contoso),
+                    "A restore point came first; the updated program moved to Up to date, Updated just now, still saying 1.0 → 2.0");
+                check(fabrikam is { State: UpdateState.Failed, BadgeText: "Not updated", BadgeTone: BadgeTone.Risk, PrimaryText: "Try again", NewsTone: "warn" } && fabrikam.NewsLine.Contains("still 3.1")
+                    && GroupOf("Needs you").Contains(fabrikam) && Text("UpdatesStatus").Contains("1 not updated"),
+                    "A failed update is plain to see: a Risk badge Not updated, the reason, Try again, under Needs you: " + fabrikam.NewsLine);
+                check(updater.Lists > listsBefore && Preferences.Load(prefsPath).AppUpdatesCount == 4 && window.UpdatesWaiting == 4,
+                    "After the run the list asked again by itself and Home's tile went down to what still waits");
+                // The program is open: one plain line. Then Try again works once it can be updated.
+                updater.Stuck.Clear(); updater.Refuse.Add("Fabrikam.Player");
+                _ = window.RunUpdatesAsync([(AppUpdateRow)fabrikam], [], asked: true);
+                UiLayoutChecks.PumpUntil(() => !window.UpdatesBusy); UiLayoutChecks.Wait(100);
+                check(fabrikam.State == UpdateState.Failed && fabrikam.NewsLine.Contains("is open"), "An installer that finds the program open says so in one line: " + fabrikam.NewsLine);
+                updater.Refuse.Clear();
+                _ = window.RunUpdatesAsync([(AppUpdateRow)fabrikam], [], asked: true);
+                UiLayoutChecks.PumpUntil(() => !window.UpdatesBusy && fabrikam.State == UpdateState.Done); UiLayoutChecks.Wait(100);
+                check(window.UpdatedNowRows.Contains(fabrikam) && Preferences.Load(prefsPath).AppUpdatesCount == 3, "Try again updates it and the tile follows");
+
+                // Skip this version and Never update: kept in settings, shown under Not updated by Hush, with Undo.
+                window.HoldUpdate(woodgrove, never: true);
+                check(woodgrove.State == UpdateState.Never && Preferences.Load(prefsPath).UpdateNever.Contains("Woodgrove.Sync") && window.UpdateLines.OfType<UpdateSubHead>().Any(head => head.Title == "Not updated by Hush")
+                    && window.UpdateLines.OfType<UpToDatePair>().Any(pair => pair.Left.UndoKey == "Woodgrove.Sync" || pair.Right?.UndoKey == "Woodgrove.Sync") && Preferences.Load(prefsPath).AppUpdatesCount == 2,
+                    "Never update this program is remembered and listed under Not updated by Hush with Undo");
+                window.UndoUpdateHold("Woodgrove.Sync");
+                check(woodgrove.State == UpdateState.Ready && Preferences.Load(prefsPath).UpdateNever.Count == 0, "Undo puts it back");
+
+                // Stop after this / Skip on the rows, and a driver install that has started must finish.
+                updater.Versions["Contoso.Editor"] = "1.0"; updater.Versions["Fabrikam.Player"] = "3.1";
+                Click("RefreshUpdatesButton"); UiLayoutChecks.PumpUntil(() => !window.UpdatesBusy && window.AppUpdateRows.Count == 4); UiLayoutChecks.Wait(200);
+                var runPrograms = window.AppUpdateRows.Where(row => row.Name is "Contoso Editor" or "Fabrikam Player").OrderBy(row => row.Name, StringComparer.Ordinal).ToList();
+                var runDriver = window.DriverUpdateRows.First();
+                int updatedAtStart = updater.Updated.Count, installedAtStart = drivers.Installed.Count;
+                updater.Hold = new();
+                _ = window.RunUpdatesAsync(runPrograms, [runDriver], asked: true);
+                UiLayoutChecks.PumpUntil(() => runPrograms[0].State == UpdateState.Updating && runPrograms[0].RunText == "Stop after this");
+                check(runPrograms[1].RunText == "Skip" && runDriver.RunText == "Skip" && runPrograms[0].BarVisibility == Visibility.Visible && runPrograms[1].WaitingVisibility == Visibility.Visible,
+                    "While a run installs, the updating row offers Stop after this and the waiting rows Skip");
+                window.StopOrSkipUpdate(runDriver); window.StopOrSkipUpdate(runPrograms[0]);
+                updater.Hold.SetResult(); updater.Hold = null;
+                UiLayoutChecks.PumpUntil(() => !window.UpdatesBusy); UiLayoutChecks.Wait(200);
+                check(updater.Updated.Skip(updatedAtStart).SequenceEqual([runPrograms[0].Update.Id]) && drivers.Installed.Count == installedAtStart && Text("UpdatesStatus").Contains("stopped"),
+                    "The program that was updating finished; the rest were not started, and the status says so: " + Text("UpdatesStatus"));
+                // A driver that "succeeded with errors" is not shown as installed; the batch must finish once it starts.
+                var gpu = window.DriverUpdateRows.Single(row => row.Driver.UpdateId == "gpu-1");
+                drivers.WithErrors.Add("gpu-1"); drivers.Hold = new();
+                _ = window.RunUpdatesAsync([], [gpu], asked: true);
+                UiLayoutChecks.PumpUntil(() => gpu.State == UpdateState.Updating);
+                check(Find<MustFinishLine>("UpdatesMustFinish").Shown.Contains("must finish") && !gpu.CanRun, "A driver install that has started shows why it must finish and offers no stop");
+                drivers.Hold.SetResult(); drivers.Hold = null;
+                UiLayoutChecks.PumpUntil(() => !window.UpdatesBusy);
+                check(gpu is { State: UpdateState.Failed, BadgeText: "Not updated" } && gpu.NewsLine.StartsWith("Not fully installed") && Find<MustFinishLine>("UpdatesMustFinish").Shown.Length == 0,
+                    "A driver that installed with errors is Not updated, with Windows' reason in plain words: " + gpu.NewsLine);
+                drivers.WithErrors.Clear();
+
+                // Without administrator mode drivers wait under Needs you with Restart as administrator; Windows Update off is said and offered back on.
+                AdminMode.Elevation = new FixedElevation(false);
+                Click("RefreshUpdatesButton"); UiLayoutChecks.PumpUntil(() => !window.UpdatesBusy); UiLayoutChecks.Wait(100);
+                check(window.DriverUpdateRows.Count > 0 && window.DriverUpdateRows.All(row => row.State is UpdateState.NeedsAdmin or UpdateState.Failed && GroupOf("Needs you").Contains(row))
+                    && window.DriverUpdateRows.Any(row => row.PrimaryText == "Restart as administrator"),
+                    "Without administrator mode the drivers wait under Needs you with Restart as administrator");
+                drivers.UpdateOff = true;
+                Click("RefreshUpdatesButton"); UiLayoutChecks.PumpUntil(() => !window.UpdatesBusy); UiLayoutChecks.Wait(100);
+                check(Text("UpdatesStatus").Contains("Windows Update is off") && Find<FrameworkElement>("DriversUpdateOnButton").Visibility == Visibility.Visible && window.DriverUpdateRows.Count == 0,
+                    "With Windows Update off the card says so and offers to turn it back on right here");
+                drivers.UpdateOff = false;
+                // The honest Store apps line: Hush does not check them and opens the Store's own page.
+                string? openedPage = null; var previousOpener = MainWindow.LinkOpener; MainWindow.LinkOpener = page => openedPage = page;
+                try { Click("OpenStoreUpdatesButton"); } finally { MainWindow.LinkOpener = previousOpener; }
+                check(Find<FrameworkElement>("StoreUpdatesRow").Visibility == Visibility.Visible && openedPage == "ms-windows-store://downloadsandupdates", "The Store apps line opens the Store's own updates page");
+            }
+            finally { MainWindow.RestorePoints = oldRestore; }
 
             // Duplicates.
             var dup = Find<Expander>("ToolsDuplicatesSection"); dup.IsExpanded = true; UiLayoutChecks.Wait(200);
@@ -372,17 +382,30 @@ internal static class SystemCareChecks
 
             // Disk check.
             var diskCard = Find<Expander>("ToolsDiskSection"); diskCard.IsExpanded = true;
-            UiLayoutChecks.PumpUntil(() => Text("DiskHealthText").Contains("Healthy"));
-            check(Find<FrameworkElement>("DiskHealthRow").IsVisible && Badge("DiskHealthChip") == "Healthy" && window.DiskRows.Count == 1 && !Find<WaitSteps>("DiskWait").IsVisible,
-                "Disk check opens with drive health in friendly words and a chip, and one card per drive (owner, November 20, 2026)");
-            var checkButton = UiLayoutChecks.Descendants<Button>(Find<ItemsControl>("DiskDrivesList")).First();
-            checkButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-            UiLayoutChecks.PumpUntil(() => Find<Button>("DiskRepairButton").Visibility == Visibility.Visible);
-            if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string diskShots) { UiLayoutChecks.Wait(300); UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(diskShots, "disk-check-dark.png")); }
-            check(Text("DiskStatus").Contains("found problems") && window.DiskRows[0].State == "problems" && window.DiskRows[0].Chip == "Problems found", "A check with problems offers a repair at the next restart");
+            UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("DiskTop").IsVisible);
+            var diskRow = window.DiskRows.Single();
+            check(Text("DiskSay") == "Your drive looks fine." && diskRow.Word == "Healthy" && diskRow.Line == "Nothing to do." && !Find<WaitSteps>("DiskWait").IsVisible
+                && !Find<FrameworkElement>("DiskDetails").IsVisible && new[] { "DiskStatus", "DiskSummary", "DiskHealthRow" }.All(name => window.FindName(name) == null),
+                "Disk check (round 2, pick A): one top line, one card per drive with one badge and one line, details closed, each result said once");
+            var mixed = new[] { new DiskDriveRow(new(@"C:\", "C")) { Health = new("a", "SSD", "Healthy") }, new DiskDriveRow(new(@"D:\", "Data (D:)")) { Health = new("b", "HDD", "Warning") }, new DiskDriveRow(new(@"E:\", "E")) };
+            check(MainWindow.DiskSummaryWords(mixed) == ("1 of 3 drives look fine.", "Data (D:) needs a look.") && mixed[2].Word == "Not reported" && mixed[2].FactsNote.Length > 0,
+                "The top line counts only drives that report fine and names the one that needs a look");
+            UiLayoutChecks.Descendants<Button>(Find<ItemsControl>("DiskDrivesList")).First().RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("DiskDetails").IsVisible);
+            check(diskRow.Selected && window.DiskOpenRow == diskRow && diskRow.File == "" && Find<Button>("DiskCheckButton").IsVisible, "Details opens one panel for that drive with its file check");
+            Click("DiskCheckButton");
+            UiLayoutChecks.PumpUntil(() => Find<Button>("DiskRepairButton").IsVisible);
+            if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string diskShots)
+            {
+                UiLayoutChecks.Wait(300); UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(diskShots, "disk-check-dark.png"));
+                window.ToggleTheme(); UiLayoutChecks.Wait(500); UiLayoutChecks.Layout(root, new Size(920, 820)); UiLayoutChecks.Save(root, new Size(920, 820), Path.Combine(diskShots, "disk-check-light.png"));
+                window.ToggleTheme(); UiLayoutChecks.Wait(500);
+            }
+            check(diskRow.File == "errors" && diskRow.FileBadge == "File errors found" && diskRow.Line.Contains("repair") && diskRow.Word == "Healthy", "A file check with errors offers a repair at the next restart; the drive's own report stays its badge");
             Click("DiskRepairButton"); UiLayoutChecks.PumpUntil(() => Find<FrameworkElement>("ConsentOverlay").Visibility == Visibility.Visible); UiLayoutChecks.Wait(340);
             Click("ConsentConfirmButton");
             UiLayoutChecks.PumpUntil(() => disk.Repairs.Count == 1);
+            check(diskRow.File == "booked" && diskRow.FileText.Contains("next time"), "After the repair is booked, Details says so once");
             check(disk.Repairs.Single() == "Z:\\", "The repair is scheduled only after asking");
 
             UiLayoutChecks.Layout(root, new Size(920, 820));

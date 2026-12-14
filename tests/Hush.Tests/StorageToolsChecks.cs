@@ -80,10 +80,10 @@ internal static class StorageToolsChecks
                 && rules.Classify(Path.Combine(root, "Beta")).Kind == SpaceKind.Yours,
                 "Space Map badges: inside a cleaned place = Hush can clean this, holding one = open to see, Windows/programs = leave, the rest = your files");
             check(new SpaceMapRules([], []).Classify(Path.Combine(Path.GetPathRoot(root)!, "pagefile.sys"), isFile: true).Kind == SpaceKind.System, "A .sys file at a drive root is Windows' own");
-            var health = WindowsDiskCheck.ParseHealth("Disk One|SSD|Healthy|34|3|0|1200\nDisk Two|HDD|Warning||||\n");
-            check(health.Count == 2 && health[0].Numbers == "34 °C · 3 % worn · 0 read errors · 1,200 hours used".Replace(",", System.Globalization.CultureInfo.CurrentCulture.NumberFormat.NumberGroupSeparator)
+            var health = WindowsDiskCheck.ParseHealth("Disk One|SSD|Healthy|34|3|0|1200|cd\nDisk Two|HDD|Warning||||\n");
+            check(health.Count == 2 && health[0].Holds(@"D:\") && !health[0].Holds(@"E:\") && !health[1].Holds(@"C:\") && health[0].Numbers == "34 °C · 3 % worn · 0 read errors · 1,200 hours used".Replace(",", System.Globalization.CultureInfo.CurrentCulture.NumberFormat.NumberGroupSeparator)
                 && !health[1].HasNumbers && DiskHealthWords.Of("Warning").Word == "Worth a look" && DiskHealthWords.Of("Unhealthy").Tone == BadgeTone.Risk && DiskHealthWords.Of("Healthy").Tone == BadgeTone.Good,
-                "Disk health is said in plain words with what to do, and the few numbers Windows gives");
+                "Disk health is said in plain words with what to do, the few numbers Windows gives, and which drive letters each disk holds");
             check(RealDriveOptimizeSystem.TrimSaid("VERBOSE: Performing pass 1:\nVERBOSE: Retrim:  100% complete.\n", "C").StartsWith("Done", StringComparison.Ordinal)
                 && DriveOptimizeRow.LastTrimNote(new(@"C:\", "C", "", DriveMediaKind.Ssd, 1, 1, "") { LastTrim = DateTime.Now.AddDays(-2) }).Contains("changes little", StringComparison.Ordinal),
                 "SSD Trim says when Windows last did it and answers plainly, never with a made-up figure");

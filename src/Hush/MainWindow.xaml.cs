@@ -89,7 +89,8 @@ public partial class MainWindow : Window
         this.windowsSettings = windowsSettings ?? WindowsSettingsService.Create();
         this.startupApps = startupApps ?? new StartupAppsService(StartupLocations.Default);
         // Settings > Startup: the Run/folder entries (above), tasks and services through the same systems the Tasks and Services cards use (fakes in tests).
-        startupTuning = new StartupTuning(this.startupApps, tasks, services, TaskHistoryDirectory ?? Path.Combine(dataFolder, "Windows settings"), startupLocked ?? StartupLockedPlacesDefault?.Invoke());
+        // Round 2: the same process manager as Open apps, so turning a startup item off also closes it now (asked first, ended only if it does not close).
+        startupTuning = new StartupTuning(this.startupApps, tasks, services, TaskHistoryDirectory ?? Path.Combine(dataFolder, "Windows settings"), startupLocked ?? StartupLockedPlacesDefault?.Invoke(), this.processManager);
         boostController = new SmartBoostController(engine);
         settingsPath = preferencesPath ?? Path.Combine(CleanupEngine.DataDirectory, "settings.json");
         toolsDataFolder = dataFolder;   // Tools: backups and logs beside the settings file, like the histories above
@@ -1145,6 +1146,13 @@ public partial class MainWindow : Window
         Set("AccentSelectedBrush", light ? "#EBFFFFFF" : "#31" + edgeHex);
         Set("AccentSelectedEdgeBrush", light ? "#40" + tintHex : "#52" + edgeHex);
         Set("SoftAccentBrush", light ? "#14" + accentHex : "#14" + tintHex);
+        // The Follow bar (Round 3): level one's pill and its edge, and level two's softer pill. Opaque, so the three pieces of a moving pill overlap
+        // without a seam; mixed to sit like the header's tab pill on the glass (the mockup's values).
+        string followPill = light ? "#FFFFFF" : Blend("0E1828", tintHex, 0.22);
+        Set("FollowPillBrush", followPill);
+        Set("FollowPillEdgeBrush", light ? Blend("FFFFFF", accentHex, 0.30) : Blend(followPill.TrimStart('#'), edgeHex, 0.34));
+        Set("FollowSubBrush", light ? "#FFFFFF" : Blend("0E1828", tintHex, 0.20));
+        Set("TrayThumbBrush", light ? "#1C" + accentHex : "#26" + edgeHex);
 
         // Updated 2026-11-25 Buttons: B Soft primary (vertical gradient + light edge + bottom-only underglow) and A Flat quiet (flat tinted glass, no glow).
         ThemePalette.SetLinear(resources, "PrimaryFillBrush", new Point(0, 0), new Point(0, 1), [swatch.PrimaryTop(light), swatch.PrimaryBottom(light)], animate);
@@ -1186,11 +1194,20 @@ public partial class MainWindow : Window
         ApplyThemeSwitch(animate);
         // Every tab list's text color is read from the theme, so each one is told (the Tools rail and sub-tabs were missed, which left their text
         // in the Evening colors after a switch to Morning).
-        foreach (var tab in tweaksTabs.Concat(updateTabs).Concat(toolRail).Concat(toolSubTabsByCategory.Values.SelectMany(list => list))
+        foreach (var tab in tweaksTabs.Concat(toolRail).Concat(toolSubTabsByCategory.Values.SelectMany(list => list))
             .Concat(startupTabs).Concat(extensionTabs).Concat(programsViews).Concat(changeTabs)) tab.ThemeChanged();
         ThemeButton.ToolTip = light ? "Switch to Evening" : "Switch to Morning";
         ThemeButton.SetValue(System.Windows.Automation.AutomationProperties.NameProperty, light ? "Morning theme. Switch to Evening" : "Evening theme. Switch to Morning");
         if (!busy) ApplyPrimaryAppearance(CanClean && items.Count > 0);
+    }
+
+    // An opaque mix of two RRGGBB colours (share = how much of the second), as "#RRGGBB".
+    private static string Blend(string baseHex, string tintHex, double share)
+    {
+        static int Part(string hex, int at) => Convert.ToInt32(hex.Substring(at, 2), 16);
+        string mixed = "#";
+        for (int at = 0; at < 6; at += 2) mixed += ((int)Math.Round(Part(baseHex, at) + (Part(tintHex, at) - Part(baseHex, at)) * share)).ToString("X2", System.Globalization.CultureInfo.InvariantCulture);
+        return mixed;
     }
 
     private void About_Click(object sender, RoutedEventArgs e)

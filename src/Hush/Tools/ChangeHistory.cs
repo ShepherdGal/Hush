@@ -35,6 +35,7 @@ internal static class ChangeKinds
         ("Programs", "Removed", "Programs"),
         ("Registry", "Registry", "Registry"),
         ("Extensions", "Extensions", ProgramKinds.Browsers),
+        ("Network", "Network", "Network"),
     ];
 
     internal static string IconOf(string kind) => All.FirstOrDefault(k => k.Key == kind).Icon ?? "Tweaks";

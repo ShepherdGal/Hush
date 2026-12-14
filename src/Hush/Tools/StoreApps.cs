@@ -28,7 +28,23 @@ internal static class StoreAppRules
         : WindowsParts.Any(part => familyName.StartsWith(part, StringComparison.OrdinalIgnoreCase)) ? "Windows uses it to install and update apps"
         : neededByAnother ? "Another app needs it"
         : null;
+
+    // Round 2 (owner's pick A, December 14, 2026: "grouped by what you would do"): the extras Windows puts on a new PC that anyone can take off and get back
+    // from the Store any time (package family names, Windows' identifiers, never shown). Everything else not left alone is "You may want to keep these":
+    // only the person knows what they use, so Hush ticks nothing and suggests nothing beyond this written list.
+    internal static readonly string[] ExtraParts =
+    [
+        "Microsoft.BingWeather_", "Microsoft.BingNews_", "Microsoft.GetHelp_", "Microsoft.Getstarted_", "Microsoft.MicrosoftSolitaireCollection_",
+        "Microsoft.WindowsFeedbackHub_", "Microsoft.WindowsMaps_", "Microsoft.People_", "Microsoft.Microsoft3DViewer_", "Microsoft.MixedReality.Portal_",
+    ];
+
+    internal static StoreGroup GroupOf(StoreApp app) =>
+        app.LeaveReason != null ? StoreGroup.Leave
+        : ExtraParts.Any(part => app.FullName.StartsWith(part, StringComparison.OrdinalIgnoreCase)) ? StoreGroup.Extra
+        : StoreGroup.Keep;
 }
+
+internal enum StoreGroup { Extra, Keep, Leave }
 
 internal interface IStoreAppSystem
 {
@@ -36,6 +52,8 @@ internal interface IStoreAppSystem
     Task<string?> UninstallAsync(StoreApp app);   // null on success, otherwise one plain sentence
     Task<string?> ResetAsync(StoreApp app);
     string? End(StoreApp app);
+    // Which of these apps have a program running now (their full names): one pass over the running programs, read when the tool opens.
+    IReadOnlySet<string> RunningNow(IReadOnlyList<StoreApp> apps);
 }
 
 internal sealed class WindowsStoreAppSystem : IStoreAppSystem
@@ -151,5 +169,22 @@ internal sealed class WindowsStoreAppSystem : IStoreAppSystem
             }
         }
         return ended == 0 ? "It was not running." : null;
+    }
+
+    public IReadOnlySet<string> RunningNow(IReadOnlyList<StoreApp> apps)
+    {
+        var known = apps.Where(app => app.InstallPath.Length >= 4).ToList();
+        var running = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (known.Count == 0) return running;
+        foreach (var process in Process.GetProcesses())
+        {
+            using (process)
+            {
+                string? path = WindowsProcessManager.PathOf(process.Id);
+                if (path == null) continue;
+                foreach (var app in known) if (LeftoverPlaces.IsInside(path, app.InstallPath)) running.Add(app.FullName);
+            }
+        }
+        return running;
     }
 }

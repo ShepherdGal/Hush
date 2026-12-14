@@ -34,6 +34,7 @@ public partial class MainWindow
         ["Programs"] = "Restore puts back what was removed, from Hush's backup.",
         ["Registry"] = "Restore imports a full copy of the registry back.",
         ["Extensions"] = "A copy of each removed add-on is kept; Show copy opens it.",
+        ["Network"] = "Undo puts back the DNS setting a connection had before Hush switched it.",
     };
 
     private void Changes_Expanded(object sender, RoutedEventArgs e)
@@ -145,6 +146,9 @@ public partial class MainWindow
                 list.Add(new("Startup", item.Id, item.Title, "No longer starts with Windows", startupTimes.TryGetValue(item.Id, out var when) ? when : null, "Undo"));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Security.SecurityException) { }
+        // Round 2: DNS switched by Repair > Network, with the setting saved before the first switch.
+        foreach (var saved in NetDnsHistory.LoadAll())
+            list.Add(new("Network", saved.AdapterId, "DNS on " + saved.AdapterName, "Switched by Hush · was " + NetworkPath.Describe(new DnsSetting(saved.Automatic, saved.V4, saved.V6)), saved.When, "Undo"));
         return list;
     }
 
@@ -254,6 +258,9 @@ public partial class MainWindow
                 case "Extensions":
                     ProgramStarter(WindowsTool.Explorer, $"\"{entry.Key}\"");
                     return;
+                case "Network":
+                    await UndoDnsAsync(entry.Key);   // asks first, like the Undo in Repair > Network
+                    break;
             }
         }
         finally { changesBusy = false; }

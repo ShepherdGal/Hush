@@ -75,24 +75,27 @@ internal sealed class WindowsDriverUpdates : IDriverUpdates
         dynamic updateSession = session = Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.Session", throwOnError: true)!)!;
         updateSession.ClientApplicationID = "Hush";
         const string query = "IsInstalled=0 and Type='Driver' and IsHidden=0";
+        // Phase 8 (December 14, 2026): the sources are asked side by side, not one after another, so the slowest one sets the wait.
+        object Ask(int selection, string service)
+        {
+            dynamic searcher = updateSession.CreateUpdateSearcher();
+            if (selection != 0) searcher.ServerSelection = selection;
+            if (service.Length > 0) searcher.ServiceID = service;
+            return searcher.Search(query);
+        }
+        var first = Task.Run(() => Ask(0, ""));
+        // The further sources are a bonus: one that fails (offline, not allowed by a policy) is skipped and the others still count.
+        var extras = new[] { (SearchWindowsUpdate, ""), (SearchOthers, MicrosoftUpdateService) }
+            .Select(source => Task.Run(() => source.Item2.Length > 0 && !MicrosoftUpdateIsOn() ? null : (object?)Ask(source.Item1, source.Item2))).ToArray();
         var results = new List<dynamic>();
-        dynamic first = updateSession.CreateUpdateSearcher();
-        try { results.Add(first.Search(query)); }
+        try { results.Add(first.GetAwaiter().GetResult()); }
         catch (COMException ex) when (ex.HResult is ServiceDisabled or UpdateServiceNotRunning) { throw new WindowsUpdateOffException(); }
         catch (COMException ex) { throw new DriverSearchException(ex.HResult); }
-        // The further sources are a bonus: one that fails (offline, not allowed by a policy) is skipped and the others still count.
-        foreach (var (selection, service) in new[] { (SearchWindowsUpdate, ""), (SearchOthers, MicrosoftUpdateService) })
+        foreach (var extra in extras)
         {
             if (token.IsCancellationRequested) break;
-            if (service.Length > 0 && !MicrosoftUpdateIsOn()) continue;
-            try
-            {
-                dynamic searcher = updateSession.CreateUpdateSearcher();
-                searcher.ServerSelection = selection;
-                if (service.Length > 0) searcher.ServiceID = service;
-                results.Add(searcher.Search(query));
-            }
-            catch (COMException) { }
+            try { if (extra.GetAwaiter().GetResult() is { } result) results.Add(result); }
+            catch (Exception ex) when (ex is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
         }
         var installed = InstalledDrivers.Read();
         var list = new List<DriverUpdate>();
@@ -158,13 +161,33 @@ internal sealed class WindowsDriverUpdates : IDriverUpdates
         int ok = 0, failed = 0;
         for (int i = 0; i < order.Count; i++)
         {
-            int code = (int)result.GetUpdateResult(i).ResultCode;   // 2 succeeded, 3 succeeded with errors, 4 failed, 5 aborted
-            bool good = code is 2 or 3;
+            dynamic one = result.GetUpdateResult(i);
+            int code = (int)one.ResultCode;   // 2 succeeded, 3 succeeded with errors, 4 failed, 5 aborted
+            int error = 0; try { error = (int)one.HResult; } catch (Exception ex) when (ex is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
+            // Phase 8: only a clean success counts as Installed; "succeeded with errors" is not shown as installed.
+            bool good = code == 2;
             if (good) ok++; else failed++;
-            messages[order[i]] = good ? "Installed" : code == 5 ? "Stopped" : "Not installed";
+            messages[order[i]] = DriverOutcome(code, error);
         }
         return new DriverInstallResult(ok, failed, (bool)result.RebootRequired, messages);
     }, token, TimeSpan.FromMinutes(30));
+
+    // One plain line for a driver's install result (Windows Update's result code and error). "Installed" only for a clean success.
+    internal static string DriverOutcome(int code, int error) => code switch
+    {
+        2 => "Installed",
+        3 => "Not fully installed: Windows Update reported errors. Try again.",
+        5 => "Stopped before it finished.",
+        _ => error switch
+        {
+            unchecked((int)0x80240016) => "Not installed: another install is running. Try again when it ends.",
+            unchecked((int)0x80070005) => "Not installed: Windows refused. It needs administrator mode.",
+            unchecked((int)0x80070070) or unchecked((int)0x80240038) => "Not installed: there is not enough free space.",
+            unchecked((int)0x8024402C) or unchecked((int)0x80244022) or unchecked((int)0x80072EE7) => "Not installed: Windows Update could not be reached. Check the internet.",
+            0 => "Not installed: Windows Update gave no reason.",
+            _ => $"Not installed: Windows Update error 0x{error:X8}.",
+        },
+    };
 
     private static string Text(Func<object?> read) { try { return read() as string ?? ""; } catch (Exception) { return ""; } }
 

@@ -22,7 +22,16 @@ internal static class RefreshRate
         Timeline.DesiredFrameRateProperty.OverrideMetadata(typeof(Timeline), new FrameworkPropertyMetadata { DefaultValue = (int?)Applied });
     }
 
-    internal static int Clamp(int hz) => hz is >= 24 and <= Highest ? hz : Fallback;
+    // Phase 7 (December 14, 2026): Windows reports a rate rounded down, so a 59.94 Hz screen says 59, a 143.9 Hz one 143. Asked for 59, WPF works out a new
+    // animation value only 59 times a second on a screen that shows about 60, so one frame a second repeats the one before (a small hitch the eye can catch in a
+    // moving glide). The usual rates one below a round one are taken as that round one. This was not visible in the frame-time measuring here (a 60 Hz screen,
+    // asked for 59, drew 367 frames against 372 in the same 5 s scene), so it rests on the arithmetic; asking for the true rate costs nothing.
+    private static readonly int[] RoundRates = [60, 75, 90, 100, 120, 144, 165, 240];
+    internal static int Clamp(int hz)
+    {
+        if (hz is < 24 or > Highest) return Fallback;
+        return RoundRates.Contains(hz + 1) ? hz + 1 : hz;
+    }
 
     // The fastest current refresh rate among the attached displays (1 and 0 mean "the hardware default" to Windows: ignored).
     internal static int Fastest()

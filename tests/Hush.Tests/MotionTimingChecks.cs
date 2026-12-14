@@ -18,6 +18,13 @@ internal static class MotionTimingChecks
             && Motion.TooltipDelayMilliseconds == 500 && Motion.PressMilliseconds == 100 && Motion.PressScale == 0.97 && Motion.SpringMilliseconds == 600,
             "The motion family's values are the approved ones");
 
+        // Phase 7: a popup's shadow is drawn once from a small blurred plate (not blurred every frame of the fade); it must look like the whole-plate blur.
+        var popupShadow = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 40, ShadowDepth = 14, Direction = 270, Opacity = 0.4, Color = System.Windows.Media.Colors.Black };
+        popupShadow.Freeze();
+        var shadowDiffs = new[] { ("#14213A", 520.0, 600.0, 1.0), ("#FFFFFF", 520.0, 600.0, 1.75), ("#14213A", 460.0, 300.0, 1.25) }
+            .Select(c => PopupShadow.DifferenceFromWholeBlur(popupShadow, new CornerRadius(22), (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString(c.Item1)!, c.Item2, c.Item3, c.Item4)).ToList();
+        check(shadowDiffs.All(diff => diff <= 2), $"A popup's shadow drawn once matches the plate blurred whole (largest difference per colour channel: {string.Join(", ", shadowDiffs)} of 255)");
+
         // The spring (owner, November 20, 2026, "lively", then "a bit too strong"): about 4-5 % past the new place, a barely visible bounce back, settled at the end.
         var curve = Enumerable.Range(0, 601).Select(step => Motion.Spring.Ease(step / 600.0)).ToList();
         double peak = curve.Max(); int peakAt = curve.IndexOf(peak);
