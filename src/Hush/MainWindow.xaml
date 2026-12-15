@@ -196,22 +196,27 @@
       </Button>
       <DataTemplate.Triggers><DataTrigger Binding="{Binding Open}" Value="True"><Setter TargetName="Label" Property="Foreground" Value="{DynamicResource HeadingBrush}"/><Setter TargetName="Icon" Property="Stroke" Value="{DynamicResource TealTextBrush}"/></DataTrigger></DataTemplate.Triggers>
     </DataTemplate>
-    <!-- The Follow bar (Round 3, owner's pick "Follow", December 14, 2026; UI/FollowBar.cs): ONE glass container with two levels. Level one looks like the
-         header's tab bar: each tab is as wide as its icon and name plus equal padding, the open one sits on a pill (34 DIP, radius 17) with an accent
-         underline. Level two is slimmer and lighter (26 DIP tabs, radius 13, 12.5 text): the open tab's tools, Startup's sources, or the tab's plain line,
-         right under the open tab and sliding along with it on the selection spring. Nested corners: container 22, level one 17, level two 13. A tab shows no
-         count (it is in the tab's spoken name and on the Overview). -->
-    <Style x:Key="FollowBarFrame" TargetType="Border">
+    <!-- The Follow bar (Round 3, owner's pick "Follow", December 14, 2026; UI/FollowBar.cs). Round 4 (owner's pick A, December 15, 2026, a clickable mockup,
+         after "still not the same"): each level is its OWN capsule copied from the header: level one = the header tab bar (BarTrack:
+         glass, 1 edge, padding 3, corner 20; pill 32 DIP, 14 Medium, 16 DIP icons), level two = the Simple | Expert bar (SmallBarTrack: padding 2, corner 16;
+         pill 26 DIP, 13 Medium, 14 DIP icons), 8 DIP below, centred under the chosen tab as far as it fits, sliding with it. The pill is the header's own
+         (AccentSelectedBrush + AccentSelectedEdgeBrush). Corners are concentric: 16 + 3 + 1 = 20, 13 + 2 + 1 = 16 (the design rules, "One selection look").
+         A tab shows no count (it is in the tab's spoken name and on the Overview). -->
+    <Style x:Key="BarTrack" TargetType="Border">
       <Setter Property="Background" Value="{DynamicResource GlassBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource GlassEdgeBrush}"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="22"/>
-      <Setter Property="Padding" Value="5"/>
-      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="CornerRadius" Value="20"/>
+      <Setter Property="Padding" Value="3"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
     </Style>
-    <ItemsPanelTemplate x:Key="FollowTabsPanel"><local:StretchTabs ItemPadding="16" PillBrush="{DynamicResource FollowPillBrush}" PillEdge="{DynamicResource FollowPillEdgeBrush}" MarkBrush="{DynamicResource TealTextBrush}"/></ItemsPanelTemplate>
+    <Style x:Key="SmallBarTrack" TargetType="Border" BasedOn="{StaticResource BarTrack}">
+      <Setter Property="CornerRadius" Value="16"/>
+      <Setter Property="Padding" Value="2"/>
+    </Style>
+    <ItemsPanelTemplate x:Key="FollowTabsPanel"><local:StretchTabs ItemPadding="18" PillBrush="{DynamicResource AccentSelectedBrush}" PillEdge="{DynamicResource AccentSelectedEdgeBrush}"/></ItemsPanelTemplate>
     <DataTemplate x:Key="FollowTabTemplate">
-      <Button Click="Rail_Select" Tag="{Binding}" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" Padding="0" Height="34" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip="{Binding Hint}" AutomationProperties.Name="{Binding SpokenName}">
+      <Button Click="Rail_Select" Tag="{Binding}" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" Padding="0" Height="32" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip="{Binding Hint}" AutomationProperties.Name="{Binding SpokenName}">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <Path x:Name="Icon" Data="{Binding RailIcon}" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="16" Height="16" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center"/>
           <TextBlock x:Name="Label" Text="{Binding Label}" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
@@ -225,13 +230,13 @@
         </DataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
-    <!-- Level two: the open tab's tools as small text-sized tabs on a soft, borderless pill. -->
-    <ItemsPanelTemplate x:Key="FollowSubPanel"><local:StretchTabs ItemPadding="12" PillBrush="{DynamicResource FollowSubBrush}"/></ItemsPanelTemplate>
+    <!-- Level two: the open tab's tools in the Simple | Expert size, the same pill. -->
+    <ItemsPanelTemplate x:Key="FollowSubPanel"><local:StretchTabs ItemPadding="13" PillBrush="{DynamicResource AccentSelectedBrush}" PillEdge="{DynamicResource AccentSelectedEdgeBrush}"/></ItemsPanelTemplate>
     <DataTemplate x:Key="FollowSubTemplate">
       <Button Click="IconTab_Select" Tag="{Binding}" Style="{StaticResource TextButton}" local:Motion.MouseOnly="True" Padding="0" Height="26" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip="{Binding Hint}" AutomationProperties.Name="{Binding SpokenName}">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <local:GlyphIcon x:Name="Icon" Data="{Binding IconGeometry}" Stroke="{DynamicResource MutedBrush}" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,5,0"/>
-          <TextBlock x:Name="Label" Text="{Binding Label}" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+          <Path x:Name="Icon" Data="{Binding IconGeometry}" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,6,0"/>
+          <TextBlock x:Name="Label" Text="{Binding Label}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
           <TextBlock x:Name="CountText" Text="{Binding Count}" Visibility="{Binding BadgeVisible}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FaintBrush}" Margin="5,1,0,0" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
           <Ellipse Width="5" Height="5" Fill="{DynamicResource TealTextBrush}" Margin="5,1,0,0" VerticalAlignment="Center" Visibility="{Binding StagedDot}"/>
         </StackPanel>
@@ -247,7 +252,7 @@
     </DataTemplate>
     <!-- Level two's plain line, where a tab has no tools. -->
     <Style x:Key="FollowLine" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="FontSize" Value="13"/>
       <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="Margin" Value="12,0"/>
@@ -545,14 +550,14 @@
                 <TextBlock x:Name="JunkTileLabel" Text="Junk found" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
               </StackPanel>
             </Button>
-            <Button x:Name="StartupTile" Click="StartupTile_Click" ToolTip="Programs that start with Windows. Click to manage them." AutomationProperties.Name="Startup items">
+            <Button x:Name="StartupTile" Click="StartupTile_Click" ToolTip="Apps that start when you sign in and are on now. Click to manage them." AutomationProperties.Name="Startup apps on">
               <StackPanel>
                 <Grid>
                   <Path Width="20" Height="20" Stretch="None" Data="M10,3 L10,9 M6.3,5.6 A6,6 0 1 0 13.7,5.6" Stroke="{DynamicResource TealTextBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Left"/>
                   <Ellipse x:Name="StartupTileDot" Width="8" Height="8" HorizontalAlignment="Right" VerticalAlignment="Center" Fill="{DynamicResource FaintBrush}" Visibility="Hidden"/>
                 </Grid>
                 <TextBlock Margin="0,6,0,0" FontSize="28" FontWeight="Light" Foreground="{DynamicResource HeadingBrush}" Typography.NumeralAlignment="Tabular"><Run x:Name="StartupTileValue" Text="—"/><Run x:Name="StartupTileUnit" Text="" FontSize="15" FontWeight="Normal" Foreground="{DynamicResource MutedBrush}"/></TextBlock>
-                <TextBlock x:Name="StartupTileLabel" Text="Startup items" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                <TextBlock x:Name="StartupTileLabel" Text="Startup apps on" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
               </StackPanel>
             </Button>
             <Button x:Name="UpdatesTile" Click="UpdatesTile_Click" ToolTip="Apps with a newer version (from the last check). Click to check." AutomationProperties.Name="App updates">
@@ -1280,14 +1285,16 @@
             <TextBlock x:Name="TweaksTitle" Text="Tweaks" Style="{StaticResource PageTitle}" VerticalAlignment="Center"/>
             <TextBox x:Name="SettingsSearch" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" Tag="Search all tweaks" TextChanged="SettingsSearch_Changed" AutomationProperties.Name="Search all tweaks"/>
           </Grid>
-          <Border x:Name="TweaksBar" Grid.Row="1" Margin="0,12,0,0" Style="{StaticResource FollowBarFrame}">
+          <Border x:Name="TweaksBar" Grid.Row="1" Margin="0,12,0,0" HorizontalAlignment="Center">
             <local:FollowBar>
-              <ItemsControl x:Name="TweaksTabs" Focusable="False" ItemsPanel="{StaticResource FollowTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource FollowTabTemplate}"/>
+              <Border x:Name="TweaksTabsTrack" Style="{StaticResource BarTrack}">
+                <ItemsControl x:Name="TweaksTabs" Focusable="False" ItemsPanel="{StaticResource FollowTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource FollowTabTemplate}"/>
+              </Border>
               <Grid x:Name="TweaksSubRow">
                 <TextBlock x:Name="TweaksTrayLine" Style="{StaticResource FollowLine}"/>
                 <!-- Startup's sources (Apps, Store apps, Tasks, Services, Locked): shown here only while Startup is open; StartupTabsBar says whether there is more than one. -->
                 <Grid x:Name="TweaksTraySources" Visibility="Collapsed">
-                  <Border x:Name="StartupTabsBar" Visibility="Collapsed">
+                  <Border x:Name="StartupTabsBar" Style="{StaticResource SmallBarTrack}" Visibility="Collapsed">
                     <ItemsControl x:Name="StartupSourceTabs" Focusable="False" ItemsPanel="{StaticResource FollowSubPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource FollowSubTemplate}"/>
                   </Border>
                 </Grid>
@@ -1641,7 +1648,7 @@
             </DataTemplate>
             <local:StoreRowTemplateSelector x:Key="StoreRows" App="{StaticResource StoreAppTemplate}" Head="{StaticResource StoreGroupTemplate}"/>
             <!-- Software Updates rows (Phase 8, owner's pick, December 14, 2026): the icon, the name, the version you have in the normal text colour, an arrow, the
-                 new one in the accent colour, then one line on what changed (or why it did not update); a badge and one button on the right. -->
+                 new one in green (owner, December 15, 2026; was the accent colour), then one line on what changed (or why it did not update); a badge and one button on the right. -->
             <DataTemplate x:Key="UpdateRowTemplate">
               <Grid x:Name="RowRoot" Margin="0,2" Background="Transparent">
                 <Border x:Name="Row" CornerRadius="12" Background="{DynamicResource RaisedBrush}" BorderBrush="Transparent" BorderThickness="1"/>
@@ -1659,7 +1666,7 @@
                     <StackPanel Orientation="Horizontal" Margin="0,2,0,0" TextElement.FontSize="14">
                       <TextBlock Text="{Binding From}" FontWeight="Medium" Foreground="{DynamicResource HeadingBrush}" Typography.NumeralAlignment="Tabular" Visibility="{Binding FromVisibility}"/>
                       <TextBlock Text="→" Foreground="{DynamicResource FaintBrush}" Margin="7,0" Visibility="{Binding FromVisibility}"/>
-                      <TextBlock Text="{Binding To}" FontWeight="SemiBold" Foreground="{DynamicResource TealTextBrush}" Typography.NumeralAlignment="Tabular"/>
+                      <TextBlock Text="{Binding To}" FontWeight="SemiBold" Foreground="{DynamicResource GoodBrush}" Typography.NumeralAlignment="Tabular"/>
                       <TextBlock Text="{Binding Tail}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="7,0,0,0" VerticalAlignment="Bottom"/>
                     </StackPanel>
                     <Grid Margin="0,3,0,0">
@@ -1817,11 +1824,15 @@
           <!-- The Follow bar (Round 3, owner's pick "Follow", December 14, 2026; no title line, owner's pick): the categories, the open one's tools in the slim
                row right under it (the Overview's row: one plain line), then the full-width card with the open tool. -->
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <Border x:Name="ToolsBar" Margin="0,8,0,0" Style="{StaticResource FollowBarFrame}">
+          <Border x:Name="ToolsBar" Margin="0,8,0,0" HorizontalAlignment="Center">
             <local:FollowBar>
-              <ItemsControl x:Name="ToolTiles" Focusable="False" ItemsPanel="{StaticResource FollowTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource FollowTabTemplate}"/>
+              <Border x:Name="ToolsTabsTrack" Style="{StaticResource BarTrack}">
+                <ItemsControl x:Name="ToolTiles" Focusable="False" ItemsPanel="{StaticResource FollowTabsPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource FollowTabTemplate}"/>
+              </Border>
               <Grid x:Name="ToolsSubRow">
-                <ItemsControl x:Name="ToolSubTabs" Focusable="False" ItemsPanel="{StaticResource FollowSubPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource FollowSubTemplate}"/>
+                <Border x:Name="ToolSubTrack" Style="{StaticResource SmallBarTrack}">
+                  <ItemsControl x:Name="ToolSubTabs" Focusable="False" ItemsPanel="{StaticResource FollowSubPanel}" ItemContainerStyle="{StaticResource IconTabContainer}" ItemTemplate="{StaticResource FollowSubTemplate}"/>
+                </Border>
                 <TextBlock x:Name="ToolsTrayLine" Text="Each tool reads your PC only when you open it." Style="{StaticResource FollowLine}" Visibility="Collapsed"/>
               </Grid>
             </local:FollowBar>
@@ -2042,11 +2053,21 @@
                       </Grid>
                     </StackPanel>
                   </Border>
-                  <local:WaitSteps x:Name="UpdatesWait" Height="0" Opacity="0" IsHitTestVisible="False"/>
+                  <local:WaitSteps x:Name="UpdatesWait" Margin="0,2,0,10"/>
                   <local:MustFinishLine x:Name="UpdatesMustFinish" Margin="0,0,0,8"/>
                   <TextBlock x:Name="UpdatesStatus" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="21" Margin="0,0,0,6"/>
                   <Button x:Name="DriversUpdateOnButton" Content="Turn Windows Update back on" Click="DriversUpdateOn_Click" Style="{StaticResource AccentTextButton}" HorizontalAlignment="Left" Margin="-10,0,0,6" Visibility="Collapsed" AutomationProperties.Name="Turn Windows Update back on to check drivers"/>
                   <ItemsControl x:Name="UpdatesList" ItemsPanel="{StaticResource VisibleRows}" VirtualizingPanel.ScrollUnit="Pixel" ItemTemplateSelector="{StaticResource UpdateLines}" Focusable="False"/>
+                  <!-- Up to date (owner, December 15, 2026: "should be able to open and close"; owner's pick: closed each time the card opens): the shared folding
+                       header and accordion; its rows are built only when it is opened. -->
+                  <StackPanel x:Name="UpToDatePanel" Visibility="Collapsed" Margin="0,6,0,0">
+                    <ToggleButton x:Name="UpToDateFold" Style="{StaticResource TopicHeader}" AutomationProperties.Name="Up to date: show or hide">
+                      <TextBlock TextTrimming="CharacterEllipsis"><Run Text="Up to date" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"/><Run x:Name="UpToDateCount" FontSize="13" Foreground="{DynamicResource FaintBrush}"/></TextBlock>
+                    </ToggleButton>
+                    <local:AccordionBody Expanded="{Binding IsChecked, ElementName=UpToDateFold}">
+                      <ItemsControl x:Name="UpToDateList" ItemTemplateSelector="{StaticResource UpdateLines}" Focusable="False"/>
+                    </local:AccordionBody>
+                  </StackPanel>
                   <TextBlock x:Name="UpdatesEmpty" Visibility="Collapsed" FontSize="{DynamicResource SupportFontSize}" Foreground="{DynamicResource MutedBrush}" Margin="4,10,0,4"/>
                   <!-- Phase 4G (kept): Windows gives a desktop program no supported way to check Store apps quietly, so this one honest line says so and opens the
                        Store's own updates page. Hush never pretends to check them. -->
@@ -3491,7 +3512,7 @@
             <StackPanel x:Name="UninstallDepthPanel" Margin="0,14,0,0">
               <StackPanel Orientation="Horizontal">
                 <TextBlock Text="Search depth" FontSize="14" FontWeight="Medium" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                <Border CornerRadius="20" Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" BorderThickness="1" Padding="3">
+                <Border Style="{StaticResource ChoicePill}">
                   <local:SegmentPanel Orientation="Horizontal" ThumbBrush="{DynamicResource AccentSelectedBrush}" ThumbEdge="{DynamicResource AccentSelectedEdgeBrush}" ThumbRadius="16" >
                     <Button x:Name="DepthSafeButton" Content="Safe" Style="{StaticResource SegmentChoice}" Tag="Off" Click="Depth_Click" AutomationProperties.Name="Safe search"/>
                     <Button x:Name="DepthModerateButton" Content="Moderate" Style="{StaticResource SegmentChoice}" Tag="On" Click="Depth_Click" AutomationProperties.Name="Moderate search"/>

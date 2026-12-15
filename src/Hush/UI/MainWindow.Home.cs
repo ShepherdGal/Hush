@@ -28,7 +28,7 @@ public sealed partial class MainWindow
         try
         {
             var candidates = await Task.Run(() => Startup.Scan().ToList());
-            SetStartupItemCount(candidates.Count(candidate => candidate.StartsNow && !candidate.Locked));
+            SetStartupItemCount(candidates.Count(CountsOnHome));
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException or System.Security.SecurityException) { /* the tile keeps "Check" */ }
     }
@@ -73,7 +73,7 @@ public sealed partial class MainWindow
         if (found >= 0) SetTile("Junk", Sizes.Format(found), "Junk found", "GoodBrush", split: true);
         else if (chipReading != null) SetTile("Junk", chipReading.Files == 0 ? "0 MB" : Sizes.Format(chipReading.Bytes), "Safe junk ready", "GoodBrush", split: true);
         else SetTile("Junk", "—", "Junk found", null);
-        SetTile("Startup", startupItemCount is int count ? count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) : "—", "Startup items", null);
+        SetTile("Startup", startupItemCount is int count ? count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) : "—", "Startup apps on", null);
         if (prefs.AppUpdatesCount is int updates) SetTile("Updates", updates.ToString("N0", System.Globalization.CultureInfo.CurrentCulture), updates == 0 ? "All up to date" : updates == 1 ? "Update ready" : "Updates ready", updates == 0 ? "GoodBrush" : "MeterWarnBrush");
         else SetTile("Updates", "Check", "Updates", null);
         if (prefs.DiskHealth is string disk) SetTile("Disk", disk, "Disk health", disk == "Good" ? "GoodBrush" : disk == "Unhealthy" ? "CleanTextBrush" : "MeterWarnBrush");

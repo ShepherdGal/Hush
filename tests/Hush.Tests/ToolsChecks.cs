@@ -394,14 +394,38 @@ internal static class ToolsChecks
                 bool centred = Math.Abs(rowCentre - tabCentre) < 1 || Math.Abs(bar.RowOffset) < 0.5 || Math.Abs(bar.RowOffset + row.ActualWidth - bar.ActualWidth) < 0.5;
                 var cells = UiLayoutChecks.Descendants<ContentPresenter>(tabs).Where(cell => System.Windows.Media.VisualTreeHelper.GetParent(cell) == tabs).ToList();
                 bool equalPadding = cells.All(cell => cell.ActualWidth - ((FrameworkElement)((Button)System.Windows.Media.VisualTreeHelper.GetChild(cell, 0)).Content).ActualWidth is double room && Math.Abs(room - 2 * tabs.UsedPadding) < 1)
-                    && tabs.UsedPadding == 16 && cells.Select(cell => cell.ActualWidth).Distinct().Count() > 2;
+                    && tabs.UsedPadding == 18 && cells.Select(cell => cell.ActualWidth).Distinct().Count() > 2;
                 int bars = UiLayoutChecks.Descendants<SegmentPanel>(Find<Grid>("ToolsPage")).Count(panel => panel.IsVisible) + strips.Count(strip => strip.IsVisible);
                 string viewShown = Find<ChoiceMenu>("ProgramsViewTabs").Value, sortShown = Find<ChoiceMenu>("ProgramsSortBar").Value;
-                check(tabs.SelectedIndex == 1 && Math.Abs(tabs.PillLeft - slot.X) < 0.5 && Math.Abs(tabs.PillRight - slot.Right) < 0.5 && Math.Abs(tabs.MarkLeft - slot.X - 14) < 0.5
-                    && centred && equalPadding && row.ActualHeight <= 30 && tabs.ActualHeight == 34
+                check(tabs.SelectedIndex == 1 && Math.Abs(tabs.PillLeft - slot.X) < 0.5 && Math.Abs(tabs.PillRight - slot.Right) < 0.5
+                    && centred && equalPadding && tabs.ActualHeight == 32 && Find<Border>("ToolSubTrack").ActualHeight == Find<Border>("ModePill").ActualHeight
                     && window.ToolSubTabsShown.Select(sub => sub.Key).SequenceEqual(["Programs", "Store", "Extensions", "Updates"]) && Find<ItemsControl>("ToolSubTabs").IsVisible
                     && viewShown.StartsWith("Installed", StringComparison.Ordinal) && sortShown == "Size" && bars == 2,
-                    $"Apps sits on the pill with the underline, its four tools in the slim row under it (tab centre {tabCentre:0.#}, row centre {rowCentre:0.#}), every tab is its text plus {tabs.UsedPadding:0.#} DIP each side, Programs' views and sort are menus ({bars} bars; {viewShown} / {sortShown})");
+                    $"Apps sits on the header's pill (32 DIP, no underline), its four tools in the slim row under it (tab centre {tabCentre:0.#}, row centre {rowCentre:0.#}), every tab is its text plus {tabs.UsedPadding:0.#} DIP each side, Programs' views and sort are menus ({bars} bars; {viewShown} / {sortShown})");
+                // One selection look (owner, December 15, 2026: "all selection bars the same as the top selection bar"; owner's pick A, two capsules): each
+                // level is its own capsule and is compared with its twin in the header: level one with the tab bar, level two with Simple | Expert. Same track
+                // (fill, edge, padding, corner), same pill brushes, same pill height, same text size, concentric corners, one icon kind at 1.5 stroke.
+                {
+                    var header = Find<Border>("TabBar"); var headerPill = Find<Border>("TabPill"); var mode = Find<Border>("ModePill"); var modePill = Find<Border>("ModeThumb");
+                    var sub = strips[1];
+                    static bool Concentric(Border track, double pill) => Math.Abs(track.CornerRadius.TopLeft - (pill / 2 + track.Padding.Left + track.BorderThickness.Left)) < 0.01;
+                    static bool SameTrack(Border track, Border twin) => track.Background == twin.Background && track.BorderBrush == twin.BorderBrush && track.BorderThickness == twin.BorderThickness
+                        && track.Padding == twin.Padding && track.CornerRadius == twin.CornerRadius;
+                    System.Windows.Shapes.Path IconOf(StretchTabs strip) => UiLayoutChecks.Descendants<System.Windows.Shapes.Path>(strip).First(path => path.Name == "Icon" && path.IsVisible);
+                    TextBlock LabelOf(StretchTabs strip) => UiLayoutChecks.Descendants<TextBlock>(strip).First(text => text.Name == "Label");
+                    var fails = new List<string>();
+                    if (!Concentric(header, headerPill.Height) || !Concentric(mode, modePill.Height)) fails.Add("the header's own corners");
+                    foreach (var (track, twin) in new[] { (Find<Border>("ToolsTabsTrack"), header), (Find<Border>("TweaksTabsTrack"), header), (Find<Border>("ToolSubTrack"), mode), (Find<Border>("StartupTabsBar"), mode) })
+                        if (!SameTrack(track, twin)) fails.Add(track.Name + " is not the same track as " + twin.Name);
+                    if (tabs.ActualHeight != headerPill.Height || sub.ActualHeight != modePill.Height) fails.Add($"pill heights {tabs.ActualHeight}/{sub.ActualHeight}, header {headerPill.Height}/{modePill.Height}");
+                    if (tabs.PillBrush != headerPill.Background || tabs.PillEdge != headerPill.BorderBrush || sub.PillBrush != modePill.Background || sub.PillEdge != modePill.BorderBrush) fails.Add("pill colours differ from the header's");
+                    if (!Concentric(Find<Border>("ToolsTabsTrack"), tabs.ActualHeight) || !Concentric(Find<Border>("ToolSubTrack"), sub.ActualHeight)) fails.Add("corners not concentric");
+                    if (LabelOf(tabs).FontSize != Find<Button>("HomeTabButton").FontSize || LabelOf(sub).FontSize != Find<Button>("SimpleModeButton").FontSize) fails.Add("text sizes");
+                    if (tabs.Moving || sub.Moving) fails.Add("a resting pill is still drawn in pieces (the header's is one shape)");
+                    var bigIcon = IconOf(tabs); var smallIcon = IconOf(sub);
+                    if (bigIcon.StrokeThickness != smallIcon.StrokeThickness || bigIcon.Stretch != System.Windows.Media.Stretch.Uniform || smallIcon.Stretch != System.Windows.Media.Stretch.Uniform) fails.Add("icons differ in kind or stroke");
+                    check(fails.Count == 0, "Each bar level is its header twin (tab bar, Simple | Expert): track, pill, colours, corners, text, icons: " + (fails.Count == 0 ? "all match" : string.Join("; ", fails)));
+                }
                 // At 800 wide the longest row of tools (Performance) still fits inside the bar.
                 window.ShowTool("Performance"); UiLayoutChecks.Layout(root, new Size(800, 820)); UiLayoutChecks.Wait(700);
                 check(row.ActualWidth <= bar.ActualWidth + 0.5 && bar.RowOffset >= -0.5 && bar.RowOffset + row.ActualWidth <= bar.ActualWidth + 0.5 && bar.ActualWidth <= 800,

@@ -25,6 +25,8 @@ internal abstract class UpdateRow : ToolRow
     internal bool NotesAsked { get => notesAsked; set { notesAsked = value; ChangedAll(); } }
     internal bool Skipped { get; set; }
     internal abstract string Key { get; }
+    // A program whose maker's own release is newer than Windows' catalog (UpdateKind.MakerOnly): Update installs that release (MakerInstall).
+    internal virtual bool MakerOnly => false;
 
     public abstract bool IsDriver { get; }
     public abstract string From { get; }
@@ -64,7 +66,7 @@ internal abstract class UpdateRow : ToolRow
     public string PrimaryName => PrimaryText + ": " + Name;
     public Visibility PrimaryVisibility => PrimaryText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     // "…" (skip this version, never update): offered while a program's update waits for the person.
-    public Visibility MoreVisibility => state is UpdateState.Ready && !IsDriver ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility MoreVisibility => state is UpdateState.Ready && !IsDriver && !MakerOnly ? Visibility.Visible : Visibility.Collapsed;
     public string MoreName => "More for " + Name;
 
     public string BadgeText => state switch
@@ -91,7 +93,7 @@ internal abstract class UpdateRow : ToolRow
     {
         UpdateState.Updating => step,
         UpdateState.Failed or UpdateState.Restart or UpdateState.Unconfirmed => reason,
-        UpdateState.NeedsAdmin => "Drivers install only in administrator mode.",
+        UpdateState.NeedsAdmin => IsDriver ? "Drivers install only in administrator mode." : "Updating from the maker's own release needs administrator mode.",
         UpdateState.HeldBack => "You held it back in Windows' app installer, so Hush leaves it as it is.",
         _ => WhatChanged,
     };
@@ -99,7 +101,7 @@ internal abstract class UpdateRow : ToolRow
     {
         UpdateState.Updating or UpdateState.HeldBack => "muted",
         UpdateState.Failed or UpdateState.Restart or UpdateState.Unconfirmed or UpdateState.NeedsAdmin => "warn",
-        _ => notes is { Lines.Count: > 0 } || IsDriver ? "text" : "faint",
+        _ => notes is { Lines.Count: > 0 } || IsDriver || MakerOnly ? "text" : "faint",
     };
     protected virtual string WhatChanged => notes is { Lines.Count: > 0 } found ? found.First : notesAsked ? "The maker did not say what changed." : "Reading what changed…";
     public Visibility NotesLinkVisibility => notes is { Lines.Count: > 0 } && state == UpdateState.Ready ? Visibility.Visible : Visibility.Collapsed;
@@ -119,7 +121,14 @@ internal sealed class AppUpdateRow(AppUpdate update) : UpdateRow
     internal string? UpdatedFrom { get; set; }
     public override string From => UpdatedFrom ?? Update.Version;
     public override string To => Update.Available;
-    protected override string WhatChanged => Update.Kind == UpdateKind.OwnUpdater && Notes is not { Lines.Count: > 0 } ? "It normally updates itself. Hush can update it too." : base.WhatChanged;
+    protected override string WhatChanged => MakerOnly ? $"Not in Windows' app installer yet (it has {CatalogNewest}); Hush installs the maker's own release."
+        : Update.Kind == UpdateKind.OwnUpdater && Notes is not { Lines.Count: > 0 } ? "It normally updates itself. Hush can update it too." : base.WhatChanged;
+    internal override bool MakerOnly => Update.Kind == UpdateKind.MakerOnly;
+    // MakerOnly: the newest version Windows' catalog has (the one installed). Otherwise empty.
+    internal string CatalogNewest { get; init; } = "";
+    // MakerOnly: where the newer release comes from and its tag (owner's pick, December 15, 2026: Update installs it).
+    internal MakerReleases? MakerSource { get; init; }
+    internal string MakerTag { get; init; } = "";
     private long installedBytes;
     public long InstalledBytes { get => installedBytes; internal set { installedBytes = value; Changed(nameof(Tail)); } }
     public override string Tail => State == UpdateState.Done ? "· updated just now" : installedBytes > 0 ? "· takes " + InstalledProgram.FormatBytes(installedBytes) : "";

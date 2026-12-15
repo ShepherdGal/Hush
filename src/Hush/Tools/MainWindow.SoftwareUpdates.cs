@@ -13,10 +13,18 @@ namespace Hush;
 // 4. After a run the list asks again by itself, and Home's App updates tile follows (lowered after each install).
 // 5. Skip this version and Never update this program are kept in settings and can be undone; a restore point is made first when the option is on.
 //    Updating on a schedule is NOT offered (it needs its own consent design first).
+// 6. (Owner, December 15, 2026: "just make the update"; pick "Through Windows' installer".) Windows' catalog can trail the maker: for programs it downloads
+//    from the maker's own public release page, Hush also reads that page's newest stable release; a newer one joins "Newer from the maker" and Update
+//    installs it through Windows' app installer from the catalog's own recipe carried over (MakerInstall; administrator mode).
 public partial class MainWindow
 {
     internal static Func<ISoftwareUpdater> SoftwareUpdaterFactory = () => new WingetUpdater();
     internal static Func<IDriverUpdates> DriverUpdatesFactory = () => new WindowsDriverUpdates();
+    internal static Func<IMakerReleaseReader> MakerReleasesFactory = () => new WebMakerReleaseReader();
+    private IMakerReleaseReader? makerReader;
+    private IMakerReleaseReader MakerReader => makerReader ??= MakerReleasesFactory();
+    private readonly Dictionary<string, MakerReleases?> makerSources = new(StringComparer.OrdinalIgnoreCase);   // "id|version" -> its maker's page, if any
+    private readonly Dictionary<string, string?> makerTags = new(StringComparer.OrdinalIgnoreCase);             // "owner/page" -> newest release tag, this session
     private ISoftwareUpdater? softwareUpdater;
     private ISoftwareUpdater Updater => softwareUpdater ??= SoftwareUpdaterFactory();
     private IDriverUpdates? driverUpdates;
@@ -32,15 +40,19 @@ public partial class MainWindow
     private CancellationTokenSource? updatesCancellation;   // the search
     private CancellationTokenSource? updatesRun;            // an install run
     private string? programsNote, driversNote;
-    private bool programsChecked, driversChecked, driversNeedUpdateOn, namesLooking, driversLooking, restoreMadeThisRun;
+    private bool programsChecked, driversChecked, driversNeedUpdateOn, namesLooking, makersLooking, driversLooking, restoreMadeThisRun;
     private UpdateRow? menuRow;
 
     internal const string StoreUpdatesPage = "ms-windows-store://downloadsandupdates";
-    internal const int ByNameLookupLimit = 200;
+    internal const int ByNameLookupLimit = 200, MakerLookupLimit = 150;
     internal IReadOnlyList<AppUpdateRow> AppUpdateRows => updateRows;
     internal IReadOnlyList<DriverUpdateRow> DriverUpdateRows => driverRows;
     internal IReadOnlyList<UpdateRow> UpdatedNowRows => updatedNow;
-    internal IReadOnlyList<object> UpdateLines => UpdatesList.ItemsSource as IReadOnlyList<object> ?? [];
+    // Test seam: every line in order, the folding Up to date section included (its head, then its lines).
+    internal IReadOnlyList<object> UpdateLines => [.. UpdatesList.ItemsSource as IReadOnlyList<object> ?? [], .. upToDateHead == null ? [] : new object[] { upToDateHead },
+        .. UpToDateList.ItemsSource as IReadOnlyList<object> ?? []];
+    internal bool UpToDateOpen => UpToDateFold.IsChecked == true;
+    private UpdateGroupHead? upToDateHead;
     internal string UpdatesHeadShown => UpdatesSay.Text + " · " + UpdatesSmall.Text;
     internal bool UpdatesBusy => updatesCancellation != null || updatesRun != null;
 
@@ -52,6 +64,7 @@ public partial class MainWindow
     {
         if (!ReferenceEquals(e.OriginalSource, sender)) return;
         UpdatesRestoreSwitch.IsChecked = prefs.UpdatesRestorePoint; UpdatesDriversSwitch.IsChecked = prefs.UpdatesDrivers;
+        UpToDateFold.IsChecked = false;   // closed each time the card opens (owner's pick)
         if (!programsChecked && !driversChecked && !UpdatesBusy) _ = RefreshAppUpdatesAsync();
     }
 
@@ -82,14 +95,14 @@ public partial class MainWindow
         if (!afterRun) UpdatesStatus.Visibility = Visibility.Collapsed;
         DriversUpdateOnButton.Visibility = Visibility.Collapsed;
         // Never blank while waiting: the named steps tick off as each answer arrives, over one easing bar, with a Cancel on the heading line.
-        var steps = new List<string> { "Your programs", "Programs matched by name" };
+        var steps = new List<string> { "Your programs", "Programs matched by name", "Makers' own release pages" };
         if (askDrivers) steps.Add("Drivers from Windows Update");
         UpdatesWait.Begin(afterRun ? "Checking again" : "Looking for updates", 30, [.. steps]);
         UpdatesWait.AllowCancel(() => updatesCancellation?.Cancel());
         // Drivers are asked at once and fill in whenever their answer arrives (their searches run side by side); programs come first.
         driversLooking = askDrivers;
         ShowUpdates();
-        var drivers = askDrivers ? ApplyDriversAsync(Drivers.SearchAsync(token), 2) : Task.CompletedTask;
+        var drivers = askDrivers ? ApplyDriversAsync(Drivers.SearchAsync(token), 3) : Task.CompletedTask;
         try
         {
             await ReadProgramsAsync(token);
@@ -97,12 +110,18 @@ public partial class MainWindow
             UpdatesWait.Now(1);
             ShowUpdates();
             int byName = programsChecked ? await LookUpByNameAsync(token) : 0;
+            namesLooking = false;
             UpdatesWait.Done(1, programsChecked ? CountWords(byName, "program", "found", "None found") : "Not checked");
-            if (askDrivers) UpdatesWait.Now(2);
+            UpdatesWait.Now(2);
+            int newer = programsChecked ? await CheckMakersAsync(token) : 0;
+            makersLooking = false;
+            ShowUpdates();
+            UpdatesWait.Done(2, programsChecked ? CountWords(newer, "newer version", "found", "Nothing newer") : "Not checked");
+            if (askDrivers) UpdatesWait.Now(3);
             await drivers;
         }
         catch (OperationCanceledException) { }
-        finally { updatesCancellation = null; namesLooking = false; driversLooking = false; }
+        finally { updatesCancellation = null; namesLooking = false; makersLooking = false; driversLooking = false; }
         ShowUpdates();
         if (token.IsCancellationRequested)
         {
@@ -184,6 +203,59 @@ public partial class MainWindow
         return found;
     }
 
+    // Programs whose catalog entry comes from the maker's own release page (three at a time, at most MakerLookupLimit): when the page has a newer stable
+    // release than the catalog, an update row gets one line with the maker's version and a program that is otherwise up to date joins "Newer from the
+    // maker". Both only link to the page.
+    private async Task<int> CheckMakersAsync(CancellationToken token)
+    {
+        var candidates = updateRows.Where(row => !row.ByName && !row.MakerOnly && row.State != UpdateState.Done).Select(row => (Id: row.Key, Installed: row.From, Row: (AppUpdateRow?)row, App: (InstalledApp?)null))
+            .Concat(upToDateApps.Select(app => (Id: app.Id, Installed: app.Version, Row: (AppUpdateRow?)null, App: (InstalledApp?)app))).Take(MakerLookupLimit).ToList();
+        makersLooking = true;
+        ShowUpdates();
+        int found = 0;
+        using var gate = new SemaphoreSlim(3);
+        async Task CheckOneAsync((string Id, string Installed, AppUpdateRow? Row, InstalledApp? App) one)
+        {
+            string sourceKey = one.Id + "|" + one.Installed;
+            await gate.WaitAsync(token);
+            try
+            {
+                if (!makerSources.TryGetValue(sourceKey, out var source))
+                {
+                    try { source = await Updater.MakerReleasesAsync(one.Id, token); }
+                    catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException) { source = null; }
+                    makerSources[sourceKey] = source;
+                }
+                if (source == null) return;
+                string page = source.Owner + "/" + source.Repo;
+                if (!makerTags.TryGetValue(page, out var tag)) makerTags[page] = tag = await MakerReader.LatestTagAsync(source, token);
+                if (tag == null || source.VersionOf(tag) is not string newest || UpdateWords.Compare(newest, source.CatalogVersion) is not > 0 || UpdateWords.Compare(newest, one.Installed) is not > 0) return;
+                // The maker's newer release replaces what the catalog offered (an update to an older version, or "up to date").
+                var made = one.Row is AppUpdateRow row ? NewMakerRow(row.Update.Name, row.Key, row.From, newest, tag, source)
+                    : one.App is InstalledApp app ? NewMakerRow(app.Name, app.Id, app.Version, newest, tag, source) : null;
+                if (made == null) return;
+                if (one.Row != null) updateRows = [.. updateRows.Where(other => other != one.Row)];
+                if (one.App != null) upToDateApps = [.. upToDateApps.Where(other => other != one.App)];
+                updateRows = [.. updateRows.Append(made).OrderBy(each => each.Name, StringComparer.CurrentCultureIgnoreCase)];
+                _ = FillUpdateIconsAsync([made]);
+                found++;
+                ShowUpdates();
+            }
+            finally { gate.Release(); }
+        }
+        await Task.WhenAll(candidates.Select(CheckOneAsync));
+        token.ThrowIfCancellationRequested();
+        return found;
+    }
+
+    private AppUpdateRow NewMakerRow(string name, string id, string installed, string newest, string tag, MakerReleases source)
+    {
+        var row = new AppUpdateRow(new AppUpdate(name, id, installed, newest, "maker", UpdateKind.MakerOnly)) { CatalogNewest = source.CatalogVersion, MakerSource = source, MakerTag = tag };
+        if (updateOutcomes.TryGetValue(row.Key + "|" + row.To, out var outcome)) { row.State = outcome.State; row.Reason = outcome.Reason; }
+        else if (!ToolsElevated) row.State = UpdateState.NeedsAdmin;
+        return row;
+    }
+
     private async Task ApplyDriversAsync(Task<IReadOnlyList<DriverUpdate>> search, int step)
     {
         try
@@ -228,7 +300,7 @@ public partial class MainWindow
     // What changed, from the maker's own notes in the installer's catalog (three at a time, only for updates waiting for the person).
     private async Task FillUpdateNotesAsync(CancellationToken token)
     {
-        var wanted = updateRows.Where(row => !row.NotesAsked && row.State is UpdateState.Ready).Take(60).ToList();
+        var wanted = updateRows.Where(row => !row.NotesAsked && !row.MakerOnly && row.State is UpdateState.Ready).Take(60).ToList();
         using var gate = new SemaphoreSlim(3);
         await Task.WhenAll(wanted.Select(async row =>
         {
@@ -279,7 +351,7 @@ public partial class MainWindow
     private static bool Moving(UpdateRow row) => row.State is UpdateState.Ready or UpdateState.Queued or UpdateState.Updating;
     private static bool NeedsYou(UpdateRow row) => row.State is UpdateState.Failed or UpdateState.Restart or UpdateState.Unconfirmed or UpdateState.NeedsAdmin or UpdateState.HeldBack
         || (row is AppUpdateRow { Update.Kind: UpdateKind.OwnUpdater } && Moving(row));
-    private static bool InReady(UpdateRow row) => Moving(row) && !row.ByName && !NeedsYou(row);
+    private static bool InReady(UpdateRow row) => Moving(row) && !row.ByName && !row.MakerOnly && !NeedsYou(row);
     private IEnumerable<UpdateRow> ReadyToInstall => AllUpdateRows.Where(row => InReady(row) && row.State == UpdateState.Ready);
     // What Home's tile counts: every update still waiting for the person (not done, not skipped, never or held back).
     internal int UpdatesWaiting => AllUpdateRows.Count(row => row.State is not (UpdateState.Done or UpdateState.SkipVersion or UpdateState.Never or UpdateState.HeldBack));
@@ -297,18 +369,21 @@ public partial class MainWindow
         Group("Ready to update", "", [.. all.Where(InReady)]);
         Group("Needs you", "one step from you first", [.. all.Where(NeedsYou)]);
         Group("Matched by name", "check these first", [.. all.Where(row => row.ByName && Moving(row) && !NeedsYou(row))]);
+        Group("Newer from the maker", "from the maker's own release, checked before installing", [.. all.Where(row => row.MakerOnly && Moving(row) && !NeedsYou(row))]);
+        // Up to date folds (owner, December 15, 2026): its own section under the list, closed until the person opens it.
         var off = all.Where(row => row.State is UpdateState.SkipVersion or UpdateState.Never).ToList();
-        if (updatedNow.Count + upToDateApps.Count + off.Count > 0)
+        var upLines = new List<object>();
+        if (updatedNow.Count > 0) { upLines.Add(new UpdateSubHead("Updated just now", false)); upLines.AddRange(updatedNow); }
+        if (upToDateApps.Count > 0) { upLines.Add(new UpdateSubHead("Already up to date", false)); upLines.AddRange(Pairs(upToDateApps.Select(app => new UpToDateEntry(app.Name, app.Version)))); }
+        if (off.Count > 0)
         {
-            lines.Add(new UpdateGroupHead("Up to date", updatedNow.Count + upToDateApps.Count, ""));
-            if (updatedNow.Count > 0) { lines.Add(new UpdateSubHead("Updated just now", false)); lines.AddRange(updatedNow); }
-            if (upToDateApps.Count > 0) { lines.Add(new UpdateSubHead("Already up to date", false)); lines.AddRange(Pairs(upToDateApps.Select(app => new UpToDateEntry(app.Name, app.Version)))); }
-            if (off.Count > 0)
-            {
-                lines.Add(new UpdateSubHead("Not updated by Hush", true));
-                lines.AddRange(Pairs(off.Select(row => new UpToDateEntry(row.Name, row.State == UpdateState.Never ? "Never" : "Skipping " + row.To, row.Key))));
-            }
+            upLines.Add(new UpdateSubHead("Not updated by Hush", true));
+            upLines.AddRange(Pairs(off.Select(row => new UpToDateEntry(row.Name, row.State == UpdateState.Never ? "Never" : "Skipping " + row.To, row.Key))));
         }
+        upToDateHead = upLines.Count > 0 ? new UpdateGroupHead("Up to date", updatedNow.Count + upToDateApps.Count, "") : null;
+        UpToDateList.ItemsSource = upLines;
+        UpToDateCount.Text = upToDateHead == null ? "" : " " + upToDateHead.CountWhy;
+        UpToDatePanel.Visibility = upToDateHead == null ? Visibility.Collapsed : Visibility.Visible;
         UpdatesList.ItemsSource = lines;
         bool looking = updatesCancellation != null;
         int waiting = all.Count(row => Moving(row) || (NeedsYou(row) && row.State != UpdateState.HeldBack)), ready = ReadyToInstall.Count();
@@ -316,7 +391,7 @@ public partial class MainWindow
             : programsNote != null && !programsChecked ? "Updates can't be checked right now"
             : looking && !programsChecked ? "Looking for updates…"
             : programsChecked ? "Everything is up to date." : "Open to look for newer versions";
-        string still = looking && programsChecked ? "still looking" + (driversLooking ? " for drivers…" : namesLooking ? " for programs matched by name…" : "…") : "";
+        string still = looking && programsChecked ? "still looking" + (namesLooking ? " for programs matched by name…" : makersLooking ? " on makers' own pages…" : driversLooking ? " for drivers…" : "…") : "";
         UpdatesSmall.Text = ready > 0 ? $"{ready} ready to install" + (still.Length > 0 ? " · " + still : "")
             : still.Length > 0 ? char.ToUpperInvariant(still[0]) + still[1..]
             : !looking && (programsChecked || driversChecked) ? "Checked just now." : "";
@@ -339,9 +414,11 @@ public partial class MainWindow
 
     // ----- Row buttons -----
 
-    private async void UpdateRowPrimary_Click(object sender, RoutedEventArgs e)
+    private async void UpdateRowPrimary_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is UpdateRow row) await PressUpdatePrimaryAsync(row); }
+
+    // The row's one button: Update, Try again, Same program, update, Restart as administrator, or Maker's page.
+    internal async Task PressUpdatePrimaryAsync(UpdateRow row)
     {
-        if ((sender as FrameworkElement)?.Tag is not UpdateRow row) return;
         if (row.State == UpdateState.NeedsAdmin) { await RestartForDriversAsync(); return; }
         if (row is AppUpdateRow program) await RunUpdatesAsync([program], []);
         else if (row is DriverUpdateRow driver) await RunUpdatesAsync([], [driver]);
@@ -409,7 +486,7 @@ public partial class MainWindow
 
     private async Task RestartForDriversAsync()
     {
-        if (!await AskConsent("Restart as administrator?", "Drivers install only in administrator mode. Hush closes and opens again with Windows' own permission prompt; open Software Updates again after the restart.\n\nNothing has been installed.", "Restart", "Not now")) return;
+        if (!await AskConsent("Restart as administrator?", "Drivers and updates from a maker's own release install only in administrator mode. Hush closes and opens again with Windows' own permission prompt; open Software Updates again after the restart.\n\nNothing has been installed.", "Restart", "Not now")) return;
         if (await Task.Run(() => ElevatedLauncher(""))) { ExitForRestart(); return; }
         ShowUpdatesStatus("Windows' permission prompt was declined or could not open, so nothing was installed.");
     }
@@ -419,7 +496,7 @@ public partial class MainWindow
     internal async Task RunUpdatesAsync(List<AppUpdateRow> programs, List<DriverUpdateRow> drivers, bool asked = false)
     {
         if (programs.Count + drivers.Count == 0 || updatesRun != null) return;
-        if (drivers.Count > 0 && !ToolsElevated) { await RestartForDriversAsync(); return; }
+        if ((drivers.Count > 0 || programs.Any(row => row.MakerOnly)) && !ToolsElevated) { await RestartForDriversAsync(); return; }
         static string What(int p, int d) => string.Join(" and ", new[] { p > 0 ? $"{p} program{(p == 1 ? "" : "s")}" : "", d > 0 ? $"{d} driver{(d == 1 ? "" : "s")}" : "" }.Where(part => part.Length > 0));
         var (makePoint, pointNote) = RestorePlan();
         if (!asked)
@@ -427,6 +504,7 @@ public partial class MainWindow
             var body = new List<string>();
             if (programs.Count > 0) body.Add("Programs update one by one through Windows' app installer, quietly, from each maker's official source. Close them first; an open program may not update.");
             if (programs.Any(row => row.ByName)) body.Add("A program matched by name is installed from the app installer's catalog over the one you have. Check it is the same program.");
+            if (programs.Any(row => row.MakerOnly)) body.Add("A program newer from its maker installs the maker's own release through Windows' app installer, using the catalog's own install recipe and the checksum the maker published. Windows' app installer is allowed to install from that recipe only during this update.");
             if (drivers.Count > 0) body.Add("Drivers come from Windows Update for your own devices. A device can switch off for a moment while its driver installs, and Windows may need a restart to finish.");
             if (pointNote.Length > 0) body.Add(pointNote);
             body.Add("The maker's license is accepted for you. After each update Hush checks which version is installed.");
@@ -534,7 +612,11 @@ public partial class MainWindow
         string before = row.From;
         // Owner's choice (kept): Cancel never ends a program's installer midway; the update in progress always finishes.
         UpdateResult result;
-        try { result = await Updater.UpdateAsync(row.Update, CancellationToken.None); }
+        try
+        {
+            if (row is { MakerOnly: true, MakerSource: MakerReleases source }) { row.Step = "Downloading the maker's release and checking it…"; result = await Updater.UpdateFromMakerAsync(row.Update, source, row.MakerTag, CancellationToken.None); }
+            else result = await Updater.UpdateAsync(row.Update, CancellationToken.None);
+        }
         catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException) { result = new(false, "Its installer could not start: " + ex.Message); }
         if (row.RunAction == "stop") row.RunAction = "";
         if (result.RestartNeeded) { Finish(row, UpdateState.Restart, result.Message); return; }

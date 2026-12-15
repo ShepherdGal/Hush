@@ -48,9 +48,6 @@
           <SolidColorBrush x:Key="AccentSelectedBrush" Color="#31A0BEE6"/>
           <SolidColorBrush x:Key="AccentSelectedEdgeBrush" Color="#52A0BEE6"/>
           <SolidColorBrush x:Key="SoftAccentBrush" Color="#148DB8F2"/>
-          <SolidColorBrush x:Key="FollowPillBrush" Color="#2A3B54"/>
-          <SolidColorBrush x:Key="FollowPillEdgeBrush" Color="#4A6080"/>
-          <SolidColorBrush x:Key="FollowSubBrush" Color="#273850"/>
           <SolidColorBrush x:Key="TrayThumbBrush" Color="#26A0BEE6"/>
           <!-- Primary ("B Soft") & Quiet ("A Flat") button tokens + locked frosted-glass switch tokens (2026-11-25). -->
           <LinearGradientBrush x:Key="PrimaryFillBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#9CC3F5" Offset="0"/><GradientStop Color="#7FA9E6" Offset="1"/></LinearGradientBrush>

@@ -186,7 +186,7 @@ public partial class MainWindow
             foreach (var sub in subs) sub.Open = sub.Key == key;
             ToolSubTabs.ItemsSource = subs;
         }
-        ToolSubTabs.Visibility = overview ? Visibility.Collapsed : Visibility.Visible;
+        ToolSubTrack.Visibility = overview ? Visibility.Collapsed : Visibility.Visible;   // the small capsule goes with its tools
         ToolsTrayLine.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
 
         if (overview) RefreshToolSuggestions();

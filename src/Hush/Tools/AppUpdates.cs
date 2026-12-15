@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.Http;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -13,7 +14,8 @@ namespace Hush;
 
 // Ready: an ordinary update. ByName: the installer could not match the program, Hush found one with the same name in its catalog (check it first).
 // HeldBack: pinned in the app installer, so Hush leaves it. OwnUpdater: the catalog says it normally updates itself (Hush can still update it).
-internal enum UpdateKind { Ready, ByName, HeldBack, OwnUpdater }
+// MakerOnly: the catalog has no newer version yet, but the maker's own release page does; Hush shows it and links to that page, it never installs it.
+internal enum UpdateKind { Ready, ByName, HeldBack, OwnUpdater, MakerOnly }
 
 internal sealed record AppUpdate(string Name, string Id, string Version, string Available, string Source, UpdateKind Kind = UpdateKind.Ready);
 
@@ -44,6 +46,94 @@ internal interface ISoftwareUpdater
     Task<UpdateNotes?> NotesAsync(AppUpdate update, CancellationToken token) => Task.FromResult<UpdateNotes?>(null);
     // The version installed now (asked again after an install). Null = it could not be read.
     Task<string?> VersionNowAsync(AppUpdate update, CancellationToken token) => Task.FromResult<string?>(null);
+    // Where the catalog's program comes from, when that is its maker's own public release page. Null = not known, or another kind of download.
+    Task<MakerReleases?> MakerReleasesAsync(string id, CancellationToken token) => Task.FromResult<MakerReleases?>(null);
+    // Installs the maker's newer release through Windows' app installer, from the catalog's own recipe carried over (MakerInstall). Administrator mode only.
+    Task<UpdateResult> UpdateFromMakerAsync(AppUpdate update, MakerReleases source, string newTag, CancellationToken token) =>
+        Task.FromResult(new UpdateResult(false, "Updating from the maker's own release is not available here."));
+}
+
+// The maker's own release page (owner's pick, December 15, 2026: "Show + link to maker"). Windows' app installer catalog can trail the maker by days (seen
+// on December 15, 2026: the catalog's newest was 0.174.0 while the maker's page had 0.177.4), so for programs the catalog downloads from a public release
+// page Hush also reads that page's newest stable release, anonymously, and only SHOWS it with a link; Update still installs the newest the catalog has.
+// A release counts only when its tag is shaped exactly like the catalog's own tag (same text before and after the version, so a page that also releases
+// other things never gives a wrong version) and its version is a plain dotted number newer than the catalog's and the installed one.
+internal sealed record MakerReleases(string Owner, string Repo, string TagPrefix, string TagSuffix, string CatalogVersion)
+{
+    internal string Page => $"https://github.com/{Owner}/{Repo}/releases/latest";
+
+    // The version a release tag carries for this program; null when the tag belongs to something else or is not a plain version.
+    internal string? VersionOf(string tag)
+    {
+        if (tag.Length <= TagPrefix.Length + TagSuffix.Length || !tag.StartsWith(TagPrefix, StringComparison.OrdinalIgnoreCase) || !tag.EndsWith(TagSuffix, StringComparison.OrdinalIgnoreCase)) return null;
+        string version = tag[TagPrefix.Length..(tag.Length - TagSuffix.Length)];
+        return UpdateWords.Compare(version, version) == 0 && char.IsDigit(version[0]) ? version : null;
+    }
+
+    // From "show": the catalog's newest version and its installer or release notes address on a public release page. Null when there is none, or when the
+    // version cannot be found once in the tag (then Hush cannot tell which releases are this program's).
+    internal static MakerReleases? Parse(string output)
+    {
+        var lines = output.Replace("\r", "", StringComparison.Ordinal).Split('\n');
+        string version = lines.FirstOrDefault(line => line.StartsWith("Version:", StringComparison.Ordinal))?["Version:".Length..].Trim() ?? "";
+        if (version.Length == 0 || UpdateWords.Compare(version, version) != 0) return null;
+        foreach (string line in lines)
+        {
+            var found = Regex.Match(line.Trim(), @"^(?:Installer|Release Notes) Url:\s*https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100})/releases/(?:download|tag)/([^/\s?#]+)", RegexOptions.IgnoreCase);
+            if (!found.Success) continue;
+            string tag = Uri.UnescapeDataString(found.Groups[3].Value);
+            int at = tag.IndexOf(version, StringComparison.OrdinalIgnoreCase);
+            if (at < 0 || tag.IndexOf(version, at + 1, StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            string prefix = tag[..at], suffix = tag[(at + version.Length)..];
+            if (prefix.Length > 0 && (char.IsDigit(prefix[^1]) || prefix[^1] == '.')) continue;
+            if (suffix.Length > 0 && (char.IsDigit(suffix[0]) || suffix[0] == '.')) continue;
+            return new MakerReleases(found.Groups[1].Value, found.Groups[2].Value, prefix, suffix, version);
+        }
+        return null;
+    }
+}
+
+internal interface IMakerReleaseReader
+{
+    // The tag of the newest stable release on the maker's page; null when it cannot be read.
+    Task<string?> LatestTagAsync(MakerReleases source, CancellationToken token);
+}
+
+// Reads where the page's "latest release" address points to (one anonymous HEAD request, no sign-in, nothing about this PC is sent).
+internal sealed class WebMakerReleaseReader : IMakerReleaseReader
+{
+    private static readonly HttpClient Client = CreateClient();
+
+    private static HttpClient CreateClient()
+    {
+        // The client owns its handler for the life of Hush; the handler is closed again only if building the client fails.
+        HttpClientHandler? own = new() { AllowAutoRedirect = false };
+        HttpClient client;
+        try { client = new HttpClient(own, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(12) }; own = null; }
+        finally { own?.Dispose(); }
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Hush");
+        return client;
+    }
+
+    public async Task<string?> LatestTagAsync(MakerReleases source, CancellationToken token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Head, source.Page);
+        try
+        {
+            using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            return (int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is Uri to ? TagFrom(source, to) : null;
+        }
+        catch (HttpRequestException) { return null; }
+        catch (TaskCanceledException) when (!token.IsCancellationRequested) { return null; }   // the page took too long
+    }
+
+    // ".../{owner}/{repo}/releases/tag/{tag}" on the same page; anything else (a renamed page, a sign-in page) gives nothing.
+    internal static string? TagFrom(MakerReleases source, Uri to)
+    {
+        string path = to.IsAbsoluteUri ? (to.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ? to.AbsolutePath : "") : to.OriginalString;
+        var found = Regex.Match(path, $"^/{Regex.Escape(source.Owner)}/{Regex.Escape(source.Repo)}/releases/tag/([^/?#]+)$", RegexOptions.IgnoreCase);
+        return found.Success ? Uri.UnescapeDataString(found.Groups[1].Value) : null;
+    }
 }
 
 internal static class UpdateWords
@@ -162,6 +252,13 @@ internal sealed class WingetUpdater : ISoftwareUpdater
         return code == int.MinValue ? null : ParseNotes(output);
     }
 
+    public async Task<MakerReleases?> MakerReleasesAsync(string id, CancellationToken token)
+    {
+        if (!SafeId(id)) return null;
+        var (code, output) = await Runner($"show --id \"{id}\" --exact {Quiet}", token, TimeSpan.FromSeconds(40));
+        return code == int.MinValue ? null : MakerReleases.Parse(output);
+    }
+
     // The "Release Notes:" block of "show": its indented lines, without headings, bullets and links; an empty list when the maker wrote none.
     internal static UpdateNotes ParseNotes(string output)
     {
@@ -214,6 +311,53 @@ internal sealed class WingetUpdater : ISoftwareUpdater
         }
         if (code == 0) return new(true, $"Updated to {update.Available}.");
         return new(false, UpdateWords.Of(code), RestartNeeded: code == UpdateWords.RestartToFinish);
+    }
+
+    // The maker's newer release (owner's pick "Through Windows' installer", December 15, 2026; see MakerInstall). The catalog's recipe is carried over and
+    // checked first; "install from a recipe on this PC" is turned on only if it was off, for this one install, and always turned off again; each step is logged.
+    public async Task<UpdateResult> UpdateFromMakerAsync(AppUpdate update, MakerReleases source, string newTag, CancellationToken token)
+    {
+        if (!SafeId(update.Id)) return new(false, "Its id is unusual, so Hush does not pass it on.");
+        if (!IsElevated()) return new(false, "Updating from the maker's own release needs administrator mode.");
+        string newVersion = source.VersionOf(newTag) ?? update.Available;
+        var (recipe, refusal) = await MakerInstall.NewerRecipeAsync(update.Id, source, newTag, token);
+        if (recipe == null) return new(false, "Not updated: " + refusal + ". Windows' app installer will offer it once its list has the new version.");
+        string? folder = null, userFolder = null;
+        bool turnedOn = false;
+        static string Install(string dir) => $"install --manifest \"{dir}\" --silent --accept-package-agreements {Quiet}";
+        try
+        {
+            folder = MakerInstall.WriteRecipe(recipe, elevated: true);
+            var (_, export) = await Runner("settings export", token, TimeSpan.FromSeconds(30));
+            if (MakerInstall.LocalRecipesAllowed(export) != true)
+            {
+                var (setCode, _) = await Runner("settings --enable LocalManifestFiles", CancellationToken.None, TimeSpan.FromSeconds(30));
+                if (setCode != 0) return new(false, "Not updated: Windows' app installer did not allow installing from a recipe on this PC.");
+                turnedOn = true;
+                CareTools.Log("maker-update", new { step = "allowed install from a recipe on this PC", id = update.Id });
+            }
+            var (code, _) = await Runner(Install(folder), CancellationToken.None, TimeSpan.FromMinutes(20));
+            if (code == AdminContextRefused)
+            {
+                // Installed for the person's own account: the same install runs as the person, from a copy of the recipe in their own folder.
+                userFolder = MakerInstall.WriteRecipe(recipe, elevated: false);
+                (code, _) = await UserRunner(Exe ?? throw new IOException("Windows app installer is not on this PC."), Install(userFolder), CancellationToken.None, TimeSpan.FromMinutes(20));
+            }
+            CareTools.Log("maker-update", new { step = "installed", id = update.Id, from = update.Version, to = newVersion, code });
+            if (code == 0) return new(true, $"Updated to {newVersion} from the maker's release.");
+            return new(false, UpdateWords.Of(code), RestartNeeded: code == UpdateWords.RestartToFinish);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { return new(false, "Not updated: " + ex.Message); }
+        finally
+        {
+            if (turnedOn)
+            {
+                var (offCode, _) = await Runner("settings --disable LocalManifestFiles", CancellationToken.None, TimeSpan.FromSeconds(30));
+                CareTools.Log("maker-update", new { step = offCode == 0 ? "turned install from a recipe off again" : "could not turn install from a recipe off again", id = update.Id, code = offCode });
+            }
+            MakerInstall.Remove(folder);
+            MakerInstall.Remove(userFolder);
+        }
     }
 
     private static bool SafeId(string id) => Regex.IsMatch(id, @"^[A-Za-z0-9._+\-]{2,128}$");

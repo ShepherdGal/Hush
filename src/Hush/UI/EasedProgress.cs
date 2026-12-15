@@ -27,7 +27,12 @@ public static class EasedProgress
     // The element is the track (a Border); its child is the fill with a ScaleTransform (origin at the left).
     private static void Apply(FrameworkElement track, string state)
     {
-        if ((track as System.Windows.Controls.Border)?.Child is not FrameworkElement fill) return;
+        // In a list row the state can arrive while the row is still being built, before the track holds its fill: apply it once the row is loaded.
+        if ((track as System.Windows.Controls.Border)?.Child is not FrameworkElement fill)
+        {
+            if (track is System.Windows.Controls.Border) { track.Loaded -= ApplyWhenLoaded; track.Loaded += ApplyWhenLoaded; }
+            return;
+        }
         if (fill.RenderTransform is not ScaleTransform scale || scale.IsFrozen) { scale = new ScaleTransform(0, 1); fill.RenderTransform = scale; fill.RenderTransformOrigin = new Point(0, 0.5); }
         double now = scale.ScaleX;
         switch (state)
@@ -56,6 +61,13 @@ public static class EasedProgress
                 Stop(track, scale, 0); track.Visibility = Visibility.Collapsed;
                 break;
         }
+    }
+
+    private static void ApplyWhenLoaded(object sender, RoutedEventArgs e)
+    {
+        var track = (FrameworkElement)sender;
+        track.Loaded -= ApplyWhenLoaded;
+        Apply(track, GetState(track));
     }
 
     private static void Stop(FrameworkElement track, ScaleTransform scale, double value)

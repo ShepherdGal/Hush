@@ -106,7 +106,7 @@ public partial class MainWindow
             StartupSummaryCard.Summary = startupChoices.Count > 0 ? StartupSummaryOf(startupChoices) : null;
             ApplyStartupView();
             int starting = startupChoices.Count(choice => choice.Candidate.StartsNow && !choice.Candidate.Locked);
-            SetStartupItemCount(starting);   // Home's Startup items tile follows the card
+            SetStartupItemCount(startupChoices.Count(choice => CountsOnHome(choice.Candidate)));   // Home's Startup apps tile follows the card
             int changed = startupTuning.ChangedCount;
             StartupSummary.Text = (startupChoices.Count == 0 ? "Nothing starts with Windows from the places Hush checks" : $"{starting} of {startupChoices.Count} start with Windows")
                 + (changed > 0 ? $" · {changed} turned off by Hush" : "") + (startupTuning.CanChangeAll ? "" : " · more tasks may show as administrator");
@@ -128,6 +128,10 @@ public partial class MainWindow
     private string openStartupTab = "";
     internal IReadOnlyList<TweaksTab> StartupTabs => startupTabs;
     internal string OpenStartupTab => openStartupTab;
+
+    // Home's Startup apps tile (owner, December 15, 2026: "it should say what is working"): the apps that start at sign-in and are on, the way the Apps and
+    // Store apps tabs show them. Background services and tasks are not counted there; they keep their own tabs.
+    internal static bool CountsOnHome(StartupCandidate candidate) => candidate.StartsNow && !candidate.Locked && StartupTabOf(candidate.Topic) is "Apps" or "Store";
 
     internal static string StartupTabOf(string topic) => Array.IndexOf(StartupTuning.TopicOrder, topic) switch
     {

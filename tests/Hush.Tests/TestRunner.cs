@@ -47,6 +47,7 @@ internal static class TestRunner
         // System care: no test window may ask winget, run chkdsk, save the registry or use the real Recycle Bin.
         Hush.MainWindow.SoftwareUpdaterFactory = () => new SystemCareChecks.FakeUpdater();
         Hush.MainWindow.DriverUpdatesFactory = () => new SystemCareChecks.FakeDrivers();   // never a real Windows Update search or driver install
+        Hush.MainWindow.MakerReleasesFactory = () => new SystemCareChecks.FakeMakerReleases();   // never a real request to a maker's page
         Hush.MainWindow.DeviceSystemFactory = () => new DeviceRepairChecks.FakeDevices();   // never a real device restart, removal or unpairing
         Hush.MainWindow.DiskCheckFactory = () => new SystemCareChecks.FakeDisk();
         Hush.MainWindow.RegistryCompactorFactory = _ => new SystemCareChecks.FakeCompactor();

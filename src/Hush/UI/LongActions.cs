@@ -144,11 +144,13 @@ internal static class LongActions
         Short("RemoveExtension_Click", "", "Copies one extension file to its backup, then removes it."),
 
         // ----- Tools: Software Updates -----
-        Cancel("RefreshAppUpdatesAsync", "UpdatesWait", "built-in", "Programs first, then the ones matched by name, then drivers; a stop keeps what was found and says what was not checked."),
+        Cancel("RefreshAppUpdatesAsync", "UpdatesWait", "built-in", "Programs first, then the ones matched by name, then the makers' own release pages, then drivers; a stop keeps what was found and says what was not checked."),
         Cancel("ReadProgramsAsync", "UpdatesWait", "built-in"),
         Cancel("LookUpByNameAsync", "UpdatesWait", "built-in", "Stops between name lookups; the ones already found stay."),
         Cancel("LookUpOneAsync", "UpdatesWait", "built-in", "One name lookup of LookUpByNameAsync."),
         Cancel("ApplyDriversAsync", "UpdatesWait", "built-in"),
+        Cancel("CheckMakersAsync", "UpdatesWait", "built-in", "Stops between makers' pages; what was found stays (owner's pick, December 15, 2026)."),
+        Cancel("CheckOneAsync", "UpdatesWait", "built-in", "One maker's page of CheckMakersAsync."),
         Quiet("FillUpdateIconsAsync", "Fills in program icons after the list shows; nothing waits for it."),
         Quiet("FillUpdateNotesAsync", "Fills in what changed after the list shows (each row says Reading what changed until then); stops with the search."),
         Cancel("RunUpdatesAsync", "UpdatesMustFinish", "row",
@@ -157,6 +159,7 @@ internal static class LongActions
         Must("MakeRestorePointAsync", "UpdatesMustFinish", "A restore point that has started must finish."),
         Cancel("UpdateAll_Click", "UpdatesMustFinish", "row"),
         Cancel("UpdateRowPrimary_Click", "UpdatesMustFinish", "row"),
+        Cancel("PressUpdatePrimaryAsync", "UpdatesMustFinish", "row", "The row's one button: starts the same run (Maker's page only opens the page)."),
         Cancel("UpdateNotes_Click", "UpdatesMustFinish", "row", "Shows the maker's notes; Update now starts the same run."),
         Short("RestartForDriversAsync", "", "Asks, then hands over to Windows' permission prompt."),
 

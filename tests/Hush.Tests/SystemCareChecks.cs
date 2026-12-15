@@ -13,7 +13,7 @@ internal static class SystemCareChecks
     internal sealed class FakeUpdater : ISoftwareUpdater
     {
         public readonly List<string> Updated = [];
-        public readonly Dictionary<string, string> Versions = new() { ["Contoso.Editor"] = "1.0", ["Fabrikam.Player"] = "3.1", ["Woodgrove.Sync"] = "4.2", ["Tailspin.Clock"] = "1.0" };
+        public readonly Dictionary<string, string> Versions = new() { ["Contoso.Editor"] = "1.0", ["Fabrikam.Player"] = "3.1", ["Woodgrove.Sync"] = "4.2", ["Tailspin.Clock"] = "1.0", ["Litware.Shell"] = "1.0" };
         private static readonly Dictionary<string, (string Name, string Newest)> Catalog = new()
         {
             ["Contoso.Editor"] = ("Contoso Editor", "2.0"), ["Fabrikam.Player"] = ("Fabrikam Player", "3.2"), ["Woodgrove.Sync"] = ("Woodgrove Sync", "5.0"), ["Tailspin.Clock"] = ("Tailspin Clock", "1.5"),
@@ -28,7 +28,23 @@ internal static class SystemCareChecks
                 .Select(entry => new AppUpdate(entry.Value.Name, entry.Key, Versions[entry.Key], entry.Value.Newest, "winget", entry.Key == "Tailspin.Clock" ? UpdateKind.HeldBack : UpdateKind.Ready))]);
         }
         public Task<IReadOnlyList<InstalledApp>> InstalledAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<InstalledApp>>(
-            [new("Northwind Notes", "Northwind.Notes", "4.0", "", "winget"), new("Woodgrove Sync " + Versions["Woodgrove.Sync"], @"ARP\Machine\X64\Woodgrove", Versions["Woodgrove.Sync"], "", "")]);
+            [new("Northwind Notes", "Northwind.Notes", "4.0", "", "winget"), new("Litware Shell", "Litware.Shell", Versions["Litware.Shell"], "", "winget"), new("Woodgrove Sync " + Versions["Woodgrove.Sync"], @"ARP\Machine\X64\Woodgrove", Versions["Woodgrove.Sync"], "", "")]);
+        // The maker's newer release, installed through the (fake) app installer: the program is then on that version.
+        public readonly List<string> MakerUpdated = [];
+        public Task<UpdateResult> UpdateFromMakerAsync(AppUpdate update, MakerReleases source, string newTag, CancellationToken token)
+        {
+            MakerUpdated.Add(update.Id + "@" + newTag);
+            Versions[update.Id] = source.VersionOf(newTag) ?? update.Available;
+            return Task.FromResult(new UpdateResult(true, "Updated to " + Versions[update.Id] + " from the maker's release."));
+        }
+        // The maker's own release page: Contoso and Litware publish there (Northwind too); only Litware's maker has something newer than the catalog.
+        public Task<MakerReleases?> MakerReleasesAsync(string id, CancellationToken token) => Task.FromResult<MakerReleases?>(id switch
+        {
+            "Contoso.Editor" => new("contoso", "editor", "v", "", "2.0"),
+            "Litware.Shell" => new("litware", "shell", "shell-", "", "1.0"),
+            "Northwind.Notes" => new("northwind", "notes", "", "", "4.0"),
+            _ => null,
+        });
         public Task<AppUpdate?> FindByNameAsync(InstalledApp app, CancellationToken token)
         {
             Lookups++;
@@ -48,6 +64,14 @@ internal static class SystemCareChecks
             if (!Stuck.Contains(update.Id)) Versions[update.Id] = update.Available;
             return new(true, "Updated to " + update.Available + ".");
         }
+    }
+
+    // The makers' pages as a test says they are: never a real web request.
+    internal sealed class FakeMakerReleases : IMakerReleaseReader
+    {
+        public readonly Dictionary<string, string> Latest = new(StringComparer.OrdinalIgnoreCase) { ["contoso/editor"] = "v2.0", ["litware/shell"] = "shell-1.2", ["northwind/notes"] = "4.0" };
+        public int Reads;
+        public Task<string?> LatestTagAsync(MakerReleases source, CancellationToken token) { Reads++; return Task.FromResult(Latest.GetValueOrDefault(source.Owner + "/" + source.Repo)); }
     }
 
     // Administrator mode as a test says it is; launching never happens (no permission prompt in a test).
@@ -137,6 +161,30 @@ internal static class SystemCareChecks
         var notes = WingetUpdater.ParseNotes("Found X [X.X]\nVersion: 2.0\nRelease Notes:\n  Remarks\n  - Opens [newer files](https://example.invalid/n).\n  - Fixes a crash.\nRelease Notes Url: https://example.invalid\nTags:\n  a\n");
         check(notes.Lines.SequenceEqual(["Opens newer files.", "Fixes a crash."]) && notes.First == "Opens newer files." && WingetUpdater.ParseNotes("Found X\nVersion: 2.0\nTags:\n  a").Lines.Count == 0,
             "Release notes are read from the catalog only (cleaned of headings, bullets and links); a program without notes gets none: " + string.Join(" | ", notes.Lines));
+        // Owner's pick (December 15, 2026): the maker's own release page is read only when the catalog downloads from it, and a release counts only when its
+        // tag is shaped like the catalog's (same text around the version), so another product released on the same page never gives a wrong version.
+        var maker = MakerReleases.Parse("Found Tool [X]\nVersion: 0.174.0\nRelease Notes:\n  Version: 9.9\nRelease Notes Url: https://github.com/acme/tool/releases/tag/rust-v0.174.0\nInstaller:\n  Installer Url: https://github.com/acme/tool/releases/download/rust-v0.174.0/tool.zip\n");
+        check(maker is { Owner: "acme", Repo: "tool", TagPrefix: "rust-v", TagSuffix: "", CatalogVersion: "0.174.0" } && maker.VersionOf("rust-v0.177.4") == "0.177.4" && maker.VersionOf("cli-v0.180.0") == null
+            && maker.VersionOf("rust-v0.179.0-alpha.4") == null && maker.Page == "https://github.com/acme/tool/releases/latest"
+            && MakerReleases.Parse("Version: 5.3.1\n  Installer Url: https://download.example.invalid/tool-5.3.1.msi\n") == null
+            && WebMakerReleaseReader.TagFrom(maker, new Uri("https://github.com/acme/tool/releases/tag/rust-v0.177.4")) == "rust-v0.177.4"
+            && WebMakerReleaseReader.TagFrom(maker, new Uri("https://github.com/login?return_to=x")) == null,
+            "The maker's own release page is found from the catalog's download address; only tags shaped like the catalog's count, a test release does not");
+        // Installing the maker's newer release (owner's pick "Through Windows' installer"): the catalog's recipe is carried over only where it is certain.
+        string recipe = "PackageIdentifier: Acme.Tool\nPackageVersion: 0.174.0\nInstallerType: zip\nNestedInstallerType: portable\nReleaseDate: 2026-12-04\nInstallers:\n- Architecture: x64\n"
+            + "  NestedInstallerFiles:\n  - RelativeFilePath: tool-x64.exe\n    PortableCommandAlias: tool\n  InstallerUrl: https://github.com/acme/tool/releases/download/rust-v0.174.0/tool-x64.zip\n"
+            + "  InstallerSha256: 7B56889F601A17391CBF18DBD7D6BA72DF02390147E038594F3F9EDA34BB554A\nManifestType: installer\nManifestVersion: 1.12.0\n";
+        string newSum = new string('A', 64);
+        var released = MakerInstall.ParseAssets("{\"assets\":[{\"name\":\"tool-x64.zip\",\"digest\":\"sha256:" + newSum.ToLowerInvariant() + "\"},{\"name\":\"notes.txt\",\"digest\":null}]}");
+        string? carried = MakerInstall.RewriteInstaller(recipe, maker!, "rust-v0.177.4", released, out string noRefusal);
+        string? missing = MakerInstall.RewriteInstaller(recipe, maker!, "rust-v0.177.4", new Dictionary<string, string>(), out string missingReason);
+        string? coded = MakerInstall.RewriteInstaller(recipe.Replace("ManifestType", "  ProductCode: '{X}'\nManifestType"), maker!, "rust-v0.177.4", released, out string codeReason);
+        check(released.Count == 1 && carried != null && noRefusal.Length == 0 && carried.Contains("PackageVersion: 0.177.4") && !carried.Contains("ReleaseDate")
+            && carried.Contains("https://github.com/acme/tool/releases/download/rust-v0.177.4/tool-x64.zip") && carried.Contains("InstallerSha256: " + newSum) && !carried.Contains("0.174.0")
+            && missing == null && missingReason.Contains("same file") && coded == null && codeReason.Contains("product code")
+            && MakerInstall.CatalogFolder("Acme.Tool", "0.174.0").EndsWith("/manifests/a/Acme/Tool/0.174.0/", StringComparison.Ordinal)
+            && MakerInstall.LocalRecipesAllowed("{\"adminSettings\":{\"LocalManifestFiles\":false}}") == false && MakerInstall.LocalRecipesAllowed("no settings") == null,
+            "The catalog's recipe is carried over to the maker's release (version, file, checksum) and refused when a file is missing or it records a product code: " + missingReason + " / " + codeReason);
         // Matched by name: exactly one catalog program with the same name (without version or architecture) and a newer version.
         var arp = new InstalledApp("Woodgrove Sync 4.2 (x64)", @"ARP\Machine\X64\Woodgrove", "4.2", "", "");
         var found = WingetUpdater.ParseTables("Name            Id              Version\n------------------------------------------\nWoodgrove Sync  Woodgrove.Sync  5.0\nWoodgrove Sync Beta  Woodgrove.Beta  6.0\n");
@@ -244,20 +292,30 @@ internal static class SystemCareChecks
                 AdminMode.Elevation = new FixedElevation(true);
                 drivers.SearchHold = new();
                 window.ShowTool("Updates"); Find<Expander>("ToolsUpdatesSection").IsExpanded = true; UiLayoutChecks.Wait(200);
-                UiLayoutChecks.PumpUntil(() => window.AppUpdateRows.Count == 4 && window.UpdatesHeadShown.Contains("drivers"));
-                check(window.DriverUpdateRows.Count == 0 && window.UpdatesBusy && Find<WaitSteps>("UpdatesWait").Shown.Select(step => step.Title).SequenceEqual(["Your programs", "Programs matched by name", "Drivers from Windows Update"])
+                UiLayoutChecks.PumpUntil(() => window.AppUpdateRows.Count(row => !row.MakerOnly) == 4 && window.UpdatesHeadShown.Contains("drivers"));
+                check(window.DriverUpdateRows.Count == 0 && window.UpdatesBusy && Find<WaitSteps>("UpdatesWait").Shown.Select(step => step.Title).SequenceEqual(["Your programs", "Programs matched by name", "Makers' own release pages", "Drivers from Windows Update"])
                     && Row("Contoso Editor").State == UpdateState.Ready && window.UpdateLines.Contains(Row("Contoso Editor")),
                     "Programs show as soon as the app installer answers, while drivers are still being looked for on their own line: " + window.UpdatesHeadShown);
+                var updatesWait = Find<WaitSteps>("UpdatesWait");
+                check(updatesWait.IsVisible && updatesWait.ActualHeight > 40 && updatesWait.Opacity > 0.9,
+                    $"While it looks, the named steps and their easing bar are on screen ({updatesWait.ActualHeight:0} high, opacity {updatesWait.Opacity:0.0})");
                 drivers.SearchHold.SetResult(); drivers.SearchHold = null;
                 UiLayoutChecks.PumpUntil(() => !window.UpdatesBusy && window.DriverUpdateRows.Count == 2); UiLayoutChecks.Wait(200);
 
                 // The calm groups, in order, all inside the tool's one card; the matched-by-name program has a Check badge and nothing is ticked for the person.
                 var woodgrove = Row("Woodgrove Sync");
-                check(Heads().SequenceEqual(["Ready to update", "Needs you", "Matched by name", "Up to date"]) && GroupOf("Matched by name").SequenceEqual([woodgrove])
+                check(Heads().SequenceEqual(["Ready to update", "Needs you", "Matched by name", "Newer from the maker", "Up to date"]) && GroupOf("Matched by name").SequenceEqual([woodgrove])
                     && woodgrove is { ByName: true, BadgeText: "Check", BadgeTone: BadgeTone.Check, PrimaryText: "Same program, update" } && woodgrove.From == "4.2" && woodgrove.To == "5.0"
                     && GroupOf("Needs you").SequenceEqual([Row("Tailspin Clock")]) && Row("Tailspin Clock").BadgeText == "Held back"
                     && GroupOf("Ready to update").Count == 4 && window.UpdateLines.OfType<UpToDatePair>().Any(pair => pair.Left.Name == "Northwind Notes"),
                     "Ready to update, Needs you (held back), Matched by name (badge Check) and Up to date, in that order: " + string.Join(", ", Heads()));
+                // Up to date folds (owner, December 15, 2026): closed when the card opens, its rows built only once it is opened.
+                var fold = Find<System.Windows.Controls.Primitives.ToggleButton>("UpToDateFold");
+                bool closedAtFirst = !window.UpToDateOpen && Find<StackPanel>("UpToDatePanel").IsVisible && UiLayoutChecks.Descendants<FrameworkElement>(Find<ItemsControl>("UpToDateList")).Count(e => e is ContentPresenter) == 0;
+                fold.IsChecked = true; UiLayoutChecks.Wait(450); UiLayoutChecks.Layout(root, new Size(920, 820));
+                bool openedRows = UiLayoutChecks.Descendants<ContentPresenter>(Find<ItemsControl>("UpToDateList")).Any(cell => cell.IsVisible);
+                fold.IsChecked = false; UiLayoutChecks.Wait(450);
+                check(closedAtFirst && openedRows, "Up to date starts closed (nothing built) and opens on a click with its programs");
                 check(Find<Border>("ToolFocusCard").IsAncestorOf(Find<ItemsControl>("UpdatesList")) && Find<Border>("ToolFocusCard").IsAncestorOf(Find<FrameworkElement>("UpdatesHead"))
                     && Find<Border>("ToolFocusCard").IsAncestorOf(Find<FrameworkElement>("StoreUpdatesRow")) && Find<ItemsControl>("UpdatesList").ItemsPanel.LoadContent() is VisibleRowsPanel,
                     "Everything (head, list, Store apps line) lives inside the tool's one card, and the list builds only the rows on screen");
@@ -265,7 +323,14 @@ internal static class SystemCareChecks
                 UiLayoutChecks.PumpUntil(() => Row("Fabrikam Player").NewsLine != "Reading what changed…");
                 check(Row("Contoso Editor") is { NewsLine: "Opens newer files.", NewsTone: "text", NotesLinkVisibility: Visibility.Visible } && Row("Fabrikam Player") is { NewsLine: "The maker did not say what changed.", NewsTone: "faint", NotesLinkVisibility: Visibility.Collapsed },
                     "Each row says what changed from the maker's own notes, or that the maker did not say");
-                check(Preferences.Load(prefsPath).AppUpdatesCount == 5 && window.UpdatesWaiting == 5 && Find<Button>("UpdateAllButton").Content as string == "Update all ready (4)",
+                // The maker's newer release (owner, December 15, 2026: "just make the update"): Litware is up to date in the catalog (1.0) but its maker has 1.2;
+                // it joins "Newer from the maker" with a plain Update. Contoso's maker has nothing newer than the catalog; Northwind stays up to date.
+                var litware = window.AppUpdateRows.Single(row => row.Name == "Litware Shell");
+                check(GroupOf("Newer from the maker").SequenceEqual([litware]) && litware is { MakerOnly: true, From: "1.0", To: "1.2", PrimaryText: "Update", MoreVisibility: Visibility.Collapsed, MakerTag: "shell-1.2" }
+                    && litware.NewsLine.Contains("it has 1.0") && !window.AppUpdateRows.Any(row => row.Name == "Northwind Notes") && !((AppUpdateRow)Row("Contoso Editor")).MakerOnly
+                    && Find<WaitSteps>("UpdatesWait").Shown[2].Detail == "1 newer version found",
+                    "A program whose maker has a newer release joins Newer from the maker with a plain Update: " + litware.NewsLine);
+                check(Preferences.Load(prefsPath).AppUpdatesCount == 6 && window.UpdatesWaiting == 6 && Find<Button>("UpdateAllButton").Content as string == "Update all ready (4)",
                     "Home's App updates tile counts what waits (held back excluded); Update all ready counts only the Ready group: " + Find<Button>("UpdateAllButton").Content);
                 if (Environment.GetEnvironmentVariable("HUSH_PREVIEW_DIRECTORY") is string updatesShots)
                 {
@@ -298,7 +363,7 @@ internal static class SystemCareChecks
                 check(fabrikam is { State: UpdateState.Failed, BadgeText: "Not updated", BadgeTone: BadgeTone.Risk, PrimaryText: "Try again", NewsTone: "warn" } && fabrikam.NewsLine.Contains("still 3.1")
                     && GroupOf("Needs you").Contains(fabrikam) && Text("UpdatesStatus").Contains("1 not updated"),
                     "A failed update is plain to see: a Risk badge Not updated, the reason, Try again, under Needs you: " + fabrikam.NewsLine);
-                check(updater.Lists > listsBefore && Preferences.Load(prefsPath).AppUpdatesCount == 4 && window.UpdatesWaiting == 4,
+                check(updater.Lists > listsBefore && Preferences.Load(prefsPath).AppUpdatesCount == 5 && window.UpdatesWaiting == 5,
                     "After the run the list asked again by itself and Home's tile went down to what still waits");
                 // The program is open: one plain line. Then Try again works once it can be updated.
                 updater.Stuck.Clear(); updater.Refuse.Add("Fabrikam.Player");
@@ -308,19 +373,19 @@ internal static class SystemCareChecks
                 updater.Refuse.Clear();
                 _ = window.RunUpdatesAsync([(AppUpdateRow)fabrikam], [], asked: true);
                 UiLayoutChecks.PumpUntil(() => !window.UpdatesBusy && fabrikam.State == UpdateState.Done); UiLayoutChecks.Wait(100);
-                check(window.UpdatedNowRows.Contains(fabrikam) && Preferences.Load(prefsPath).AppUpdatesCount == 3, "Try again updates it and the tile follows");
+                check(window.UpdatedNowRows.Contains(fabrikam) && Preferences.Load(prefsPath).AppUpdatesCount == 4, "Try again updates it and the tile follows");
 
                 // Skip this version and Never update: kept in settings, shown under Not updated by Hush, with Undo.
                 window.HoldUpdate(woodgrove, never: true);
                 check(woodgrove.State == UpdateState.Never && Preferences.Load(prefsPath).UpdateNever.Contains("Woodgrove.Sync") && window.UpdateLines.OfType<UpdateSubHead>().Any(head => head.Title == "Not updated by Hush")
-                    && window.UpdateLines.OfType<UpToDatePair>().Any(pair => pair.Left.UndoKey == "Woodgrove.Sync" || pair.Right?.UndoKey == "Woodgrove.Sync") && Preferences.Load(prefsPath).AppUpdatesCount == 2,
+                    && window.UpdateLines.OfType<UpToDatePair>().Any(pair => pair.Left.UndoKey == "Woodgrove.Sync" || pair.Right?.UndoKey == "Woodgrove.Sync") && Preferences.Load(prefsPath).AppUpdatesCount == 3,
                     "Never update this program is remembered and listed under Not updated by Hush with Undo");
                 window.UndoUpdateHold("Woodgrove.Sync");
                 check(woodgrove.State == UpdateState.Ready && Preferences.Load(prefsPath).UpdateNever.Count == 0, "Undo puts it back");
 
                 // Stop after this / Skip on the rows, and a driver install that has started must finish.
                 updater.Versions["Contoso.Editor"] = "1.0"; updater.Versions["Fabrikam.Player"] = "3.1";
-                Click("RefreshUpdatesButton"); UiLayoutChecks.PumpUntil(() => !window.UpdatesBusy && window.AppUpdateRows.Count == 4); UiLayoutChecks.Wait(200);
+                Click("RefreshUpdatesButton"); UiLayoutChecks.PumpUntil(() => !window.UpdatesBusy && window.AppUpdateRows.Count(row => !row.MakerOnly) == 4); UiLayoutChecks.Wait(200);
                 var runPrograms = window.AppUpdateRows.Where(row => row.Name is "Contoso Editor" or "Fabrikam Player").OrderBy(row => row.Name, StringComparer.Ordinal).ToList();
                 var runDriver = window.DriverUpdateRows.First();
                 int updatedAtStart = updater.Updated.Count, installedAtStart = drivers.Installed.Count;
@@ -329,6 +394,11 @@ internal static class SystemCareChecks
                 UiLayoutChecks.PumpUntil(() => runPrograms[0].State == UpdateState.Updating && runPrograms[0].RunText == "Stop after this");
                 check(runPrograms[1].RunText == "Skip" && runDriver.RunText == "Skip" && runPrograms[0].BarVisibility == Visibility.Visible && runPrograms[1].WaitingVisibility == Visibility.Visible,
                     "While a run installs, the updating row offers Stop after this and the waiting rows Skip");
+                // The updating row's own bar is really on screen and filling (not only its model says so).
+                UiLayoutChecks.Wait(600); UiLayoutChecks.Layout(root, new Size(920, 820));
+                var updatingBar = UiLayoutChecks.Descendants<Border>(Find<ItemsControl>("UpdatesList")).FirstOrDefault(bar => bar.Name == "UpdateProgress" && bar.DataContext == runPrograms[0]);
+                check(updatingBar is { IsVisible: true, Opacity: > 0.9 } && EasedProgress.Shown(updatingBar) > 0,
+                    $"The updating program's row shows its own bar, filling ({(updatingBar == null ? "no bar" : updatingBar.Visibility + ", " + EasedProgress.Shown(updatingBar).ToString("P0"))})");
                 window.StopOrSkipUpdate(runDriver); window.StopOrSkipUpdate(runPrograms[0]);
                 updater.Hold.SetResult(); updater.Hold = null;
                 UiLayoutChecks.PumpUntil(() => !window.UpdatesBusy); UiLayoutChecks.Wait(200);
@@ -346,6 +416,13 @@ internal static class SystemCareChecks
                     "A driver that installed with errors is Not updated, with Windows' reason in plain words: " + gpu.NewsLine);
                 drivers.WithErrors.Clear();
 
+                // Update on a program newer from its maker installs the maker's release (through the fake app installer) and checks the version afterwards.
+                var makerRow = window.AppUpdateRows.Single(row => row.Name == "Litware Shell");
+                var makerRun = window.RunUpdatesAsync([makerRow], [], asked: true);
+                UiLayoutChecks.PumpUntil(() => makerRun.IsCompleted && !window.UpdatesBusy); UiLayoutChecks.Wait(200);
+                check(updater.MakerUpdated.SequenceEqual(["Litware.Shell@shell-1.2"]) && makerRow.State == UpdateState.Done && window.UpdatedNowRows.Contains(makerRow)
+                    && !window.AppUpdateRows.Any(row => row.Name == "Litware Shell"),
+                    "Update installs the maker's newer release and it counts only once the version changed");
                 // Without administrator mode drivers wait under Needs you with Restart as administrator; Windows Update off is said and offered back on.
                 AdminMode.Elevation = new FixedElevation(false);
                 Click("RefreshUpdatesButton"); UiLayoutChecks.PumpUntil(() => !window.UpdatesBusy); UiLayoutChecks.Wait(100);

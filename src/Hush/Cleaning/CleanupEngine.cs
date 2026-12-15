@@ -374,6 +374,13 @@ internal sealed class CleanupEngine
         AddFolders("DownloadsCodex", "Codex runtimes", CleanupKind.Cache, 0, Path.Combine(home, ".cache"), ["codex-runtimes"], ["codex", "Codex"]);
         AddFolders("DownloadsZed", "Zed downloaded tools", CleanupKind.Cache, 0, Path.Combine(local, "Zed"), ["copilot", "node"], ["Zed", "zed"]);
         AddFolders("DownloadsGitHub", "GitHub Desktop update packages", CleanupKind.Cache, 0, Path.Combine(local, "GitHubDesktop"), ["packages"], ["GitHubDesktop"]);
+        // Owner's pick (December 15, 2026, "Test browsers (as Risky)"): the browsers that automated-test tools downloaded. Risky: they come back only by downloading
+        // them again, the next time a test needs them. Only these exact folders; a browser in use keeps its files (each delete needs an exclusive handle).
+        AddFolders("TestBrowsers", "Downloaded test browsers", CleanupKind.Cache, 0, local, ["ms-playwright"]);
+        AddFolders("TestBrowsers", "Downloaded test browsers", CleanupKind.Cache, 0, Path.Combine(home, ".cache"), ["puppeteer"]);
+        // Owner's pick (December 15, 2026, "Developer download caches"): the download caches of desktop app frameworks' build tools (fetched again when needed).
+        AddFolders("DevCache", "App framework downloads", CleanupKind.Cache, 0, Path.Combine(local, "electron"), ["Cache"]);
+        AddFolders("DevCache", "App framework downloads", CleanupKind.Cache, 0, Path.Combine(local, "electron-builder"), ["Cache"]);
         AddFolders("DevCache", "npm cache", CleanupKind.Cache, 14, local, ["npm-cache"]);
         AddFolders("DevCache", "pnpm cache", CleanupKind.Cache, 14, Path.Combine(local, "pnpm"), ["cache"]);
         AddFolders("DevCache", "pip cache", CleanupKind.Cache, 14, Path.Combine(local, "pip"), ["Cache"]);
@@ -408,8 +415,21 @@ internal sealed class CleanupEngine
             Path.GetTempPath(), handWritten.Select(target => target.Root).ToList());
 
     // The same last steps for both parts, in the order they always ran.
+    internal static readonly TimeSpan LogWaitingTime = TimeSpan.FromDays(7);
+    internal static CleanupTarget WithWaitingTime(CleanupTarget target)
+    {
+        // Prefetch keeps its 30 days: those files make programs start faster, so only stale ones are offered.
+        if (target.Kind == CleanupKind.Cache && target.Category != "Prefetch") return target.MinimumAge > TimeSpan.Zero ? target with { MinimumAge = TimeSpan.Zero } : target;
+        bool log = target.Group.EndsWith(" logs", StringComparison.OrdinalIgnoreCase) || target.Category is "AppLogs" or "SystemLogs" or "BrowserLogs"
+            || (target.Pattern ?? "").Split(';').Any(part => part.Equals("*.log", StringComparison.OrdinalIgnoreCase) || part.Equals("*.etl", StringComparison.OrdinalIgnoreCase));
+        return log && target.MinimumAge > LogWaitingTime ? target with { MinimumAge = LogWaitingTime } : target;
+    }
+
     private static List<CleanupTarget> Finish(List<CleanupTarget> list, Action<string>? rejected)
     {
+        // Waiting times (owner's pick, December 15, 2026, "Shorter waiting times"): a cache is offered at any age (it is rebuilt by its program; a cache in use
+        // is still skipped by its process and lock-file checks and the exclusive-handle delete), and a log once it is 7 days old at most.
+        for (int index = 0; index < list.Count; index++) list[index] = WithWaitingTime(list[index]);
         // Roots are written in their long form (0.9 audit): TEMP is often an 8.3 short name (C:\Users\LONGUS~1\...), and a file's real path as Windows reports it
         // at delete time is always the long one, so a short root made every delete fail the "file location changed" check. The root guard below also compares long forms.
         for (int index = 0; index < list.Count; index++)

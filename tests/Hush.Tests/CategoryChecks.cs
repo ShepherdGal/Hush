@@ -105,7 +105,9 @@ internal static class CategoryChecks
             // Owner, November 28, 2026: old driver versions, orphaned installer files, website icons.
             "OldDrivers", "InstallerOrphans", "WebsiteIcons",
             // Phase 4C (owner, December 5, 2026): what removed programs left behind (Safe-to-remove ones only, backed up first).
-            "RemovedPrograms"];
+            "RemovedPrograms",
+            // Owner's pick (December 15, 2026): browsers that automated-test tools downloaded.
+            "TestBrowsers"];
         check(new[] { "WindowsOld", "RecycleBin", "Registry", "BrowserCookies" }.Concat(ReviewCategory.AppDownloadIds).Concat(proAdvanced).All(id => ReviewCategory.SafetyOf(id) == SafetyLevel.Advanced)
             && ReviewCategory.Definitions.Where(d => d.Safety == SafetyLevel.Advanced).Count() == 4 + ReviewCategory.AppDownloadIds.Length + proAdvanced.Length,
             "Irreversible or recovery-related categories are Advanced (red) and nothing else is");
@@ -270,6 +272,14 @@ internal static class CategoryChecks
             "Cookie rules list only cookie database files and are Advanced");
         check(defaults.Where(t => t.Category != null && ReviewCategory.AppDownloadIds.Contains(t.Category)).All(t => t.Processes is { Length: > 0 } && t.Kind == CleanupKind.Cache && !t.DeletableOnly) && ReviewCategory.AppDownloadIds.All(id => ReviewCategory.SafetyOf(id) == SafetyLevel.Advanced),
             "Large app downloads and installed-app files are Advanced (red, opt-in), each only while its app is closed");
+        // Waiting times (owner's pick, December 15, 2026): caches at any age, logs after 7 days at most; other kinds keep their own (temp stays at any age).
+        var oldLog = CleanupEngine.WithWaitingTime(new CleanupTarget(@"C:\Fixture", "Fixture logs", CleanupKind.Temp, TimeSpan.FromDays(30), "*.log"));
+        var oldDump = CleanupEngine.WithWaitingTime(new CleanupTarget(@"C:\Fixture", "Crash reports", CleanupKind.Temp, TimeSpan.FromDays(14), "*.dmp"));
+        check(defaults.Where(t => t.Kind == CleanupKind.Cache && t.Category != "Prefetch").All(t => t.MinimumAge == TimeSpan.Zero)
+            && defaults.Where(t => t.Category is "AppLogs" or "SystemLogs" or "BrowserLogs").All(t => t.MinimumAge <= CleanupEngine.LogWaitingTime)
+            && oldLog.MinimumAge == TimeSpan.FromDays(7) && oldDump.MinimumAge == TimeSpan.FromDays(14)
+            && defaults.Where(t => t.Category == "TestBrowsers").All(t => t.Kind == CleanupKind.Cache && !t.DeletableOnly) && ReviewCategory.SafetyOf("TestBrowsers") == SafetyLevel.Advanced,
+            "Caches are offered at any age and logs after 7 days; crash reports keep their own wait; downloaded test browsers are Risky");
         check(defaults.Where(t => t.Category == "BrowserHistory").All(t => !(t.Pattern ?? "").Contains("places") && !(t.Pattern ?? "").Contains("Bookmarks")),
             "Browser history never includes Firefox places.sqlite (it also holds bookmarks) or bookmark files");
         check(defaults.Where(t => t.Category == "DevCache").All(t => ReviewCategory.SafetyOf(t.Category!) == SafetyLevel.Review), "Developer caches stay opt-in because rebuilding them costs time");
